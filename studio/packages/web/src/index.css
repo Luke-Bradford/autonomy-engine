@@ -4854,6 +4854,11 @@ textarea[data-grow='edit'],
   overflow-y: auto;
 }
 
+/* OR9 — an agent's streamed chunk is several lines of its output; keep them. */
+.node-logs td code {
+  white-space: pre-wrap;
+}
+
 /* #1772 — the Logs tab's name filter and pager: one row of controls, their
    bottoms aligned so a labelled select sits level with the buttons. The page
    buttons are a nested row of the same rule. */

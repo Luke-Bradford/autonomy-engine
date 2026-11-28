@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AGENT_STRUCTURED_CLOSE, AGENT_STRUCTURED_OPEN } from '@autonomy-studio/shared';
-import { createAgentAdapter, renderCliPrompt } from '../agent.js';
+import {
+  AGENT_LOG_CHUNK_CHARS,
+  AGENT_LOG_CHUNK_LINES,
+  createAgentAdapter,
+  renderCliPrompt,
+} from '../agent.js';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createSupervisor } from '../../workers/process-supervisor.js';
 import { MAX_RETRY_AFTER_SECONDS } from '../llm-shared.js';
 import { sha256Hex } from '../../util/hash.js';
 import type { ActivityContext, ActivityEvent } from '../types.js';
@@ -12,10 +21,20 @@ import type {
   Supervisor,
 } from '../../workers/process-supervisor.js';
 
-async function drain(stream: AsyncIterable<ActivityEvent>): Promise<ActivityEvent[]> {
+/** Every event the adapter yields, streamed log chunks included. */
+async function drainAll(stream: AsyncIterable<ActivityEvent>): Promise<ActivityEvent[]> {
   const events: ActivityEvent[] = [];
   for await (const e of stream) events.push(e);
   return events;
+}
+
+/**
+ * The outcome events — everything but OR9's streamed `output` log chunks, which
+ * `agent_task` yields ahead of them for each line it printed. The suites below
+ * pin the outcome's exact sequence; the chunks are pinned by the OR9 block.
+ */
+async function drain(stream: AsyncIterable<ActivityEvent>): Promise<ActivityEvent[]> {
+  return (await drainAll(stream)).filter((e) => e.type !== 'output');
 }
 
 function ctx(over: Partial<ActivityContext> = {}): ActivityContext {
@@ -2159,4 +2178,137 @@ describe('#1101 — a transcript clipped at the byte cap says so', () => {
       outputs: { text: 'clipped answer', stopReason: 'unknown' },
     });
   });
+});
+
+describe('OR9 — agent_task streams its output while it runs', () => {
+  /** A supervisor whose child prints `before`, then holds until `release()`,
+   * then prints `after` and exits 0 — a slow agent, without a real clock. */
+  function gatedSupervisor(
+    before: OutputLineEvent[],
+    after: OutputLineEvent[],
+  ): { supervisor: Supervisor; release: () => void; exited: () => boolean } {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let done = false;
+    const supervisor: Supervisor = {
+      spawnSupervised(): SupervisedProcess {
+        const events: AsyncIterable<OutputLineEvent> = {
+          async *[Symbol.asyncIterator]() {
+            for (const l of before) yield l;
+            await gate;
+            for (const l of after) yield l;
+          },
+        };
+        const result = gate.then((): SupervisedResult => {
+          done = true;
+          return {
+            exitCode: 0,
+            signal: null,
+            timedOut: false,
+            aborted: false,
+            killed: false,
+            truncated: false,
+          };
+        });
+        return { events, result };
+      },
+      reapAllSupervised: () => Promise.resolve(),
+    };
+    return { supervisor, release, exited: () => done };
+  }
+
+  it('yields a stdout chunk before the process exits, and keeps the final output whole', async () => {
+    const { supervisor, release, exited } = gatedSupervisor(
+      [{ stream: 'stdout', line: 'step 1' }],
+      [{ stream: 'stdout', line: 'step 2' }],
+    );
+    const stream = createAgentAdapter(supervisor).runActivity(ctx(), null);
+    const it = stream[Symbol.asyncIterator]();
+
+    const first = await it.next();
+    expect(first.value).toEqual({ type: 'output', name: 'stdout', value: 'step 1' });
+    expect(exited()).toBe(false);
+
+    release();
+    const rest: ActivityEvent[] = [];
+    for (let r = await it.next(); r.done !== true; r = await it.next()) rest.push(r.value);
+    expect(rest[0]).toEqual({ type: 'output', name: 'stdout', value: 'step 2' });
+    expect(rest.at(-1)).toEqual({
+      type: 'succeeded',
+      outputs: { output: 'step 1\nstep 2', exitCode: 0, truncated: false },
+    });
+  });
+
+  it('bounds a chunk by line count and never mixes stdout with stderr', async () => {
+    const lines: OutputLineEvent[] = [];
+    for (let i = 0; i < AGENT_LOG_CHUNK_LINES + 5; i += 1) {
+      lines.push({ stream: 'stdout', line: `line ${i}` });
+    }
+    lines.push({ stream: 'stderr', line: 'warn' });
+    const { supervisor } = fakeSupervisor(lines, { exitCode: 0 });
+    const events = await drainAll(createAgentAdapter(supervisor).runActivity(ctx(), null));
+    const chunks = events.filter(
+      (e): e is Extract<ActivityEvent, { type: 'output' }> => e.type === 'output',
+    );
+    expect(chunks.map((c) => c.name)).toEqual(['stdout', 'stdout', 'stderr']);
+    expect((chunks[0]!.value as string).split('\n')).toHaveLength(AGENT_LOG_CHUNK_LINES);
+    expect(chunks.slice(0, 2).flatMap((c) => (c.value as string).split('\n'))).toEqual(
+      lines.slice(0, -1).map((l) => l.line),
+    );
+    expect(chunks[2]!.value).toBe('warn');
+    // Every streamed chunk precedes the telemetry fact and the terminal.
+    expect(events.findIndex((e) => e.type === 'agentTelemetry')).toBe(3);
+  });
+
+  it('cuts a line longer than the chunk cap rather than streaming it whole', async () => {
+    const long = 'x'.repeat(AGENT_LOG_CHUNK_CHARS * 2 + 10);
+    const { supervisor } = fakeSupervisor([{ stream: 'stdout', line: long }], { exitCode: 0 });
+    const events = await drainAll(createAgentAdapter(supervisor).runActivity(ctx(), null));
+    const values = events.flatMap((e) => (e.type === 'output' ? [e.value as string] : []));
+    expect(values).toHaveLength(3);
+    for (const v of values) expect(v.length).toBeLessThanOrEqual(AGENT_LOG_CHUNK_CHARS);
+    expect(values.join('')).toBe(long);
+  });
+
+  it('redacts the connection secret from a streamed chunk', async () => {
+    const { supervisor } = fakeSupervisor([{ stream: 'stdout', line: 'key=sk-live-123' }], {
+      exitCode: 0,
+    });
+    const events = await drainAll(
+      createAgentAdapter(supervisor).runActivity(
+        ctx({ connectionConfig: { command: 'claude', secretEnv: 'K' } }),
+        'sk-live-123',
+      ),
+    );
+    const chunk = events.find((e) => e.type === 'output');
+    expect(chunk).toBeDefined();
+    expect(JSON.stringify(chunk)).not.toContain('sk-live-123');
+  });
+
+  it('a real slow child: its first line arrives while it is still running', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-stream-'));
+    const go = join(dir, 'go');
+    // Prints, then waits for the test to create `go` before printing again.
+    const script =
+      `console.log('first line');` +
+      `const fs=require('fs');` +
+      `const t=setInterval(()=>{if(fs.existsSync(process.env.GO)){clearInterval(t);console.log('last line');}},20);`;
+    const supervisor = createSupervisor();
+    const stream = createAgentAdapter(supervisor).runActivity(
+      ctx({
+        connectionConfig: { command: process.execPath, args: ['-e', script], env: { GO: go } },
+      }),
+      null,
+    );
+    const it = stream[Symbol.asyncIterator]();
+    const first = await it.next();
+    expect(first.value).toEqual({ type: 'output', name: 'stdout', value: 'first line' });
+    // The child cannot have exited: it is still waiting for `go`.
+    expect(existsSync(go)).toBe(false);
+    writeFileSync(go, '');
+    const rest: ActivityEvent[] = [];
+    for (let r = await it.next(); r.done !== true; r = await it.next()) rest.push(r.value);
+    expect(rest[0]).toEqual({ type: 'output', name: 'stdout', value: 'last line' });
+    expect(rest.at(-1)).toMatchObject({ type: 'succeeded', outputs: { exitCode: 0 } });
+  }, 15_000);
 });
