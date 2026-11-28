@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   BAD_ROW_IDS,
   CANONICAL_COLUMNS,
+  CANONICAL_MAPPING,
   CANONICAL_ROWS,
   ENDPOINT_STORES,
   dropPostgresSchemas,
@@ -302,7 +303,9 @@ describe.each(sinks)('copy from inline rows to %s', (sink) => {
           datasetIds: { sink: sinkDatasetId },
           inlineDatasets: { source: { kind: 'inline', config: { content: JSON.stringify(rows) } } },
           config: {
-            mapping: mappingFor({ kind: 'inline', config: {}, mapAs: { born: 'string' } }),
+            mapping: CANONICAL_MAPPING.map((m) =>
+              m.source === 'born' ? { ...m, type: 'string' as const } : m,
+            ),
             mode: 'overwrite',
           },
         },
