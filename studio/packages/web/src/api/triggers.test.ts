@@ -14,6 +14,7 @@ const sample = {
   ownerId: 'local',
   name: 'Nightly',
   pipelineVersionId: 'plv_1',
+  versionBinding: 'pin' as const,
   params: {},
   mode: 'schedule' as const,
   schedule: '0 2 * * *',

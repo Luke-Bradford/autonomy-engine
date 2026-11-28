@@ -268,6 +268,11 @@ export function globalParamContentForm(data: GlobalParamExportData): string {
 export function triggerContentForm(data: TriggerExportData): string {
   const clone = jsonClone(data);
   omitKeys(clone, RESOURCE_VOLATILE);
+  // #1483 — `pin` and absent are the same binding (every pre-#1483 file carries
+  // no key), so neither enters the form and no existing trigger reads as changed.
+  if (clone.versionBinding === undefined || clone.versionBinding === 'pin') {
+    delete clone.versionBinding;
+  }
   // #3 G8b (#674) — collapse an EMPTY webhook config to null: `{}` (secret
   // present locally, stripped on export) and `null` (no secret) are the same
   // secret-presence readiness signal, not authoring content. A non-empty config

@@ -669,6 +669,34 @@ The final G6 slice — the trigger-creation CONVENIENCE that reads the G6c-1
   server-route-local request-only field, deliberately NOT in shared
   `NewTriggerSchema` — no UI consumer until the post-P7 Git UI section).
 
+### Version bindings (#1483, 2026-11-28) — follow latest, follow live, or pin
+
+Supersedes G6c-2's "`active` is never a stored trigger binding". Pinned versions
+went stale silently: after a child was edited and saved, its callers and their
+schedules kept running the old version until someone re-pointed them.
+
+- **Three bindings** (`VersionBindingSchema`, shared): `pin` runs the stored
+  `pipelineVersionId`; `latest` runs the newest saved version of that version's
+  pipeline; `live` runs the active published version, or the newest saved one in
+  a workspace with no repository. The stored id stays the ANCHOR in every mode.
+- **Where they live.** A trigger's `versionBinding` column (migration 0052,
+  backfilled `pin`). A call node's `call.binding` (absent = `pin`). So every
+  trigger and call that existed before this change keeps its version.
+- **Default.** A trigger create that picks no binding gets `live` when the
+  workspace publishes and `latest` when it does not (`defaultVersionBinding`).
+  Import, git apply and the repo layer default to `pin`.
+- **When it resolves.** At fire time for a trigger (`launcher.fire`), at spawn
+  time for a call (`run/child.ts`). The run row records the version it resolved
+  to, so a run never changes after it starts and a replay reads the same one.
+  Nothing to follow (`live` with nothing published) refuses the fire the way an
+  unbound trigger is refused, and fails the call node with the reason.
+- **Reads.** `GET /api/triggers/resolved-versions` says what each trigger would
+  run now. `GET /api/pipelines/:id/version-bindings` says what `latest` and
+  `live` resolve to now, whether the workspace publishes, and the default.
+- **Portability.** A `pin` trigger exports with no `versionBinding` key and the
+  content form drops it, so trigger files committed before this change are
+  byte-identical and import stays idempotent.
+
 ### G7 built-block (2026-07-24) — trigger-binding reconcile: resolved-space content compare
 
 The "absent → disabled" trigger-binding reconcile was ALREADY built in G5c-2

@@ -27,6 +27,7 @@ import {
 } from '@autonomy-studio/shared';
 import { deleteUnrunDebugVersion } from '../repo/debug-versions.js';
 import { pipelineDependents } from '../repo/pipeline-dependents.js';
+import { pipelineVersionBindings } from '../repo/version-binding.js';
 import {
   aggregatePipelineCost,
   appendWorkspaceEvent,
@@ -693,6 +694,30 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
     const issues = checkPipelineVersion(db, { ...draft, pipelineId: pipeline.id });
     return capIssueList(issues) satisfies PipelineValidation;
   });
+
+  // #1483 — what a `latest` and a `live` binding to this pipeline resolve to
+  // now, whether the workspace publishes, and the binding a new trigger or call
+  // gets by default. Owner-scoped through `requireOwned` (404 for a foreign or
+  // missing pipeline) and resolved against the caller's own audit log.
+  // Reader: studio/docs/2026-07-14-foundation-git-publish.md#Version bindings (the editor's binding
+  // picker reads it; the web slice of #1483 wires it).
+  fastify.get<{ Params: { id: string } }>(
+    '/api/pipelines/:id/version-bindings',
+    async (request) => {
+      const pipeline = requireOwned(
+        getPipeline(db, request.params.id),
+        request.principal,
+        'pipeline',
+        request.params.id,
+      );
+      return pipelineVersionBindings(
+        db,
+        request.principal.ownerId,
+        pipeline.id,
+        pipeline.resourceId,
+      );
+    },
+  );
 
   fastify.get<{ Params: { id: string } }>('/api/pipelines/:id/versions', async (request) => {
     const pipeline = requireOwned(

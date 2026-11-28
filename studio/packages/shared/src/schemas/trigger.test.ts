@@ -119,6 +119,7 @@ const trigger = {
   ownerId: null,
   name: 'Nightly run',
   pipelineVersionId: 'pv_1',
+  versionBinding: 'pin',
   params: { topic: 'news' },
   mode: 'schedule',
   schedule: '0 2 * * *',
@@ -136,6 +137,22 @@ const trigger = {
 describe('TriggerSchema', () => {
   it('round-trips a valid schedule trigger', () => {
     expect(TriggerSchema.parse(trigger)).toEqual(trigger);
+  });
+
+  // #1483 — a row or export written before bindings existed carries no key; it
+  // reads as `pin`, the version it was bound to.
+  it('reads a trigger with no versionBinding as pin', () => {
+    const { versionBinding, ...legacy } = trigger;
+    void versionBinding;
+    expect(TriggerSchema.parse(legacy).versionBinding).toBe('pin');
+  });
+
+  it('accepts latest and live, and refuses an unknown binding', () => {
+    expect(TriggerSchema.parse({ ...trigger, versionBinding: 'latest' }).versionBinding).toBe(
+      'latest',
+    );
+    expect(TriggerSchema.parse({ ...trigger, versionBinding: 'live' }).versionBinding).toBe('live');
+    expect(() => TriggerSchema.parse({ ...trigger, versionBinding: 'newest' })).toThrow();
   });
 
   it('round-trips a manual trigger with run windows', () => {

@@ -194,7 +194,7 @@ Studio: Execute pipeline (execute_pipeline).
 
 | ADF property | Status | Studio | Note | Proved by |
 | --- | --- | --- | --- | --- |
-| pipeline, parameters | Different |  | Studio calls a pinned pipeline version, not the latest pipeline by name. | [`control/execute-pipeline-wait`](../packages/server/src/conformance/__tests__/control-flow-matrix.test.ts)<br>[`control/if>execute-pipeline>foreach`](../packages/server/src/conformance/__tests__/control-flow-matrix.test.ts) |
+| pipeline, parameters | Different |  | Studio calls a pipeline version: pinned, or following the latest saved or the published one. ADF calls the pipeline by name. | [`control/execute-pipeline-wait`](../packages/server/src/conformance/__tests__/control-flow-matrix.test.ts)<br>[`control/if>execute-pipeline>foreach`](../packages/server/src/conformance/__tests__/control-flow-matrix.test.ts) |
 | waitOnCompletion | Supported | Wait on completion |  | [`control/execute-pipeline-wait`](../packages/server/src/conformance/__tests__/control-flow-matrix.test.ts)<br>[`control/execute-pipeline-no-wait`](../packages/server/src/conformance/__tests__/control-flow-matrix.test.ts) |
 
 ## Fail

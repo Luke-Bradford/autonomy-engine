@@ -208,7 +208,9 @@ describe('the child projection hands the parent its return value', () => {
         m: { pipelineReturnValue: { k: 1 } },
       }),
     );
-    expect(out).toEqual({ rows: 2, pipelineReturnValue: { k: 1 } });
+    expect(out['pipelineReturnValue']).toEqual({ k: 1 });
+    // The stray one stays where it was produced, under its own node.
+    expect(out['nodes']).toMatchObject({ a: { pipelineReturnValue: 'stray', rows: 2 } });
   });
 
   it('with no return node, a nested call’s pipelineReturnValue does not pass up', () => {
@@ -216,7 +218,8 @@ describe('the child projection hands the parent its return value', () => {
       docOf(node('call', {}, 'execute_pipeline')),
       stateOf({ call: { pipelineReturnValue: { k: 1 }, other: 1 } }),
     );
-    expect(out).toEqual({ other: 1 });
+    expect(out).not.toHaveProperty('pipelineReturnValue');
+    expect(out['nodes']).toEqual({ call: { pipelineReturnValue: { k: 1 }, other: 1 } });
   });
 
   it('two return nodes that both ran: the last by sorted id wins, whole (keys are not merged)', () => {
@@ -224,7 +227,7 @@ describe('the child projection hands the parent its return value', () => {
       docOf(ret('z', []), ret('a', [])),
       stateOf({ a: { pipelineReturnValue: { x: 1, y: 1 } }, z: { pipelineReturnValue: { x: 2 } } }),
     );
-    expect(out).toEqual({ pipelineReturnValue: { x: 2 } });
+    expect(out['pipelineReturnValue']).toEqual({ x: 2 });
   });
 });
 

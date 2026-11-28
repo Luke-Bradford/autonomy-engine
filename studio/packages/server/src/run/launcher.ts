@@ -25,6 +25,7 @@ import {
 import { getPipelineIdForVersion } from '../repo/pipeline-versions.js';
 import { getPipeline, isPipelineArchived } from '../repo/pipelines.js';
 import { getParsedTrigger } from '../repo/triggers.js';
+import { resolveVersionBinding } from '../repo/version-binding.js';
 import { startRun, terminalizeInterrupted, type DriveDeps, type DriveLog } from './driver.js';
 
 /**
@@ -137,8 +138,20 @@ export const SHUTDOWN_SKIP_REASON = 'launcher is shutting down';
 
 /** Thrown by `fire()` when a trigger has no bound pipeline version. */
 export class UnboundTriggerError extends Error {
-  constructor(public readonly triggerId: string) {
-    super(`trigger '${triggerId}' has no bound pipeline version — an unbound trigger never fires`);
+  constructor(
+    public readonly triggerId: string,
+    /**
+     * #1483 — why a FOLLOWING trigger found no version (nothing published to
+     * follow, say). Server-authored text naming only what the server resolved;
+     * absent for a trigger with no binding at all.
+     */
+    reason?: string,
+  ) {
+    super(
+      reason === undefined
+        ? `trigger '${triggerId}' has no bound pipeline version — an unbound trigger never fires`
+        : `trigger '${triggerId}' has no version to run: ${reason}`,
+    );
     this.name = 'UnboundTriggerError';
   }
 }
@@ -517,7 +530,28 @@ export function createRunLauncher(deps: RunLauncherDeps): RunLauncher {
     }
   }
 
-  function fire(trigger: Trigger, fireContext?: FireContext): FireResult {
+  /**
+   * #1483 — the trigger as this fire runs it: a `latest`/`live` binding is
+   * resolved NOW to a concrete version, which every row this fire creates
+   * (started or queued) records, so the run never changes after admission. A
+   * `pin` trigger is returned untouched. Nothing to follow refuses the fire the
+   * way an unbound trigger is refused, so every caller already handles it.
+   */
+  function boundForFire(trigger: Trigger): Trigger {
+    if (trigger.pipelineVersionId === null) throw new UnboundTriggerError(trigger.id);
+    if (trigger.versionBinding === 'pin') return trigger;
+    const resolution = resolveVersionBinding(
+      db,
+      trigger.ownerId,
+      trigger.pipelineVersionId,
+      trigger.versionBinding,
+    );
+    if (!resolution.ok) throw new UnboundTriggerError(trigger.id, resolution.reason);
+    return { ...trigger, pipelineVersionId: resolution.ref.pipelineVersionId };
+  }
+
+  function fire(boundTrigger: Trigger, fireContext?: FireContext): FireResult {
+    const trigger = boundForFire(boundTrigger);
     if (trigger.pipelineVersionId === null) {
       throw new UnboundTriggerError(trigger.id);
     }

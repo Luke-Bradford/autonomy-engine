@@ -10,6 +10,7 @@ import {
   VariableDefSchema,
 } from '../schemas/pipeline.js';
 import { TriggerPublicSchema } from '../schemas/trigger.js';
+import { VersionBindingSchema } from '../schemas/version-binding.js';
 import { formatZodIssues } from '../schemas/zod-issues.js';
 import { RESOURCE_KINDS } from './paths.js';
 import { isPlainObject } from '../engine/functions.js';
@@ -306,8 +307,24 @@ export const TriggerExportDataSchema = TriggerPublicSchema.omit({
   pipelineVersionId: z.string().min(1).nullable(),
   webhook: WebhookExportConfigSchema.nullable(),
   resourceId: exportResourceId,
+  // #1483 — OMITTED for `pin` (`serializeTrigger`), so every trigger file
+  // committed before the field existed stays byte-identical; absent reads as
+  // `pin` wherever the export is applied.
+  versionBinding: VersionBindingSchema.optional(),
 });
 export type TriggerExportData = z.infer<typeof TriggerExportDataSchema>;
+
+/**
+ * #1483 — a trigger's export data with a `pin` binding left out, the form every
+ * trigger file had before bindings existed. The one place `pin` is dropped, so
+ * the standalone export and the workspace serializer cannot disagree.
+ */
+export function omitPinBinding(data: TriggerExportData): TriggerExportData {
+  if (data.versionBinding !== 'pin') return data;
+  const { versionBinding, ...rest } = data;
+  void versionBinding;
+  return rest;
+}
 
 /**
  * The portable resource kinds, derived from `RESOURCE_KINDS` (`paths.ts`) so the

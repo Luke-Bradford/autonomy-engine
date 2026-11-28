@@ -6,6 +6,8 @@ import { CATALOG_VERSION, MAX_CALL_DEPTH } from '@autonomy-studio/shared';
 import { archivePipelineRow, createPipeline } from '../../repo/pipelines.js';
 import { createPipelineVersion, getPipelineVersion } from '../../repo/pipeline-versions.js';
 import { createRun, getRun, listRuns, updateRun } from '../../repo/runs.js';
+import { appendWorkspaceEvent } from '../../repo/workspace-events.js';
+import { createWorkspaceGit } from '../../repo/workspace-git.js';
 
 import { createConnectorRegistry } from '../../connectors/registry.js';
 import { createChildRuns, subscribeChildReturns, type ChildRuns } from '../child.js';
@@ -214,7 +216,10 @@ describe('#796 — a call node runs a REAL child', () => {
       'run.finished',
     ]);
     const returned = loadEngineEvents(db, run.id).find((e) => e.type === 'call.returned');
-    expect(returned).toMatchObject({ childOutcome: 'success', outputs: { answer: 42 } });
+    expect(returned).toMatchObject({
+      childOutcome: 'success',
+      outputs: { outputs: {}, nodes: { work: { answer: 42 } } },
+    });
     expect(getRun(db, run.id)!.status).toBe('success');
     b.unsubscribe();
   });
@@ -397,7 +402,11 @@ describe('#1600 C12b — a child hands its parent a Pipeline return value', () =
     const returned = loadEngineEvents(db, run.id).find((e) => e.type === 'call.returned');
     expect(returned).toMatchObject({
       childOutcome: 'success',
-      outputs: { answer: 42, pipelineReturnValue: { total: 42, label: 'done' } },
+      outputs: {
+        outputs: {},
+        nodes: expect.objectContaining({ work: { answer: 42 } }),
+        pipelineReturnValue: { total: 42, label: 'done' },
+      },
     });
     expect(loadEngineEvents(db, run.id)).toContainEqual(
       expect.objectContaining({ type: 'variable.set', name: 'got', value: 42 }),
@@ -656,6 +665,168 @@ describe('#796 — the spawn seam REFUSES rather than throwing', () => {
     const tooDeep = ensureAgainst(db, childPv, chain[MAX_CALL_DEPTH]!);
     expect(tooDeep.ok).toBe(false);
     expect(tooDeep.ok === false && tooDeep.reason).toMatch(/depth/);
+  });
+});
+
+describe('#1483 — a call follows its child pipeline, or stays pinned', () => {
+  type Binding = 'pin' | 'latest' | 'live';
+  const OWNER = 'local';
+
+  /** One child pipeline with `n` saved versions; each version's leaf answers its number. */
+  function childVersions(db: Db, n: number) {
+    const pipeline = createPipeline(db, { ownerId: OWNER, name: `Child${(seq += 1)}` });
+    const ids: string[] = [];
+    for (let i = 0; i < n; i += 1) {
+      ids.push(
+        createPipelineVersion(db, {
+          pipelineId: pipeline.id,
+          params: [],
+          outputs: [{ name: 'total_rows', type: 'number', value: '${nodes.work.output.answer}' }],
+          nodes: [leaf('work', [{ name: 'answer', type: 'number' }])],
+          edges: [],
+          catalogVersion: CATALOG_VERSION,
+        }).id,
+      );
+    }
+    return { pipeline, ids };
+  }
+
+  function boundCall(id: string, anchor: string, binding: Binding): Node {
+    const n = callNode(id, anchor);
+    return { ...n, call: { ...n.call!, ...(binding === 'pin' ? {} : { binding }) } };
+  }
+
+  async function runParent(db: Db, parentPv: string) {
+    const run = seedRun(db, parentPv);
+    const b = boundary(db, { work: { answer: 86 } });
+    await b.drives.serialize(run.id, () => startRun(b, run));
+    await settle(b.drives);
+    b.unsubscribe();
+    const child = listRuns(db, { parentRunId: run.id })[0];
+    const started = loadEngineEvents(db, run.id).find((e) => e.type === 'call.started');
+    return { run, child, started };
+  }
+
+  function connectAndPublish(db: Db, pipelineResourceId: string, to: string, connect: boolean) {
+    if (connect) {
+      createWorkspaceGit(db, {
+        ownerId: OWNER,
+        repoUrl: '/repos/r',
+        collabBranch: 'main',
+        workingBranch: 'studio/work',
+        observedCollabHead: null,
+        lastFetchAt: null,
+        lastFetchError: null,
+      });
+    }
+    appendWorkspaceEvent(db, OWNER, {
+      type: 'pipeline.published',
+      pipeline: pipelineResourceId,
+      from: null,
+      to,
+      commit: 'c',
+      blob: 'b',
+      by: 'user_1',
+    });
+  }
+
+  it('Follow latest: after a new child version is saved, the next run uses it', async () => {
+    const { db } = freshDb();
+    const { pipeline, ids } = childVersions(db, 1);
+    const parentPv = seedVersion(db, [boundCall('caller', ids[0]!, 'latest')]);
+
+    const first = await runParent(db, parentPv);
+    expect(first.child!.pipelineVersionId).toBe(ids[0]);
+
+    // Someone edits and saves the child: v2.
+    const v2 = createPipelineVersion(db, {
+      pipelineId: pipeline.id,
+      params: [],
+      outputs: [],
+      nodes: [leaf('work', [{ name: 'answer', type: 'number' }])],
+      edges: [],
+      catalogVersion: CATALOG_VERSION,
+    }).id;
+    const next = await runParent(db, parentPv);
+    expect(next.child!.pipelineVersionId).toBe(v2);
+    // The run records the version it resolved to, not the anchor.
+    expect(next.started).toMatchObject({ childPipelineVersionId: v2 });
+    expect(getRun(db, next.run.id)!.status).toBe('success');
+  });
+
+  it('Pin: a new child version does not move the call', async () => {
+    const { db } = freshDb();
+    const { ids } = childVersions(db, 2);
+    const parentPv = seedVersion(db, [boundCall('caller', ids[0]!, 'pin')]);
+    const { child, started } = await runParent(db, parentPv);
+    expect(child!.pipelineVersionId).toBe(ids[0]);
+    expect(started).toMatchObject({ childPipelineVersionId: ids[0] });
+  });
+
+  it('Follow live: publishing v3 moves the call to v3', async () => {
+    const { db } = freshDb();
+    const { pipeline, ids } = childVersions(db, 3);
+    const parentPv = seedVersion(db, [boundCall('caller', ids[0]!, 'live')]);
+
+    connectAndPublish(db, pipeline.resourceId, ids[1]!, true);
+    expect((await runParent(db, parentPv)).child!.pipelineVersionId).toBe(ids[1]);
+
+    connectAndPublish(db, pipeline.resourceId, ids[2]!, false);
+    expect((await runParent(db, parentPv)).child!.pipelineVersionId).toBe(ids[2]);
+  });
+
+  it('Follow live with nothing published fails the call node and says why', async () => {
+    const { db } = freshDb();
+    const { ids } = childVersions(db, 1);
+    createWorkspaceGit(db, {
+      ownerId: OWNER,
+      repoUrl: '/repos/r',
+      collabBranch: 'main',
+      workingBranch: 'studio/work',
+      observedCollabHead: null,
+      lastFetchAt: null,
+      lastFetchError: null,
+    });
+    const parentPv = seedVersion(db, [boundCall('caller', ids[0]!, 'live')]);
+    const { run, child } = await runParent(db, parentPv);
+    expect(child).toBeUndefined();
+    const returned = loadEngineEvents(db, run.id).find((e) => e.type === 'call.returned');
+    expect(returned).toMatchObject({ childOutcome: 'failure' });
+    expect(returned?.type === 'call.returned' && returned.reason).toMatch(/no published version/);
+    expect(getRun(db, run.id)!.status).toBe('failure');
+  });
+
+  it('a child output total_rows is readable as ${nodes.call.output.outputs.total_rows}', async () => {
+    const { db } = freshDb();
+    const { ids } = childVersions(db, 1);
+    const parentPipeline = createPipeline(db, { ownerId: OWNER, name: `Parent${(seq += 1)}` });
+    const parentPv = createPipelineVersion(db, {
+      pipelineId: parentPipeline.id,
+      params: [],
+      outputs: [],
+      variables: [{ name: 'got', type: 'number', default: 0 }],
+      nodes: [
+        boundCall('call', ids[0]!, 'pin'),
+        {
+          id: 'use',
+          type: 'set_variable',
+          config: { variable: 'got', value: '${nodes.call.output.outputs.total_rows}' },
+          position: { x: (seq += 1), y: 0 },
+        },
+      ],
+      edges: [{ id: 'c-u', from: 'call', to: 'use', on: 'success' }],
+      catalogVersion: CATALOG_VERSION,
+    }).id;
+    const { run, child } = await runParent(db, parentPv);
+    // The child recorded its named output on run.finished…
+    expect(loadEngineEvents(db, child!.id).find((e) => e.type === 'run.finished')).toMatchObject({
+      outputs: { total_rows: 86 },
+    });
+    // …and the parent read it by name.
+    expect(loadEngineEvents(db, run.id)).toContainEqual(
+      expect.objectContaining({ type: 'variable.set', name: 'got', value: 86 }),
+    );
+    expect(getRun(db, run.id)!.status).toBe('success');
   });
 });
 

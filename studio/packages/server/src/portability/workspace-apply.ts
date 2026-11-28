@@ -529,6 +529,8 @@ function buildTriggerWriteInput(
     window: data.mode === 'tumbling' ? data.window : null,
     concurrency: data.concurrency,
     runWindows: data.runWindows,
+    // #1483 — absent in the file means `pin` (every pre-#1483 trigger file).
+    versionBinding: data.versionBinding ?? 'pin',
     // Belt-and-braces: a trigger can be enabled ONLY if bound AND its connections
     // are ready. A NULL binding (authored-null OR an unresolved id) can never be
     // enabled — an unbound trigger must not fire (the P4 scheduler's null-check is

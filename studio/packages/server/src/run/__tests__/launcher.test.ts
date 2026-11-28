@@ -178,6 +178,75 @@ describe('RunLauncher — unbound never fires', () => {
   });
 });
 
+describe('RunLauncher — #1483 a trigger follows its pipeline, or stays pinned', () => {
+  function saveVersion(db: Db, pipelineId: string): string {
+    return createPipelineVersion(
+      db,
+      {
+        pipelineId,
+        params: [],
+        outputs: [],
+        nodes: [node('a')],
+        edges: [],
+        catalogVersion: CATALOG_VERSION,
+      },
+      { catalog: STUB_SAVE_CATALOG },
+    ).id;
+  }
+
+  function setup(binding: 'pin' | 'latest' | 'live') {
+    const { db } = freshDb();
+    const v1 = seedVersion(db);
+    const pipelineId = getPipelineIdForVersion(db, v1)!;
+    const seeded = seedTrigger(db, { pipelineVersionId: v1 });
+    const trigger = updateTrigger(db, seeded.id, { versionBinding: binding })!;
+    return { db, v1, pipelineId, trigger, launcher: createRunLauncher(deps(db)) };
+  }
+
+  it('Follow latest: after a new version is saved, the next fire runs it', async () => {
+    const { db, v1, pipelineId, trigger, launcher } = setup('latest');
+    const first = launcher.fire(trigger);
+    await launcher.whenIdle();
+    expect(getRun(db, first.runId!)!.pipelineVersionId).toBe(v1);
+
+    const v2 = saveVersion(db, pipelineId);
+    const next = launcher.fire(trigger);
+    await launcher.whenIdle();
+    // The run records the version it resolved to; the trigger keeps its anchor.
+    expect(getRun(db, next.runId!)!.pipelineVersionId).toBe(v2);
+    expect(getRun(db, next.runId!)!.status).toBe('success');
+  });
+
+  it('Pin: a new version does not move the trigger', async () => {
+    const { db, v1, pipelineId, trigger, launcher } = setup('pin');
+    saveVersion(db, pipelineId);
+    const result = launcher.fire(trigger);
+    await launcher.whenIdle();
+    expect(getRun(db, result.runId!)!.pipelineVersionId).toBe(v1);
+  });
+
+  it('a queued fire records the version resolved at fire time', async () => {
+    const { db, pipelineId, trigger: t } = setup('latest');
+    const trigger = updateTrigger(db, t.id, { concurrency: { policy: 'queue' } })!;
+    const v2 = saveVersion(db, pipelineId);
+    // Hold the only slot so the next fire queues.
+    createRun(db, {
+      ownerId: 'local',
+      pipelineVersionId: v2,
+      triggerId: trigger.id,
+      parentRunId: null,
+      params: {},
+      status: 'running',
+    });
+    const launcher = createRunLauncher(deps(db));
+    const result = launcher.fire(trigger);
+    expect(result.outcome).toBe('queued');
+    const v3 = saveVersion(db, pipelineId);
+    expect(v3).not.toBe(v2);
+    expect(getRun(db, result.runId!)!.pipelineVersionId).toBe(v2);
+  });
+});
+
 describe('RunLauncher — a started run drives to completion in the background', () => {
   it('creates a run bound to the trigger + version and drives it to success', async () => {
     const { db } = freshDb();

@@ -1835,6 +1835,21 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
     runId: z.string(),
     outcome: RunOutcomeSchema,
     reason: z.string().optional(),
+    /**
+     * #1483 — the values of the pipeline's declared outputs that carry a `value`
+     * expression, evaluated against the run's final state when it finished
+     * (success, or failure blamed on a node). What an Execute Pipeline parent
+     * reads as `${nodes.<call>.output.outputs.<name>}`. Absent on a run whose
+     * pipeline gives no output a value, and on every log written before #1483.
+     * The reducer never reads it.
+     */
+    outputs: z.record(z.string(), z.unknown()).optional(),
+    /**
+     * #1483 — an output whose expression could not be evaluated, with why. Such
+     * an output is absent from `outputs`, so a parent that reads it fails its own
+     * expression rather than reading a made-up value.
+     */
+    outputErrors: z.record(z.string(), z.string()).optional(),
   }),
   z.object({
     // Observability/streaming ONLY — never enters `outputs` or substitution.
@@ -2728,6 +2743,12 @@ export const EngineCommandSchema = z.discriminatedUnion('type', [
     childRunId: z.string(),
     /** Resolved literal id (a `${}` ref in the call config is substituted first). */
     pipelineVersionId: z.string(),
+    /**
+     * #1483 — the call's `binding`, when it is not `pin`. `pipelineVersionId` is
+     * then the anchor, and the child-run seam resolves the version to run.
+     * Absent = `pin`.
+     */
+    binding: z.enum(['latest', 'live']).optional(),
     params: z.record(z.string(), z.unknown()),
     /**
      * #796 item 2 — `false` for a `call.wait: false` node: the executor appends
@@ -2987,6 +3008,9 @@ export const EngineCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('finishRun'),
     outcome: RunOutcomeSchema,
     reason: z.string().optional(),
+    /** #1483 — the pipeline's output values; see `run.finished.outputs`. */
+    outputs: z.record(z.string(), z.unknown()).optional(),
+    outputErrors: z.record(z.string(), z.string()).optional(),
   }),
   z.object({
     /**

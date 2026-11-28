@@ -12,28 +12,35 @@ function state(outputs: Record<string, Record<string, unknown>>): Pick<RunState,
   return { outputs } as Pick<RunState, 'outputs'>;
 }
 
-describe('#796 projectChildRunOutputs', () => {
-  it('merges every doc node output map into one flat record', () => {
+describe('#796 / #1483 projectChildRunOutputs', () => {
+  it('keeps each child node output map under nodes.<id>', () => {
     const out = projectChildRunOutputs(
       doc('fetch', 'parse') as never,
       state({ fetch: { body: 'raw' }, parse: { count: 2 } }),
     );
-    expect(out).toEqual({ body: 'raw', count: 2 });
+    expect(out).toEqual({ outputs: {}, nodes: { fetch: { body: 'raw' }, parse: { count: 2 } } });
   });
 
-  it('resolves a NAME COLLISION last-wins in sorted node-id order', () => {
-    // Same rule as the container projection (`mergeChildOutputs`): sorted ids,
-    // last key wins — so the answer does not depend on doc author order.
+  it('two child nodes with the same output name no longer collide (#1483)', () => {
+    // Before #1483 the maps were merged last-wins, so `rejects`' 20 silently
+    // overwrote `clean`'s 66. Keyed by node id, both survive, in any doc order.
     const forward = projectChildRunOutputs(
-      doc('a', 'z') as never,
-      state({ a: { result: 'from-a' }, z: { result: 'from-z' } }),
+      doc('clean', 'rejects') as never,
+      state({ clean: { rowsRead: 66 }, rejects: { rowsRead: 20 } }),
     );
     const reversed = projectChildRunOutputs(
-      doc('z', 'a') as never,
-      state({ a: { result: 'from-a' }, z: { result: 'from-z' } }),
+      doc('rejects', 'clean') as never,
+      state({ clean: { rowsRead: 66 }, rejects: { rowsRead: 20 } }),
     );
-    expect(forward).toEqual({ result: 'from-z' });
+    expect(forward['nodes']).toEqual({ clean: { rowsRead: 66 }, rejects: { rowsRead: 20 } });
     expect(reversed).toEqual(forward);
+  });
+
+  it("hands the child's named pipeline outputs over under outputs (#1483)", () => {
+    const out = projectChildRunOutputs(doc('clean') as never, state({ clean: { rowsRead: 66 } }), {
+      total_rows: 86,
+    });
+    expect(out['outputs']).toEqual({ total_rows: 86 });
   });
 
   it('does NOT leak a parallel-foreach INSTANCE key into the parent', () => {
@@ -48,11 +55,14 @@ describe('#796 projectChildRunOutputs', () => {
         summary: { total: 2 },
       }),
     );
-    expect(out).toEqual({ total: 2 });
+    expect(out).toEqual({ outputs: {}, nodes: { summary: { total: 2 } } });
   });
 
-  it('is {} for a child that produced nothing, and never invents a declared name', () => {
-    expect(projectChildRunOutputs(doc('a', 'b') as never, state({}))).toEqual({});
+  it('is empty for a child that produced nothing, and never invents a declared name', () => {
+    expect(projectChildRunOutputs(doc('a', 'b') as never, state({}))).toEqual({
+      outputs: {},
+      nodes: {},
+    });
   });
 
   it('projects what a FAILED child managed to produce (the findings loop)', () => {
@@ -60,6 +70,6 @@ describe('#796 projectChildRunOutputs', () => {
     // edge decides whether they may be used, not this function.
     expect(
       projectChildRunOutputs(doc('scan') as never, state({ scan: { findings: ['x'] } })),
-    ).toEqual({ findings: ['x'] });
+    ).toEqual({ outputs: {}, nodes: { scan: { findings: ['x'] } } });
   });
 });

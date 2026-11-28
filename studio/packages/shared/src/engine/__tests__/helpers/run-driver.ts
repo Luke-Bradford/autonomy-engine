@@ -179,7 +179,15 @@ export function driveRun(eng: Engine, opts: DriveOptions): DriveResult {
     if (c.type === 'finishRun') {
       finishes += 1;
       if (finish === undefined) finish = { outcome: c.outcome, reason: c.reason };
-      apply({ type: 'run.finished', runId, outcome: c.outcome, reason: c.reason });
+      // #1483 — carry the pipeline's output values, as the real driver does.
+      apply({
+        type: 'run.finished',
+        runId,
+        outcome: c.outcome,
+        reason: c.reason,
+        ...(c.outputs !== undefined ? { outputs: c.outputs } : {}),
+        ...(c.outputErrors !== undefined ? { outputErrors: c.outputErrors } : {}),
+      });
       continue;
     }
     // #4 A1/A2 — the driver's OWN `evaluateControl` command (a `control` `if`/

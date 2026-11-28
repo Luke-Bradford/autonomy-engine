@@ -17,6 +17,7 @@ import {
   RunStatusSchema,
   SecretStatusSchema,
   TriggerModeSchema,
+  VersionBindingSchema,
   WakeupStatusSchema,
   WebhookDeliveryOutcomeSchema,
   type Concurrency,
@@ -31,7 +32,7 @@ import {
   type ExternalAgentOutcome,
   type ExternalWaitStatus,
   type Node,
-  type Output,
+  type PipelineOutput,
   type Param,
   type EventConfig,
   type Recurrence,
@@ -40,6 +41,7 @@ import {
   type RunWindow,
   type TriggerContext,
   type TriggerMode,
+  type VersionBinding,
   type WakeupRef,
   type WakeupStatus,
   type WebhookConfig,
@@ -237,7 +239,7 @@ export const pipelineVersions = sqliteTable(
       .references(() => pipelines.id, { onDelete: 'cascade' }),
     version: integer('version').notNull(),
     params: text('params', { mode: 'json' }).notNull().$type<Param[]>(),
-    outputs: text('outputs', { mode: 'json' }).notNull().$type<Output[]>(),
+    outputs: text('outputs', { mode: 'json' }).notNull().$type<PipelineOutput[]>(),
     nodes: text('nodes', { mode: 'json' }).notNull().$type<Node[]>(),
     edges: text('edges', { mode: 'json' }).notNull().$type<Edge[]>(),
     // #473: absent until 0006 — every authored container was silently dropped
@@ -314,6 +316,12 @@ export const triggers = sqliteTable(
     pipelineVersionId: text('pipeline_version_id').references(() => pipelineVersions.id, {
       onDelete: 'cascade',
     }),
+    // #1483 — `pin` / `latest` / `live` (`VersionBindingSchema`); migration 0052
+    // backfills `pin`, so every pre-#1483 trigger keeps its version.
+    versionBinding: text('version_binding', { enum: asEnumTuple(VersionBindingSchema.options) })
+      .notNull()
+      .default('pin')
+      .$type<VersionBinding>(),
     params: text('params', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
     mode: text('mode', { enum: asEnumTuple(TriggerModeSchema.options) })
       .notNull()
