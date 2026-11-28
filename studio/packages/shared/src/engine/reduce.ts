@@ -1839,6 +1839,19 @@ export function createEngine(doc: EngineDoc): Engine {
   ): InlineDatasets | undefined {
     const source = node.inlineDatasets?.source;
     if (source === undefined) return undefined;
+    // #1600 OR41 C2b — Inline rows' content is a value, ⓕ like any other: a
+    // whole-value `${}` keeps its type, so an earlier activity's rows arrive as
+    // the array itself. It reaches no SQL and no path.
+    if (source.kind === 'inline') {
+      const { content } = source.config;
+      if (content === undefined) return { source };
+      return {
+        source: {
+          kind: source.kind,
+          config: { ...source.config, content: substitute(content, buildCtx(state), 0, item) },
+        },
+      };
+    }
     const { parameters } = source.config;
     if (parameters === undefined) return { source };
     return {

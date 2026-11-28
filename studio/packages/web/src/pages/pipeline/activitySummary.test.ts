@@ -278,6 +278,12 @@ describe('activitySummary', () => {
       inlineDatasets: { source: { kind: 'table', config: { schema: 'app', table: 'orders' } } },
     });
     expect(activitySummary(table, names)).toBe('from app.orders');
+    // #1600 C2b — Inline rows, too long for a card.
+    const rows = node(COPY_ACTIVITY_TYPE, {
+      datasetIds: { sink: 'ds_sink' },
+      inlineDatasets: { source: { kind: 'inline', config: { content: '[{"id": 1}]' } } },
+    });
+    expect(activitySummary(rows, names)).toBe('inline rows → orders table');
   });
 
   it('names a structural call node by whether it waits', () => {

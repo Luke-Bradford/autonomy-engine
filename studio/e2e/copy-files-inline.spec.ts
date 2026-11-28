@@ -110,7 +110,7 @@ test.describe('#1600 C2a — Inline content', () => {
         nodes: { type: string; connectionIds?: object; config: object }[];
       }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-      expect(latest.catalogVersion).toBe(77); // #1600 OR41 C2a — Files as-is Inline content
+      expect(latest.catalogVersion).toBe(79); // #1600 OR41 C2b — Inline rows
       expect(latest.nodes[0]).toMatchObject({
         type: 'copy_files',
         connectionIds: { source: store, sink: store },

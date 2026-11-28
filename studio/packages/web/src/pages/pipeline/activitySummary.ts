@@ -195,12 +195,15 @@ export function activitySummary(
 
 /**
  * #1600 C1q — an inline source on the card: the `schema.table` of a table, or
- * "query" (a statement is too long for a card; the Source tab shows it).
+ * "query" (a statement is too long for a card; the Source tab shows it), or
+ * "inline rows" (C2b).
  */
 function inlineSourceLabel(node: Node): string | undefined {
   const inline = node.inlineDatasets?.source;
   if (inline === undefined) return undefined;
   if (inline.kind === 'query') return 'query';
+  // #1600 C2b — the rows are too long for a card, as a statement is.
+  if (inline.kind === 'inline') return 'inline rows';
   const { table, schema } = inline.config;
   const name = typeof table === 'string' ? table : '';
   return (typeof schema === 'string' ? `${schema}.${name}` : name) || undefined;

@@ -84,6 +84,12 @@ export type DatasetColumn = z.infer<typeof DatasetColumnSchema>;
  *
  * #1405 OR14 — `json` (one array of records), `jsonl` (JSON Lines, one record
  * per line) and `parquet` join with their readers and writers.
+ *
+ * #1600 OR41 C2b — `inline`: rows kept in the node itself, a JSON array of
+ * objects (catalogue §4.1's Inline source). It lives in no store, so it is an
+ * INLINE kind only (`INLINE_DATASET_KINDS`): a saved dataset may not be one
+ * (`SAVED_DATASET_KINDS`), and no store reader reads it — a rows Copy reads it
+ * from its own config (`connectors/inline-rows.ts`).
  */
 export const DatasetKindSchema = z.enum([
   'delimited',
@@ -93,6 +99,7 @@ export const DatasetKindSchema = z.enum([
   'json',
   'jsonl',
   'parquet',
+  'inline',
 ]);
 export type DatasetKind = z.infer<typeof DatasetKindSchema>;
 
@@ -106,11 +113,15 @@ export type DatasetKind = z.infer<typeof DatasetKindSchema>;
  * by the same strict schema, and it is read through the bound `fs` connection,
  * so the reader confines its `path` to that connection's `roots` exactly as it
  * does a saved one's. The path stays literal (`inlineLiteralIssue`).
+ *
+ * #1600 OR41 C2b — and Inline rows (`inline`): the rows themselves, a JSON
+ * array of objects in `config.content`, which takes ⓕ. Copy's alone.
  */
 export const INLINE_DATASET_KINDS = [
   'table',
   'query',
   'delimited',
+  'inline',
 ] as const satisfies readonly DatasetKind[];
 export const InlineDatasetKindSchema = z.enum(INLINE_DATASET_KINDS);
 export type InlineDatasetKind = z.infer<typeof InlineDatasetKindSchema>;
@@ -149,6 +160,7 @@ export const DATASET_KIND_LABELS: Record<DatasetKind, string> = {
   json: 'JSON',
   jsonl: 'JSON lines',
   parquet: 'Parquet',
+  inline: 'Inline rows',
 };
 
 /** #1413 OR22 — what each kind IS, as `CONNECTION_KIND_DESCRIPTIONS` says for connections. */
@@ -160,6 +172,7 @@ export const DATASET_KIND_DESCRIPTIONS: Record<DatasetKind, string> = {
   json: 'Records in a JSON file holding one array of objects, on a file system connection.',
   jsonl: 'Records in a JSON Lines file, one object per line, on a file system connection.',
   parquet: 'Rows of a Parquet file, with typed columns, on a file system connection.',
+  inline: 'Rows written into the activity itself, as a JSON array of objects.',
 };
 
 export const DatasetSchema = z.object({

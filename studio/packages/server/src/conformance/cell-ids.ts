@@ -53,6 +53,8 @@ export function copyCellIds(): string[] {
   return [
     ...sources.flatMap((s) => sinks.map((t) => `copy/${s}→${t}`)),
     ...sinks.map((t) => `copy/parallel→${t}`),
+    // #1600 OR41 C2b — Inline rows, read by no store, into every sink.
+    ...sinks.map((t) => `copy/inline→${t}`),
   ];
 }
 

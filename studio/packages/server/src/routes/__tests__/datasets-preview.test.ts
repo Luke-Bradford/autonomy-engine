@@ -302,6 +302,38 @@ describe('dataset preview routes (#1401)', () => {
       });
     });
 
+    // #1600 OR41 C2b — Inline rows are read from the request, by no store.
+    it('maps Inline rows, and says dynamic rows have no value until a run', async () => {
+      const conn = sqliteStore(1);
+      const res = await post('/api/datasets/copy-preview', {
+        source: {
+          from: 'inline',
+          connectionId: conn.id,
+          inline: { kind: 'inline', config: { content: '[{"id": 7, "price": "x"}, {"id": 8}]' } },
+        },
+        mapping,
+      });
+      expect(res.json()).toMatchObject({
+        ok: true,
+        rows: [
+          { values: { ident: '7', price: null }, failures: { price: { nulled: true } } },
+          { values: { ident: '8', price: null } },
+        ],
+      });
+      const dynamic = await post('/api/datasets/copy-preview', {
+        source: {
+          from: 'inline',
+          connectionId: conn.id,
+          inline: { kind: 'inline', config: { content: '${nodes.l.output.rows}' } },
+        },
+        mapping,
+      });
+      expect(dynamic.json()).toEqual({
+        ok: false,
+        error: 'the rows hold dynamic content, which has a value only when the pipeline runs',
+      });
+    });
+
     it('refuses a mapping naming a column the source does not have', async () => {
       const ds = dataset(sqliteStore().id, 'table', { table: 't' });
       const res = await post('/api/datasets/copy-preview', {
