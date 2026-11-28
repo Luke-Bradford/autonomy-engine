@@ -6,6 +6,7 @@ import {
   DatasetSchema,
   DatasetSchemaResultSchema,
   DatasetSheetsResultSchema,
+  DatasetSniffResultSchema,
   DatasetTablesResultSchema,
   NewDatasetSchema,
   paginatedResponseSchema,
@@ -17,6 +18,8 @@ import {
   type DatasetReferencesResponse,
   type DatasetSchemaResult,
   type DatasetSheetsResult,
+  type DatasetSniffRequest,
+  type DatasetSniffResult,
   type DatasetTablesResult,
 } from '@autonomy-studio/shared';
 import { apiFetch } from './client';
@@ -140,6 +143,23 @@ export function listDatasetSheets(body: {
     method: 'POST',
     body,
     schema: DatasetSheetsResultSchema,
+  });
+}
+
+/**
+ * #1478 OR30 — the format a file's first bytes suggest (delimiter, quote,
+ * escape, header row, encoding), for an inline file's Read format from file. A
+ * refusal is a 200 `{ ok: false }` (it does not throw), as `listDatasetSheets`.
+ */
+export function sniffDatasetFile(
+  body: DatasetSniffRequest,
+  signal?: AbortSignal,
+): Promise<DatasetSniffResult> {
+  return apiFetch('/api/datasets/sniff', {
+    method: 'POST',
+    body,
+    schema: DatasetSniffResultSchema,
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 

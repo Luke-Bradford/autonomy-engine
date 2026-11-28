@@ -1807,9 +1807,9 @@ describe('validateDoc — inlineDatasets (#1600 OR41 C1q)', () => {
       ),
     ).toEqual([]);
     // `header` has no default on a delimited dataset, so it is required inline too.
-    expect(validateDoc(doc([node('h', {}, file({ path: '/data/in/orders.csv' }))])).join(' ')).toMatch(
-      /node\.h: the inline delimited source is not valid/,
-    );
+    expect(
+      validateDoc(doc([node('h', {}, file({ path: '/data/in/orders.csv' }))])).join(' '),
+    ).toMatch(/node\.h: the inline delimited source is not valid/);
     expect(
       validateDoc(doc([node('k', {}, file({ path: 'a.csv', header: true, delimter: ';' }))])).join(
         ' ',
@@ -1817,18 +1817,24 @@ describe('validateDoc — inlineDatasets (#1600 OR41 C1q)', () => {
     ).toMatch(/node\.k: the inline delimited source is not valid/);
     // Never evaluated, so a `${` would be read as the file name: refused.
     expect(
-      validateDoc(doc([node('p', {}, file({ path: '/data/${params.day}.csv', header: true }))])).join(
-        ' ',
-      ),
+      validateDoc(
+        doc([node('p', {}, file({ path: '/data/${params.day}.csv', header: true }))]),
+      ).join(' '),
     ).toMatch(/node\.p: an inline file's path stays literal/);
     // Only Copy reads an inline file: Get metadata addresses a file by its path.
     expect(
       validateDoc(
         doc([
-          node('g', {}, {
-            type: 'get_metadata',
-            inlineDatasets: { source: { kind: 'delimited', config: { path: 'a.csv', header: true } } },
-          }),
+          node(
+            'g',
+            {},
+            {
+              type: 'get_metadata',
+              inlineDatasets: {
+                source: { kind: 'delimited', config: { path: 'a.csv', header: true } },
+              },
+            },
+          ),
         ]),
       ).join(' '),
     ).toMatch(/node\.g: an inline delimited source is not valid for activity 'get_metadata'/);

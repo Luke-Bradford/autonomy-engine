@@ -7,6 +7,7 @@ import {
   sqlBindNames,
   type ConnectionKind,
   type DatasetKind,
+  type DatasetSniffResult,
   type InlineDataset,
   type InlineDatasetKind,
   type SqlDialect,
@@ -272,4 +273,18 @@ export function blankInlineSource(kind: InlineDatasetKind): InlineDataset {
     case 'delimited':
       return { kind, config: { path: '', header: true } };
   }
+}
+
+/**
+ * #1478 — an inline file with the format `/sniff` read from its first bytes:
+ * delimiter, quote, escape, header row and encoding are replaced (an escape the
+ * file does not use is dropped), and everything else the author wrote stays.
+ */
+export function withSniffedFormat(
+  inline: InlineDataset,
+  format: Extract<DatasetSniffResult, { ok: true }>['format'],
+): InlineDataset {
+  const config = { ...inline.config };
+  delete config['escape'];
+  return { kind: inline.kind, config: { ...config, ...format } };
 }

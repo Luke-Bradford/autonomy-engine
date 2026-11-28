@@ -26,6 +26,7 @@ import {
 } from './configForm';
 import type { createCanvasStore } from './canvasStore';
 import { ConnectionTables } from './ConnectionTables';
+import { ReadFormat } from './ReadFormat';
 import { SourcePreview } from './SourcePreview';
 import { DraftNumberField } from './DraftNumberField';
 import { parseTimeoutSeconds } from '../triggers/formFields';
@@ -179,7 +180,9 @@ export function InlineSourceEditor({
           dialect={sqlDialectOf(connectionKind)}
         />
       )}
-      {inline?.kind === 'delimited' && <DelimitedFields inline={inline} write={write} />}
+      {inline?.kind === 'delimited' && (
+        <DelimitedFields inline={inline} write={write} connectionId={connectionId} />
+      )}
       {mismatch !== null && (
         <p className="contract-advisory" role="status">
           The inline source’s {mismatch}.
@@ -221,14 +224,17 @@ const DELIMITED_KEYS = [
  * saved delimited dataset's fields, read from its schema. Only the path is
  * required; a blank optional field is dropped so its default applies. Every
  * field is literal: the reader confines the path to the connection's allowed
- * folders. The sniffed defaults and the paste-a-path journey are a later slice.
+ * folders. Read format from file fills the format from the file's first bytes
+ * (`ReadFormat`); the paste-a-path journey is a later slice.
  */
 function DelimitedFields({
   inline,
   write,
+  connectionId,
 }: {
   inline: InlineDataset;
   write: (next: InlineDataset, coalesceKey?: string) => void;
+  connectionId: string | undefined;
 }) {
   const set = (key: string, value: unknown) => {
     const config = { ...inline.config };
@@ -289,6 +295,7 @@ function DelimitedFields({
           </LabelledControl>
         );
       })}
+      <ReadFormat inline={inline} connectionId={connectionId} write={write} />
     </>
   );
 }

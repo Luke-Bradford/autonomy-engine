@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CopyDispatchMappingSchema } from '../catalog/copy-config.js';
+import { DelimitedEncodingSchema } from '../catalog/dataset-config.js';
 import { DatasetColumnSchema } from './dataset.js';
 import { InlineDatasetSchema } from './pipeline.js';
 
@@ -145,3 +146,35 @@ export const CopyPreviewResultSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string().min(1) }),
 ]);
 export type CopyPreviewResult = z.infer<typeof CopyPreviewResultSchema>;
+
+/**
+ * #1478 OR30 — the body of `POST /api/datasets/sniff`: a file on an `fs`
+ * connection whose format options the Source tab wants suggested. `path` is
+ * `/sheets`' path: not `.min(1)` (an empty box is a refusal sentence) and capped
+ * at 4096.
+ */
+export const DatasetSniffRequestSchema = z.object({
+  connectionId: z.string().min(1),
+  path: z.string().max(4096),
+});
+export type DatasetSniffRequest = z.infer<typeof DatasetSniffRequestSchema>;
+
+/**
+ * What `/sniff` answers: the delimited format the file's first bytes suggest
+ * (`sniffDelimited`), every field a valid value of the delimited dataset's own,
+ * or a refusal as a 200, `/preview`'s posture.
+ */
+export const DatasetSniffResultSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    format: z.object({
+      delimiter: z.string().length(1),
+      quote: z.string().length(1),
+      escape: z.string().length(1).optional(),
+      header: z.boolean(),
+      encoding: DelimitedEncodingSchema,
+    }),
+  }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+]);
+export type DatasetSniffResult = z.infer<typeof DatasetSniffResultSchema>;

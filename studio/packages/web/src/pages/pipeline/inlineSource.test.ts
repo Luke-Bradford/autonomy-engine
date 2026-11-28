@@ -16,6 +16,7 @@ import {
   sqlDialectOf,
   statementBindNames,
   withImportedBindNames,
+  withSniffedFormat,
 } from './inlineSource';
 
 describe('inline source bind values (#1600 C1q-b)', () => {
@@ -176,5 +177,28 @@ describe('the Use choice (#1478)', () => {
       config: { path: '', header: true },
     });
     expect(blankInlineSource('table')).toEqual({ kind: 'table', config: { table: '' } });
+  });
+});
+
+describe('a sniffed format (#1478)', () => {
+  it('fills the format fields and keeps the path, dropping an escape the file does not use', () => {
+    const before: InlineDataset = {
+      kind: 'delimited',
+      config: { path: '/data/in/orders.csv', header: false, escape: '\\', nullValue: 'NULL' },
+    };
+    expect(
+      withSniffedFormat(before, { delimiter: ';', quote: '"', header: true, encoding: 'utf-8' }),
+    ).toEqual({
+      kind: 'delimited',
+      config: {
+        path: '/data/in/orders.csv',
+        delimiter: ';',
+        quote: '"',
+        header: true,
+        encoding: 'utf-8',
+        // Not something the bytes say, so the author's stays.
+        nullValue: 'NULL',
+      },
+    });
   });
 });
