@@ -15,6 +15,7 @@ import {
   DatasetPreviewResultSchema,
   DatasetTablesResultSchema,
   DatasetSheetsResultSchema,
+  DatasetSniffResultSchema,
 } from '@autonomy-studio/shared';
 import { eq } from 'drizzle-orm';
 import { buildXlsx } from '../../connectors/__tests__/xlsx-fixtures.js';
@@ -353,6 +354,83 @@ describe('datasets routes', () => {
         payload: { path: 'book.xlsx' },
       });
       expect(res.statusCode).toBe(400);
+    });
+  });
+
+  // #1478 OR30 — a pasted file's format options, read from its first bytes.
+  describe('POST /sniff (#1478)', () => {
+    const fsStore = (root: string, ownerId = 'local') =>
+      createConnection(app.db, {
+        ownerId,
+        name: `Sniff ${root}`,
+        kind: 'fs',
+        config: { roots: [root] },
+        secretRef: null,
+      }).id;
+
+    it('answers the delimiter, quote, header row and encoding of a file inside the roots', async () => {
+      const root = tempRoot('sniff-route-');
+      writeFileSync(join(root, 'orders.csv'), 'id;item\n1;"apple; red"\n2;pear\n');
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/datasets/sniff',
+        payload: { connectionId: fsStore(root), path: join(root, 'orders.csv') },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(DatasetSniffResultSchema.parse(res.json())).toEqual({
+        ok: true,
+        format: { delimiter: ';', quote: '"', header: true, encoding: 'utf-8' },
+      });
+    });
+
+    it('never reads outside the roots, and answers a refusal as a 200', async () => {
+      const root = tempRoot('sniff-route-');
+      const outside = tempRoot('sniff-route-outside-');
+      writeFileSync(join(outside, 'secret.csv'), 'salary,name\n1,a\n');
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/datasets/sniff',
+        payload: { connectionId: fsStore(root), path: join(outside, 'secret.csv') },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().ok).toBe(false);
+      expect(JSON.stringify(res.json())).not.toContain('salary');
+    });
+
+    it('refuses a gzipped file rather than guessing from compressed bytes', async () => {
+      const root = tempRoot('sniff-route-');
+      writeFileSync(join(root, 'a.csv.gz'), Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0x00]));
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/datasets/sniff',
+        payload: { connectionId: fsStore(root), path: join(root, 'a.csv.gz') },
+      });
+      expect(res.json()).toMatchObject({ ok: false, error: expect.stringMatching(/gzip/) });
+    });
+
+    it('refuses a connection that is not the caller’s, and one that is not a file system', async () => {
+      const theirRoot = tempRoot('sniff-route-theirs-');
+      writeFileSync(join(theirRoot, 'secret.csv'), 'salary\n1\n');
+      const theirs = await app.inject({
+        method: 'POST',
+        url: '/api/datasets/sniff',
+        payload: { connectionId: fsStore(theirRoot, 'someone_else'), path: 'secret.csv' },
+      });
+      expect(theirs.statusCode).toBe(400);
+
+      const db = createConnection(app.db, {
+        ownerId: 'local',
+        name: 'Sniff sqlite',
+        kind: 'sqlite',
+        config: { roots: [theirRoot], path: join(theirRoot, 'x.db') },
+        secretRef: null,
+      });
+      const notFs = await app.inject({
+        method: 'POST',
+        url: '/api/datasets/sniff',
+        payload: { connectionId: db.id, path: 'x.csv' },
+      });
+      expect(notFs.json()).toMatchObject({ ok: false, error: expect.stringMatching(/fs/) });
     });
   });
 

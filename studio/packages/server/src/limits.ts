@@ -337,6 +337,13 @@ export const REQUEST_BODY_LIMIT_BYTES = 1024 * 1024;
 export const PREVIEW_ROW_CAP = 100;
 
 /**
+ * #1478 OR30 — how much of a file `/api/datasets/sniff` reads to suggest its
+ * format: the first 64 KiB, which holds the first rows of any file a person
+ * would open in a spreadsheet. Read once from a confined descriptor, never more.
+ */
+export const SNIFF_BYTE_CAP = 64 * 1024;
+
+/**
  * How many previews may read a store at once, server-wide. Probe's shape
  * (`PROBE_CONCURRENCY`): a slot is held until the real read settles, so a hung
  * store cannot accumulate uncounted sessions, and a flood queues rather than

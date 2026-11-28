@@ -673,8 +673,8 @@ export const NodeSchema = z.object({
    * carries no cross-resource id, so portability passes it through untouched.
    *
    * LITERAL by construction: the reducer substitutes `${}` in
-   * `config.parameters` VALUES only, and passes `sql`, `table` and `schema`
-   * through verbatim (`resolveInlineDatasets`). A value can never become SQL and
+   * `config.parameters` VALUES only, and passes `sql`, `table`, `schema` and
+   * an inline file's `path` (#1478) through verbatim (`resolveInlineDatasets`). A value can never become SQL and
    * an identifier can never come from an expression, which is §8's rule for a
    * saved dataset's overrides, kept here by never evaluating those keys at all.
    * `validateDoc` refuses a `${` in `sql` so an author is told rather than

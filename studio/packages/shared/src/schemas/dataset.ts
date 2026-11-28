@@ -99,11 +99,19 @@ export type DatasetKind = z.infer<typeof DatasetKindSchema>;
 /**
  * #1600 OR41 C1q (catalogue spec §4.1, Source "Database" row) — the kinds a node
  * may declare INLINE (`Node.inlineDatasets`), with no saved dataset behind it:
- * Use Table or Use Query, in the connection the node already binds. Database
- * only. The Files row's inline format options and the literal-content Inline
- * source (C2) are later slices, and each extends this list when it lands.
+ * Use Table or Use Query, in the connection the node already binds.
+ *
+ * #1478 OR30 — and Delimited: a file in a folder, kept with the pipeline (the
+ * Files row's format options). Its config is a saved delimited dataset's, checked
+ * by the same strict schema, and it is read through the bound `fs` connection,
+ * so the reader confines its `path` to that connection's `roots` exactly as it
+ * does a saved one's. The path stays literal (`inlineLiteralIssue`).
  */
-export const INLINE_DATASET_KINDS = ['table', 'query'] as const satisfies readonly DatasetKind[];
+export const INLINE_DATASET_KINDS = [
+  'table',
+  'query',
+  'delimited',
+] as const satisfies readonly DatasetKind[];
 export const InlineDatasetKindSchema = z.enum(INLINE_DATASET_KINDS);
 export type InlineDatasetKind = z.infer<typeof InlineDatasetKindSchema>;
 

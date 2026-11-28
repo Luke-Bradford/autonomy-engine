@@ -5,8 +5,10 @@ import {
   bindTypeOf,
   bindValueFor,
   bindValueText,
+  blankInlineSource,
   dynamicBindNames,
   freshBindName,
+  inlineUseKinds,
   previewBindValue,
   previewInline,
   reconcileKeyOrder,
@@ -14,6 +16,7 @@ import {
   sqlDialectOf,
   statementBindNames,
   withImportedBindNames,
+  withSniffedFormat,
 } from './inlineSource';
 
 describe('inline source bind values (#1600 C1q-b)', () => {
@@ -155,5 +158,47 @@ describe('inline source preview (#1600 C1q-c)', () => {
     expect(previewInline(q({ wm: '${x}' }), {}).config['parameters']).toEqual({ wm: '' });
     const table = { kind: 'table' as const, config: { table: 't' } };
     expect(previewInline(table, {})).toBe(table);
+  });
+});
+
+describe('the Use choice (#1478)', () => {
+  it('offers a file on an fs connection to Copy alone, and Table and Query on a database', () => {
+    const copySource = ['table', 'query', 'delimited', 'excel'] as const;
+    expect(inlineUseKinds('copy', copySource, 'fs')).toEqual(['delimited']);
+    expect(inlineUseKinds('copy', copySource, 'sqlite')).toEqual(['table', 'query']);
+    expect(inlineUseKinds('lookup', copySource, 'fs')).toEqual([]);
+    expect(inlineUseKinds('get_metadata', ['table', 'delimited'], 'fs')).toEqual([]);
+    expect(inlineUseKinds('copy', copySource, undefined)).toEqual([]);
+  });
+
+  it('starts a new file with a header row and the path still to fill', () => {
+    expect(blankInlineSource('delimited')).toEqual({
+      kind: 'delimited',
+      config: { path: '', header: true },
+    });
+    expect(blankInlineSource('table')).toEqual({ kind: 'table', config: { table: '' } });
+  });
+});
+
+describe('a sniffed format (#1478)', () => {
+  it('fills the format fields and keeps the path, dropping an escape the file does not use', () => {
+    const before: InlineDataset = {
+      kind: 'delimited',
+      config: { path: '/data/in/orders.csv', header: false, escape: '\\', nullValue: 'NULL' },
+    };
+    expect(
+      withSniffedFormat(before, { delimiter: ';', quote: '"', header: true, encoding: 'utf-8' }),
+    ).toEqual({
+      kind: 'delimited',
+      config: {
+        path: '/data/in/orders.csv',
+        delimiter: ';',
+        quote: '"',
+        header: true,
+        encoding: 'utf-8',
+        // Not something the bytes say, so the author's stays.
+        nullValue: 'NULL',
+      },
+    });
   });
 });

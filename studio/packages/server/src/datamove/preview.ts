@@ -3,7 +3,7 @@ import {
   GET_METADATA_ACTIVITY_TYPE,
   LOOKUP_ACTIVITY_TYPE,
   inferDatasetColumns,
-  inlineQuerySqlIssue,
+  inlineLiteralIssue,
   previewCopyRows,
   type CoercionOptions,
   type ConnectionKind,
@@ -73,7 +73,7 @@ export interface PreviewDatasetArgs extends PreviewStoreArgs {
  * reader.
  *
  * The checks are the run's too: `resolveInlineSource` (store kind, secret marker,
- * config) and save's literal-SQL rule, so Preview never shows rows for a source
+ * config) and save's literal rule, so Preview never shows rows for a source
  * that cannot be saved or would be refused at dispatch.
  */
 export async function previewInlineSource(
@@ -256,13 +256,13 @@ export async function listConnectionTables(args: PreviewStoreArgs): Promise<Data
   );
 }
 
-/** An inline source's checks: save's literal-SQL rule, then the run's own. */
+/** An inline source's checks: save's literal rule, then the run's own. */
 function checkInline(
   args: PreviewInlineSourceArgs,
 ): { error: string } | { dataset: ResolvedDataset } {
   const { inline, connection } = args;
-  const sqlIssue = inlineQuerySqlIssue(inline.kind, inline.config);
-  if (sqlIssue !== null) return { error: sqlIssue };
+  const literalIssue = inlineLiteralIssue(inline.kind, inline.config);
+  if (literalIssue !== null) return { error: literalIssue };
   return resolveInlineSource(inline, connection.kind);
 }
 

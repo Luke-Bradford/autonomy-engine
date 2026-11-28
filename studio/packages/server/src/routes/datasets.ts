@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import {
   CopyPreviewRequestSchema,
   DatasetPreviewRequestSchema,
+  DatasetSniffRequestSchema,
   DatasetTablesRequestSchema,
   NewDatasetSchema,
   canonicalStringify,
@@ -24,6 +25,7 @@ import { NotFoundError } from '../errors.js';
 import { datasetReferences } from '../datamove/dataset-references.js';
 import { exportDataset } from '../portability/index.js';
 import { listSheetsForConnection } from '../connectors/xlsx-sheets.js';
+import { sniffFileForConnection } from '../datamove/sniff.js';
 import { connectionNotReadyReason } from '../repo/connections.js';
 import {
   datasetSchema,
@@ -146,6 +148,28 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
     const body = DatasetSheetsBodySchema.parse(request.body);
     const connection = requireOwnedConnection(db, request.principal, body.connectionId);
     return listSheetsForConnection({
+      connection: { kind: connection.kind, config: connection.config },
+      path: body.path,
+    });
+  });
+
+  /**
+   * #1478 OR30 — the format a pasted file's first bytes suggest (delimiter,
+   * quote, escape, header row, encoding), so the Source tab fills them in for
+   * the author to keep or change. Writes nothing and touches no dataset row.
+   *
+   * A POST for `/sheets`' reason (the path is mid-typing), and a refusal is a
+   * 200 `{ ok: false, error }`.
+   *
+   * SECURITY. `/sheets`' gate exactly: ownership first with the non-disclosing
+   * `requireOwnedConnection`, then the path confined to that connection's own
+   * `roots` and opened `O_NOFOLLOW`. It reads the first `SNIFF_BYTE_CAP` bytes
+   * once and answers the format only, never a value from the file.
+   */
+  fastify.post('/api/datasets/sniff', async (request) => {
+    const body = DatasetSniffRequestSchema.parse(request.body);
+    const connection = requireOwnedConnection(db, request.principal, body.connectionId);
+    return sniffFileForConnection({
       connection: { kind: connection.kind, config: connection.config },
       path: body.path,
     });

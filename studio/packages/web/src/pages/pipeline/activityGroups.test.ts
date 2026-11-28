@@ -129,6 +129,9 @@ describe('toolboxGroups', () => {
     expect(typesOf(toolboxGroups('copy file'))).toContain(COPY_ACTIVITY_TYPE);
     expect(typesOf(toolboxGroups('copy file'))).not.toContain('file_copy');
     expect(typesOf(toolboxGroups('move file'))).not.toContain('file_move');
+    // #1478 — a move is a Copy with Delete source, so "move" finds the one Copy.
+    expect(typesOf(toolboxGroups('move'))).toContain(COPY_ACTIVITY_TYPE);
+    expect(typesOf(toolboxGroups('move file'))).toContain(COPY_ACTIVITY_TYPE);
     // List directory is retired too (#1600 C8b): a folder search finds Get metadata.
     expect(typesOf(toolboxGroups('list directory'))).not.toContain('file_list');
     expect(typesOf(toolboxGroups('folder'))).toContain('get_metadata');

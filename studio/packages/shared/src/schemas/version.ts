@@ -709,7 +709,11 @@
 // (`pathType: 'inline'`, `content`), and `sourcePath` optional beside it. A
 // pre-C2a build refuses the unknown Path type at the schema, so a pipeline that
 // writes inline content is refused at import rather than half-loaded.
-export const CATALOG_VERSION = 77;
+// BUMP 77→78 for #1478 OR30: `delimited` joins the inline source kinds, so a
+// Copy or Lookup can read a file in a folder kept with the pipeline. A pre-OR30
+// build refuses the kind at the node schema, so such a pipeline is refused at
+// import rather than half-loaded.
+export const CATALOG_VERSION = 78;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
