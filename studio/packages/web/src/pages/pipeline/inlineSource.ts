@@ -1,9 +1,14 @@
 import {
+  DATASET_CONNECTION_KINDS,
+  NEW_QUERY_TIMEOUT_SECONDS,
+  inlineSourceKindsFor,
   interpolationMode,
   restoreEscapes,
   sqlBindNames,
   type ConnectionKind,
+  type DatasetKind,
   type InlineDataset,
+  type InlineDatasetKind,
   type SqlDialect,
   type SqlParameterValue,
 } from '@autonomy-studio/shared';
@@ -233,4 +238,38 @@ export function bindColumns(
     { key: 'value', header: 'Value', width: 'long' },
     ...extra,
   ];
+}
+
+/**
+ * #1478 — the inline kinds the Source tab's Use offers: the ones the activity
+ * reads inline (`inlineSourceKindsFor`, so a file is Copy's alone) that the
+ * bound connection can hold. None until a connection is bound.
+ */
+export function inlineUseKinds(
+  activityType: string,
+  sourceKinds: readonly DatasetKind[],
+  connectionKind: ConnectionKind | undefined,
+): InlineDatasetKind[] {
+  if (connectionKind === undefined) return [];
+  return inlineSourceKindsFor(activityType, sourceKinds).filter((k) =>
+    DATASET_CONNECTION_KINDS[k].includes(connectionKind),
+  );
+}
+
+/**
+ * What a newly chosen inline kind starts as: the fields to fill, nothing
+ * carried. A new Query starts at ADF's two-hour query timeout (#1600 C1q-c),
+ * written in so it shows and can be cleared; one stored without it has none.
+ * #1478 — a new file starts with a header row, the common case, written in
+ * because a delimited dataset's `header` has no default.
+ */
+export function blankInlineSource(kind: InlineDatasetKind): InlineDataset {
+  switch (kind) {
+    case 'table':
+      return { kind, config: { table: '' } };
+    case 'query':
+      return { kind, config: { sql: '', queryTimeoutSeconds: NEW_QUERY_TIMEOUT_SECONDS } };
+    case 'delimited':
+      return { kind, config: { path: '', header: true } };
+  }
 }

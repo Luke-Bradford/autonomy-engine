@@ -195,6 +195,22 @@ describe('NodeSchema', () => {
     ).toThrow();
     expect(() => NodeSchema.parse({ ...node, datasetIds: { source: '' } })).toThrow();
   });
+
+  // #1478 — a file in a folder, kept with the pipeline: Delimited joins Table
+  // and Query as an inline source kind. Excel and the rest stay saved-only.
+  it('accepts an inline delimited source, and still refuses a kind with no inline form', () => {
+    const inlineDatasets = {
+      source: { kind: 'delimited', config: { path: '/data/in/orders.csv', header: true } },
+    };
+    const value = { ...node, datasetIds: { sink: 'ds_sink' }, inlineDatasets };
+    expect(NodeSchema.parse(value).inlineDatasets).toEqual(inlineDatasets);
+    expect(() =>
+      NodeSchema.parse({
+        ...value,
+        inlineDatasets: { source: { kind: 'excel', config: { path: 'a.xlsx' } } },
+      }),
+    ).toThrow();
+  });
 });
 
 describe('EdgeOnSchema', () => {

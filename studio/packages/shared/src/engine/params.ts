@@ -81,7 +81,11 @@ import {
   GET_METADATA_FIELD_TITLES,
   untickedGetMetadataFields,
 } from '../catalog/get-metadata-config.js';
-import { inlineDatasetConfigIssues, inlineQuerySqlIssue } from '../catalog/dataset-config.js';
+import {
+  inlineDatasetConfigIssues,
+  inlineLiteralIssue,
+  inlineSourceKindsFor,
+} from '../catalog/dataset-config.js';
 import { copyFilesIncrementalIssues } from '../catalog/copy-files-config.js';
 import { SecretRefSchema, isSecretRef } from '../schemas/secret-ref.js';
 import type { ContainerKind, Output } from '../schemas/pipeline.js';
@@ -3939,12 +3943,25 @@ function validateInlineDatasets(node: Node, errors: string[]): void {
       `node.${node.id}: a source dataset and an inline source both name the source — keep one`,
     );
   }
+  // #1478 — an inline FILE is Copy's alone, and the activity type is not a
+  // mutable row, so it is refused here rather than first at dispatch. A Table
+  // or Query keeps the dispatch-only posture above.
+  if (
+    inline.kind === 'delimited' &&
+    !inlineSourceKindsFor(node.type, getActivity(node.type)?.datasetKinds?.source ?? []).includes(
+      inline.kind,
+    )
+  ) {
+    errors.push(
+      `node.${node.id}: an inline ${inline.kind} source is not valid for activity '${node.type}' — bind a saved dataset`,
+    );
+  }
   const issues = inlineDatasetConfigIssues(inline.kind, inline.config);
   if (issues !== null) {
     errors.push(`node.${node.id}: the inline ${inline.kind} source is not valid: ${issues}`);
   }
-  const sqlIssue = inlineQuerySqlIssue(inline.kind, inline.config);
-  if (sqlIssue !== null) errors.push(`node.${node.id}: ${sqlIssue}`);
+  const literalIssue = inlineLiteralIssue(inline.kind, inline.config);
+  if (literalIssue !== null) errors.push(`node.${node.id}: ${literalIssue}`);
 }
 
 /**

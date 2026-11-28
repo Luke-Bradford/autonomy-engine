@@ -5,8 +5,10 @@ import {
   bindTypeOf,
   bindValueFor,
   bindValueText,
+  blankInlineSource,
   dynamicBindNames,
   freshBindName,
+  inlineUseKinds,
   previewBindValue,
   previewInline,
   reconcileKeyOrder,
@@ -155,5 +157,24 @@ describe('inline source preview (#1600 C1q-c)', () => {
     expect(previewInline(q({ wm: '${x}' }), {}).config['parameters']).toEqual({ wm: '' });
     const table = { kind: 'table' as const, config: { table: 't' } };
     expect(previewInline(table, {})).toBe(table);
+  });
+});
+
+describe('the Use choice (#1478)', () => {
+  it('offers a file on an fs connection to Copy alone, and Table and Query on a database', () => {
+    const copySource = ['table', 'query', 'delimited', 'excel'] as const;
+    expect(inlineUseKinds('copy', copySource, 'fs')).toEqual(['delimited']);
+    expect(inlineUseKinds('copy', copySource, 'sqlite')).toEqual(['table', 'query']);
+    expect(inlineUseKinds('lookup', copySource, 'fs')).toEqual([]);
+    expect(inlineUseKinds('get_metadata', ['table', 'delimited'], 'fs')).toEqual([]);
+    expect(inlineUseKinds('copy', copySource, undefined)).toEqual([]);
+  });
+
+  it('starts a new file with a header row and the path still to fill', () => {
+    expect(blankInlineSource('delimited')).toEqual({
+      kind: 'delimited',
+      config: { path: '', header: true },
+    });
+    expect(blankInlineSource('table')).toEqual({ kind: 'table', config: { table: '' } });
   });
 });

@@ -1,10 +1,13 @@
 import Database from 'better-sqlite3';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DATASET_CONNECTION_KINDS,
   type ConnectionKind,
   type InlineDataset,
 } from '@autonomy-studio/shared';
+import { fsAdapter } from '../../connectors/fs.js';
 import { sqliteAdapter } from '../../connectors/sqlite.js';
 import type { ConnectorRegistry } from '../../connectors/registry.js';
 import type { ActivityEvent, ConnectorAdapter } from '../../connectors/types.js';
@@ -232,6 +235,63 @@ describe('previewInlineSource', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     // The queued caller reached a free slot after it had its answer, and read nothing.
     expect(started).toBe(PREVIEW_CONCURRENCY);
+  });
+});
+
+/**
+ * #1478 — a file in a folder as an inline source: the REAL fs adapter reads a
+ * real CSV through its Lookup arm, confined to the connection's `roots`.
+ */
+describe('previewInlineSource — an inline delimited file (#1478)', () => {
+  const fsRegistry: ConnectorRegistry = new Map([['fs' as ConnectionKind, fsAdapter]]);
+  const csv = (path: string): InlineDataset => ({
+    kind: 'delimited',
+    config: { path, header: true },
+  });
+
+  it('reads the file’s rows and infers its columns’ types', async () => {
+    const root = tempRoot('preview-csv-');
+    writeFileSync(join(root, 'orders.csv'), 'id,item,total\n1,apple,2.5\n2,pear,3\n');
+    const result = await previewInlineSource({
+      registry: fsRegistry,
+      connection: { kind: 'fs', config: { roots: [root] } },
+      secret: null,
+      inline: csv(join(root, 'orders.csv')),
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.rows).toEqual([
+      { id: '1', item: 'apple', total: '2.5' },
+      { id: '2', item: 'pear', total: '3' },
+    ]);
+    expect(result.columns.map((c) => [c.name, c.type])).toEqual([
+      ['id', 'integer'],
+      ['item', 'string'],
+      ['total', 'number'],
+    ]);
+  });
+
+  it('never reads outside the connection’s roots', async () => {
+    const root = tempRoot('preview-csv-');
+    const outside = tempRoot('preview-outside-');
+    writeFileSync(join(outside, 'secret.csv'), 'a\n1\n');
+    const result = await previewInlineSource({
+      registry: fsRegistry,
+      connection: { kind: 'fs', config: { roots: [root] } },
+      secret: null,
+      inline: csv(join(outside, 'secret.csv')),
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('applies the literal rule to the path, as save does', async () => {
+    const root = tempRoot('preview-csv-');
+    const result = await previewInlineSource({
+      registry: fsRegistry,
+      connection: { kind: 'fs', config: { roots: [root] } },
+      secret: null,
+      inline: csv(join(root, '${params.day}.csv')),
+    });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/stays literal/) });
   });
 });
 

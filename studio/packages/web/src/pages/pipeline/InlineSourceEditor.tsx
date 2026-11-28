@@ -1,6 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
 import {
-  DATASET_CONNECTION_KINDS,
   INLINE_DATASET_KINDS,
   NEW_QUERY_TIMEOUT_SECONDS,
   datasetConfigSchema,
@@ -32,7 +31,9 @@ import { DraftNumberField } from './DraftNumberField';
 import { parseTimeoutSeconds } from '../triggers/formFields';
 import {
   bindColumns,
+  blankInlineSource,
   freshBindName,
+  inlineUseKinds,
   reconcileKeyOrder,
   renameKey,
   sqlDialectOf,
@@ -46,18 +47,10 @@ const USE_LABELS: Record<Use, string> = {
   saved: 'Saved dataset',
   table: 'Table',
   query: 'Query',
+  delimited: 'File (delimited text)',
 };
 
 const PARAM_COLUMNS = bindColumns(true);
-
-/** What a newly chosen Table or Query starts as: the fields to fill, nothing
- * carried. A new Query starts at ADF's two-hour query timeout (#1600 C1q-c),
- * written in so it shows and can be cleared; one stored without it has none. */
-function blank(kind: InlineDatasetKind): InlineDataset {
-  return kind === 'table'
-    ? { kind: 'table', config: { table: '' } }
-    : { kind: 'query', config: { sql: '', queryTimeoutSeconds: NEW_QUERY_TIMEOUT_SECONDS } };
-}
 
 /**
  * Each kind's fields, read from the dataset schema both a saved and an inline
@@ -67,6 +60,7 @@ function blank(kind: InlineDatasetKind): InlineDataset {
 const FIELDS: Record<InlineDatasetKind, ReadonlyMap<string, ConfigField>> = {
   table: fieldsOf('table'),
   query: fieldsOf('query'),
+  delimited: fieldsOf('delimited'),
 };
 
 function fieldsOf(kind: InlineDatasetKind): ReadonlyMap<string, ConfigField> {
@@ -128,9 +122,7 @@ export function InlineSourceEditor({
   saved: ReactNode;
 }) {
   const inline = node.inlineDatasets?.source;
-  const fits = (k: InlineDatasetKind) =>
-    connectionKind !== undefined && DATASET_CONNECTION_KINDS[k].includes(connectionKind);
-  const kinds = INLINE_DATASET_KINDS.filter((k) => sourceKinds.includes(k) && fits(k));
+  const kinds = inlineUseKinds(node.type, sourceKinds, connectionKind);
   if (inline === undefined && kinds.length === 0) return <>{saved}</>;
 
   const use: Use = inline?.kind ?? 'saved';
@@ -164,7 +156,7 @@ export function InlineSourceEditor({
             onChange={(e) => {
               const next = e.target.value as Use;
               if (next === use) return;
-              write(next === 'saved' ? undefined : blank(next));
+              write(next === 'saved' ? undefined : blankInlineSource(next));
             }}
           >
             {choices.map((c) => (
@@ -187,6 +179,7 @@ export function InlineSourceEditor({
           dialect={sqlDialectOf(connectionKind)}
         />
       )}
+      {inline?.kind === 'delimited' && <DelimitedFields inline={inline} write={write} />}
       {mismatch !== null && (
         <p className="contract-advisory" role="status">
           The inline source’s {mismatch}.
@@ -210,6 +203,95 @@ function text(value: unknown): string {
 }
 
 const LITERAL_NAME = 'A literal name, never an expression.';
+
+/** #1478 — an inline file's fields, in the saved delimited dataset form's order. */
+const DELIMITED_KEYS = [
+  'path',
+  'header',
+  'delimiter',
+  'quote',
+  'escape',
+  'encoding',
+  'nullValue',
+  'dateFormat',
+] as const;
+
+/**
+ * #1478 OR30 — a file in a folder as the source, kept with the pipeline: the
+ * saved delimited dataset's fields, read from its schema. Only the path is
+ * required; a blank optional field is dropped so its default applies. Every
+ * field is literal: the reader confines the path to the connection's allowed
+ * folders. The sniffed defaults and the paste-a-path journey are a later slice.
+ */
+function DelimitedFields({
+  inline,
+  write,
+}: {
+  inline: InlineDataset;
+  write: (next: InlineDataset, coalesceKey?: string) => void;
+}) {
+  const set = (key: string, value: unknown) => {
+    const config = { ...inline.config };
+    if (value === '' && key !== 'path') delete config[key];
+    else config[key] = value;
+    write({ kind: 'delimited', config }, typeof value === 'string' ? key : undefined);
+  };
+  return (
+    <>
+      {DELIMITED_KEYS.map((key) => {
+        const f = field('delimited', key);
+        const label = (
+          <>
+            {configFieldTitle(f)}
+            {!f.optional && <RequiredMark />}
+          </>
+        );
+        const note = key === 'path' ? 'Literal: ${} is not evaluated here.' : undefined;
+        return (
+          <LabelledControl key={key} label={label} about={about(f, note)}>
+            {(id, describedBy) =>
+              f.kind === 'boolean' ? (
+                <input
+                  id={id}
+                  type="checkbox"
+                  aria-describedby={describedBy}
+                  checked={inline.config[key] === true}
+                  onChange={(e) => set(key, e.target.checked)}
+                />
+              ) : f.kind === 'enum' ? (
+                <select
+                  id={id}
+                  aria-describedby={describedBy}
+                  data-size={fieldSize(f)}
+                  value={text(inline.config[key])}
+                  onChange={(e) => set(key, e.target.value)}
+                >
+                  <option value="">{f.defaultText ?? ''}</option>
+                  {(f.enumOptions ?? []).map((o) => (
+                    <option key={o} value={o}>
+                      {f.label?.options?.[o] ?? o}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id={id}
+                  aria-describedby={describedBy}
+                  aria-required={!f.optional || undefined}
+                  data-size={fieldSize(f)}
+                  spellCheck={false}
+                  placeholder={f.defaultText}
+                  value={text(inline.config[key])}
+                  onChange={(e) => set(key, e.target.value)}
+                />
+              )
+            }
+          </LabelledControl>
+        );
+      })}
+    </>
+  );
+}
 
 function TableFields({
   inline,

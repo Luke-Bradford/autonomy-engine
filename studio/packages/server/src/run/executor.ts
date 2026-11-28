@@ -10,6 +10,7 @@ import {
   canonicalStringify,
   errorDetail,
   captureDispatchInput,
+  inlineSourceKindsFor,
   captureDispatchParams,
   captureExpressions,
   type RunCapture,
@@ -1066,7 +1067,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
    * binds for its source must be one this kind can live in
    * (`DATASET_CONNECTION_KINDS`), or a Table would reach an `fs` reader. No
    * allowlist either: every key is the author's own, and the literal ones (`sql`,
-   * `table`, `schema`) were never evaluated (`resolveInlineDatasets`).
+   * `table`, `schema`, an inline file's `path`) were never evaluated
+   * (`resolveInlineDatasets`). An inline file's path is confined to the `fs`
+   * connection's `roots` by the reader, as a saved dataset's is.
    *
    * A node that also names a source dataset is refused rather than letting one
    * win. `validateDoc` refuses it at save; this covers a doc that bypassed it.
@@ -1898,7 +1901,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
           ? resolveInlineDataset(
               inlineSource,
               command.resolvedDatasetIds?.source,
-              datasetKinds.source,
+              // #1478 — only the kinds this activity reads inline: an inline
+              // file is Copy's alone (`inlineSourceKindsFor`).
+              inlineSourceKindsFor(node.type, datasetKinds.source),
               node.type,
               adapter.kind,
             )

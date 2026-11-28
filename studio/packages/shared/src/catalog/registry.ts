@@ -1078,7 +1078,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     type: COPY_ACTIVITY_TYPE,
     title: 'Copy data',
     description:
-      'Copy rows from a source dataset into a sink dataset, mapping columns between them, or copy files as they are.',
+      'Copy rows from a source dataset into a sink dataset, mapping columns between them, or copy or move files as they are.',
     kind: 'execution',
     category: 'general',
     tabs: [

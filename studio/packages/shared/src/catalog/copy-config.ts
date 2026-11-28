@@ -292,7 +292,7 @@ export type CopyKeyColumnIssue = {
 
 /**
  * #1600 OR41 C3b — why a Pre-copy script breaks §8's literal rule, or `null`.
- * `inlineQuerySqlIssue`'s rule for the same reason: the script is SQL, so a `${`
+ * `inlineLiteralIssue`'s rule for the same reason: the script is SQL, so a `${`
  * substituted into it would let a value become a statement. The schema refines
  * on it (so dispatch refuses a raw `${` too, since `prepInput` passes the script
  * unsubstituted) and the #444 write gate replays it with the node's address.
@@ -679,7 +679,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
           'key matches no row.',
       }),
       // #1600 OR41 C3b — ADF's `preCopyScript`. LITERAL, as an inline query's
-      // SQL is (§8, `inlineQuerySqlIssue`): save refuses a `${` in it and the
+      // SQL is (§8, `inlineLiteralIssue`): save refuses a `${` in it and the
       // reducer hands it to the sink unsubstituted (`prepInput`), so a value can
       // never become SQL. Its values bind through `preCopyScriptParameters`.
       preCopyScript: presented(literalText(z.string().min(1)).optional(), {

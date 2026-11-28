@@ -6261,6 +6261,45 @@ describe('createExecutor — #1600 OR41 C1q: an inline Table · Query source', (
     });
   });
 
+  // #1478 — a file in a folder, kept with the pipeline, copied into a table.
+  it('copies an inline DELIMITED file read through the fs connection’s roots', async () => {
+    const { root, db, sinkConn, sinkDs } = await seedStores();
+    await writeFile(join(root, 'orders.csv'), 'id,modified_at\n7,70\n8,80\n');
+    const fsConn = await seedConnection(db, 'fs', { roots: [root] }, null);
+    const pvId = seedVersion(db, [
+      inlineCopy(fsConn, sinkConn, sinkDs, {
+        kind: 'delimited',
+        config: { path: join(root, 'orders.csv'), header: true },
+      }),
+    ]);
+    const run = seedRun(db, pvId);
+    expect((await startRun(deps(db), run)).status).toBe('success');
+    expect(rowsOf(join(root, 'dst.db'), 'SELECT * FROM stage ORDER BY id')).toEqual([
+      { id: 7, modified_at: 70 },
+      { id: 8, modified_at: 80 },
+    ]);
+  });
+
+  it('refuses an inline file on an activity other than Copy, for a doc that bypassed save', async () => {
+    const { root, db } = await seedStores();
+    const fsConn = await seedConnection(db, 'fs', { roots: [root] }, null);
+    const pvId = seedLegacyVersion(db, [
+      {
+        id: 'meta1',
+        type: 'get_metadata',
+        config: { fieldList: ['exists'] },
+        connectionId: fsConn,
+        inlineDatasets: {
+          source: { kind: 'delimited', config: { path: 'orders.csv', header: true } },
+        },
+        position: { x: 0, y: 0 },
+      },
+    ]);
+    const run = seedRun(db, pvId);
+    expect((await startRun(deps(db), run)).status).toBe('failure');
+    expect(failureOf(db, run.id)).toMatchObject({ code: FAILURE_CODES.DATASET_KIND_INVALID });
+  });
+
   it('refuses an inline table that is the sink table itself (the physical self-copy check)', async () => {
     const { db, sinkConn, sinkDs } = await seedStores();
     const pvId = seedVersion(db, [

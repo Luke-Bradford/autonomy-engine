@@ -133,7 +133,7 @@ test.describe('U5 activities toolbox', () => {
     const problems = collectPageProblems(page);
     await openCanvas(page, 'e2e or22 describe');
     const does =
-      'Copy rows from a source dataset into a sink dataset, mapping columns between them, or copy files as they are.';
+      'Copy rows from a source dataset into a sink dataset, mapping columns between them, or copy or move files as they are.';
 
     const item = toolbox(page).getByRole('button', { name: 'Copy data', exact: true });
     await expect(item).toHaveAttribute('title', does);
@@ -197,7 +197,7 @@ test.describe('U5 activities toolbox', () => {
     const problems = collectPageProblems(page);
     await openCanvas(page, 'e2e 1683 focus description');
     const does =
-      'Copy rows from a source dataset into a sink dataset, mapping columns between them, or copy files as they are.';
+      'Copy rows from a source dataset into a sink dataset, mapping columns between them, or copy or move files as they are.';
     const copy = toolbox(page).getByRole('button', { name: 'Copy data', exact: true });
     // Every tooltip in the DOM, hidden or not: an idle portal per item would
     // count here.

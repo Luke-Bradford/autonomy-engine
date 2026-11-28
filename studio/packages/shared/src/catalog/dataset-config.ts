@@ -5,7 +5,14 @@ import { FORMAT_TOKEN_NAMES } from '../engine/functions.js';
 import { formatZodIssues } from '../schemas/zod-issues.js';
 import { MAX_TIMER_DELAY_MS } from './connection-config.js';
 import { CONNECTION_KIND_LABELS, type ConnectionKind } from '../schemas/connection.js';
-import { DATASET_KIND_LABELS, DatasetKindSchema, type DatasetKind } from '../schemas/dataset.js';
+import {
+  DATASET_KIND_LABELS,
+  DatasetKindSchema,
+  INLINE_DATASET_KINDS,
+  type DatasetKind,
+  type InlineDatasetKind,
+} from '../schemas/dataset.js';
+import { COPY_ACTIVITY_TYPE } from './types.js';
 
 /**
  * #1119 M4 — the per-KIND shape of a `Dataset.config` (data-movement spec §2.6).
@@ -716,15 +723,42 @@ export function inlineDatasetConfigIssues(
  * save refuses it, and Preview applies the same rule so it never shows rows for
  * a source that cannot be saved. The executor does not re-apply it: a stored doc
  * that bypassed save still runs the literal text, never an evaluated one.
+ *
+ * #1478 — an inline file's `path` likewise: only an inline query's `parameters`
+ * are ever evaluated (`resolveInlineDatasets`), so a `${` in a path would be
+ * read as part of the file name. A path that changes per run is a saved dataset
+ * with a `path` parameter.
  */
-export function inlineQuerySqlIssue(
+export function inlineLiteralIssue(
   kind: DatasetKind,
   config: Record<string, unknown>,
 ): string | null {
   const sql = config['sql'];
-  return kind === 'query' && typeof sql === 'string' && sql.includes('${')
-    ? "an inline query's SQL stays literal, so '${' in it is never evaluated — write :name in the SQL and bind the value in its parameters"
-    : null;
+  if (kind === 'query' && typeof sql === 'string' && sql.includes('${')) {
+    return "an inline query's SQL stays literal, so '${' in it is never evaluated — write :name in the SQL and bind the value in its parameters";
+  }
+  const path = config['path'];
+  if (kind === 'delimited' && typeof path === 'string' && path.includes('${')) {
+    return "an inline file's path stays literal, so '${' in it is never evaluated — for a path that changes per run, save it as a dataset with a path parameter";
+  }
+  return null;
+}
+
+/**
+ * #1478 OR30 — the inline source kinds an activity reads: its own source kinds
+ * (`datasetKinds.source`) that have an inline form, with an inline FILE for
+ * Copy alone. Get metadata addresses a file by its own path, so an inline
+ * Delimited source there would be a second way to name one thing; Lookup keeps
+ * its saved file datasets until a slice asks for more. One rule for the save
+ * gate, the executor and the Source tab's Use choice.
+ */
+export function inlineSourceKindsFor(
+  activityType: string,
+  sourceKinds: readonly DatasetKind[],
+): InlineDatasetKind[] {
+  return INLINE_DATASET_KINDS.filter(
+    (k) => sourceKinds.includes(k) && (k !== 'delimited' || activityType === COPY_ACTIVITY_TYPE),
+  );
 }
 
 /** Every kind, in the enum's own order — the form's kind picker reads this. */
