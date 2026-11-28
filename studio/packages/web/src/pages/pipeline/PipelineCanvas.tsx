@@ -98,6 +98,7 @@ import {
   validatePipelineDraft,
 } from '../../api/pipelines';
 import { downloadPipelineExport } from '../../api/pipelineExport';
+import { PipelineCodeColumn } from './PipelineCodeColumn';
 import { listConnections } from '../../api/connections';
 import { listDatasets } from '../../api/datasets';
 import { listGlobalParams, toGlobalReads } from '../../api/globalParams';
@@ -502,6 +503,10 @@ export function PipelineCanvas({
   const [versions, setVersions] = useState<PipelineVersion[]>([]);
   // #1475 OR27 — a per-viewer preference, like the dock's fold.
   const historyOpen = useStore(uiStore, (s) => s.historyOpen);
+  // #1573 OR38 — the Code view column: the draft as JSON. An errand, not a
+  // layout preference, so not remembered.
+  const [codeOpen, setCodeOpen] = useState(false);
+  const codeButtonRef = useRef<HTMLButtonElement>(null);
   /**
    * #1476 OR28 — the Triggers column: `null` closed, else open, with
    * `newRequest` bumped by each Trigger ▾ → New trigger… (0 = opened on the
@@ -2130,6 +2135,20 @@ export function PipelineCanvas({
             Validate
           </button>
         )}
+        {/* #1573 OR38 — Code, ADF's `{}`: the whole draft as JSON, in a
+              column beside the canvas. */}
+        <button
+          type="button"
+          ref={codeButtonRef}
+          className="icon-button editor-header__icon-button"
+          aria-label="Code"
+          aria-pressed={codeOpen}
+          title={codeOpen ? 'Hide the pipeline as JSON' : 'Show the pipeline as JSON'}
+          disabled={!ready || previewed !== null}
+          onClick={() => setCodeOpen((o) => !o)}
+        >
+          <BracesRegular aria-hidden="true" />
+        </button>
         {/* #1395 OR4 — the run forms. The anchor positions them over the
               canvas, so opening one moves nothing (#1393). */}
         <span className="run-now-anchor">
@@ -2730,6 +2749,16 @@ export function PipelineCanvas({
               // The button that had focus is gone with the column; hand focus to
               // the ⋯ menu that reopens it rather than dropping it on <body>.
               document.getElementById(moreActionsId)?.focus();
+            }}
+          />
+        )}
+        {codeOpen && ready && previewed === null && (
+          <PipelineCodeColumn
+            store={store}
+            pipelineName={pipelineName}
+            onClose={() => {
+              setCodeOpen(false);
+              codeButtonRef.current?.focus();
             }}
           />
         )}
