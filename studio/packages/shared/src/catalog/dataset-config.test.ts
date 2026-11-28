@@ -30,8 +30,13 @@ import {
   unimplementedDatasetConfigSchema,
   isNonOverridableDatasetConfigKey,
   inlineDatasetConfigIssues,
+  inlineRowsContentIssue,
+  inlineRowsOf,
+  inlineSourceKindsFor,
   NEW_QUERY_TIMEOUT_SECONDS,
+  SAVED_DATASET_KINDS,
 } from './dataset-config.js';
+import { COPY_ACTIVITY_TYPE, LOOKUP_ACTIVITY_TYPE } from './types.js';
 
 describe('dataset config catalog', () => {
   it('covers every kind, and nothing that is not a kind', () => {
@@ -66,9 +71,11 @@ describe('dataset config catalog', () => {
     // kind and can only be made green by a decision.
     // #1405 — `json` and `jsonl` joined with `connectors/json-io.ts`, and
     // `parquet` with `connectors/parquet-io.ts`.
+    // #1600 C2b — `inline` with `connectors/inline-rows.ts`, a rows Copy's own.
     expect([...IMPLEMENTED_DATASET_KINDS].sort()).toEqual([
       'delimited',
       'excel',
+      'inline',
       'json',
       'jsonl',
       'parquet',
@@ -645,5 +652,57 @@ describe('Query timeout fits postgres statement_timeout (#1799)', () => {
     expect(MAX_QUERY_TIMEOUT_SECONDS * 1000).toBeLessThanOrEqual(2 ** 31 - 1);
     expect(field.safeParse(MAX_QUERY_TIMEOUT_SECONDS).success).toBe(true);
     expect(field.safeParse(MAX_QUERY_TIMEOUT_SECONDS + 1).success).toBe(false);
+  });
+});
+
+describe('Inline rows (#1600 OR41 C2b)', () => {
+  it('reads a JSON array of objects, as text or as the array a ${} resolved to', () => {
+    expect(inlineRowsOf('[{"id": 1, "name": "Ada"}, {"id": 2}]')).toEqual({
+      rows: [{ id: 1, name: 'Ada' }, { id: 2 }],
+    });
+    expect(inlineRowsOf([{ id: 1 }])).toEqual({ rows: [{ id: 1 }] });
+    expect(inlineRowsOf('[]')).toEqual({ rows: [] });
+  });
+
+  it('refuses text that is not JSON, a non-array, and an item that is not an object', () => {
+    expect(inlineRowsOf('[{"id": 1}')).toHaveProperty('error');
+    expect(inlineRowsOf('')).toHaveProperty('error');
+    expect(inlineRowsOf('{"id": 1}')).toEqual({
+      error: 'the rows must be a JSON array of objects, such as [{"id": 1}]',
+    });
+    expect(inlineRowsOf('[{"id": 1}, 2]')).toEqual({
+      error: 'row 2 is not a JSON object, so it names no columns',
+    });
+    expect(inlineRowsOf([[1]])).toHaveProperty('error');
+    expect(inlineRowsOf([null])).toHaveProperty('error');
+  });
+
+  it('judges literal content at save and leaves dynamic content to the run', () => {
+    expect(inlineRowsContentIssue('inline', { content: '[{"a": 1}]' })).toBeNull();
+    expect(inlineRowsContentIssue('inline', { content: 'nope' })).toMatch(
+      /^the inline rows are not valid: the rows are not valid JSON/,
+    );
+    expect(inlineRowsContentIssue('inline', { content: '${nodes.l.output.rows}' })).toBeNull();
+    // Another kind's `content` is not rows.
+    expect(inlineRowsContentIssue('query', { content: 'nope' })).toBeNull();
+  });
+
+  it('stores content as text, with a title and a ? note, and no other key', () => {
+    const schema = datasetConfigSchema('inline');
+    expect(fieldLabelOf(schema.shape['content'])?.title).toBe('Rows');
+    expect(fieldLabelOf(schema.shape['content'])?.description).toMatch(/dynamic content/);
+    expect(inlineDatasetConfigIssues('inline', { content: '[]' })).toBeNull();
+    expect(inlineDatasetConfigIssues('inline', { content: '[]', path: '/x' })).not.toBeNull();
+    expect(inlineDatasetConfigIssues('inline', {})).not.toBeNull();
+  });
+
+  it('is a rows Copy’s alone, and never a saved dataset kind', () => {
+    expect(inlineSourceKindsFor(COPY_ACTIVITY_TYPE, ['table'])).toContain('inline');
+    expect(inlineSourceKindsFor(LOOKUP_ACTIVITY_TYPE, ['table', 'query'])).not.toContain('inline');
+    expect(SAVED_DATASET_KINDS).not.toContain('inline');
+    expect(SAVED_DATASET_KINDS).toEqual(DATASET_KINDS.filter((k) => k !== 'inline'));
+    // It reads no store, so any store a rows Copy's source end binds holds it.
+    expect([...DATASET_CONNECTION_KINDS.inline].sort()).toEqual(['fs', 'postgres', 'sqlite']);
+    expect(DATASET_KIND_LABELS.inline).toBe('Inline rows');
   });
 });

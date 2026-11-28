@@ -67,6 +67,7 @@ export const DATASET_KIND_ICONS: Record<DatasetKind, FluentIcon> = {
   json: BracesRegular,
   jsonl: DocumentBulletListRegular,
   parquet: DocumentDatabaseRegular,
+  inline: EditRegular,
 };
 
 export const TRIGGER_MODE_ICONS: Record<TriggerMode, FluentIcon> = {

@@ -6,6 +6,7 @@ import {
   DatasetSniffRequestSchema,
   DatasetTablesRequestSchema,
   NewDatasetSchema,
+  SAVED_DATASET_KINDS,
   canonicalStringify,
   type Dataset,
   type DatasetPreviewResult,
@@ -71,6 +72,13 @@ const DatasetWriteBodySchema = NewDatasetSchema.omit({
    * default inside `createDataset`.
    */
   parameters: z.array(z.string().min(1)).optional(),
+  /**
+   * #1600 OR41 C2b — Inline rows live in a Copy node, in no store, so a saved
+   * dataset may not be one (`SAVED_DATASET_KINDS`).
+   */
+  kind: NewDatasetSchema.shape.kind.refine((k) => SAVED_DATASET_KINDS.includes(k), {
+    message: 'Inline rows are written in a Copy activity, not saved as a dataset',
+  }),
 });
 
 /**

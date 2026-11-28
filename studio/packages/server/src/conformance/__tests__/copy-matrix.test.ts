@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   BAD_ROW_IDS,
   CANONICAL_COLUMNS,
+  CANONICAL_MAPPING,
   CANONICAL_ROWS,
   ENDPOINT_STORES,
   dropPostgresSchemas,
@@ -269,5 +270,59 @@ describe.each(sinks)('parallel copies into one %s store', (sink) => {
     } else {
       expect(await dst.readBack!(base)).toHaveLength(9);
     }
+  });
+});
+
+/**
+ * #1600 OR41 C2b — Inline rows into every sink: the rows are in the node, read
+ * by no store, so the source end binds the sink's own connection. The canonical
+ * rows land with every type coerced as a store source's do, and an empty array
+ * copies nothing (unlike a JSON file, the mapping names the columns). `born` is
+ * mapped as text, as a table source's is: JSON has no date type, and Inline rows
+ * declare no date format.
+ */
+describe.each(sinks)('copy from inline rows to %s', (sink) => {
+  const run = runnable(sink) ? it : it.skip;
+
+  async function inlineCopy(rows: readonly object[]) {
+    const dst = store(sink);
+    const sinkAddress = await dst.sinkAddress!();
+    const sinkDatasetId = await h.createDataset({
+      connectionId: dst.connectionId,
+      kind: sinkAddress.kind,
+      config: sinkAddress.config,
+      columns: CANONICAL_COLUMNS,
+    });
+    const result = await h.runDoc({
+      nodes: [
+        {
+          id: 'copy',
+          type: 'copy',
+          position: { x: 0, y: 0 },
+          connectionIds: { source: dst.connectionId, sink: dst.connectionId },
+          datasetIds: { sink: sinkDatasetId },
+          inlineDatasets: { source: { kind: 'inline', config: { content: JSON.stringify(rows) } } },
+          config: {
+            mapping: CANONICAL_MAPPING.map((m) =>
+              m.source === 'born' ? { ...m, type: 'string' as const } : m,
+            ),
+            mode: 'overwrite',
+          },
+        },
+      ],
+    });
+    return { result, sinkAddress };
+  }
+
+  run(`copy/inline→${sink} — the rows land with every type, and [] copies nothing`, async () => {
+    const { result, sinkAddress } = await inlineCopy(CANONICAL_ROWS);
+    expect(result.status).toBe('success');
+    expect(onlyOutputs(result, 'copy')).toMatchObject({ rowsRead: 3, rowsWritten: 3 });
+    expect(await store(sink).readBack!(sinkAddress)).toEqual(CANONICAL_ROWS);
+
+    const empty = await inlineCopy([]);
+    expect(empty.result.status).toBe('success');
+    expect(onlyOutputs(empty.result, 'copy')).toMatchObject({ rowsRead: 0, rowsWritten: 0 });
+    expect(await store(sink).readBack!(empty.sinkAddress)).toEqual([]);
   });
 });

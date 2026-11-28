@@ -4,7 +4,7 @@ import {
   DATASET_CONNECTION_KINDS,
   DATASET_KIND_DESCRIPTIONS,
   DATASET_KIND_LABELS,
-  DATASET_KINDS,
+  SAVED_DATASET_KINDS,
   DatasetColumnSchema,
   datasetConfigAdvisory,
   datasetConfigSchema,
@@ -74,7 +74,8 @@ import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { OneLine } from '../lib/OneLine';
 
-const KINDS = DATASET_KINDS;
+// #1600 C2b — Inline rows live in a Copy activity, not as a saved dataset.
+const KINDS = SAVED_DATASET_KINDS;
 
 /** Every column list the form authors is judged by the schema's own rule. */
 const ColumnsSchema = z.array(DatasetColumnSchema);

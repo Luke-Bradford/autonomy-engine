@@ -48,7 +48,11 @@ import {
 import { COPY_FILES_SETTLE_MS } from '../../connectors/fs-files-copy.js';
 import { until } from '../../__tests__/poll-until.js';
 import { DatasetIoError } from '../../connectors/dataset-io-error.js';
-import { createExecutor, PREFLIGHT_STORE_CONCURRENCY } from '../executor.js';
+import {
+  createExecutor,
+  INLINE_ROWS_ADDRESS_STORE,
+  PREFLIGHT_STORE_CONCURRENCY,
+} from '../executor.js';
 import { loopbackCallbackWarning } from '../../webhooks/external-wait-token.js';
 import { createRunCancels } from '../cancel.js';
 import { ACTIVITY_TIMEOUT_REASON } from '../timeout.js';
@@ -6150,6 +6154,100 @@ describe('createExecutor — #1600 OR41 C1q: an inline Table · Query source', (
     const second = seedRun(db, pvId);
     expect((await startRun(deps(db), second)).status).toBe('success');
     expect(rowsOf(join(root, 'dst.db'), 'SELECT count(*) AS n FROM stage')).toEqual([{ n: 2 }]);
+  });
+
+  // #1600 OR41 C2b — Inline rows: the rows are in the node, read by no store.
+  it('copies INLINE ROWS into a table, through whatever store the source end binds', async () => {
+    const { root, db, sinkConn, sinkDs } = await seedStores();
+    const fsConn = await seedConnection(db, 'fs', { roots: [root] }, null);
+    const pvId = seedVersion(db, [
+      inlineCopy(fsConn, sinkConn, sinkDs, {
+        kind: 'inline',
+        config: { content: '[{"id": 1, "modified_at": 10}, {"id": 2}]' },
+      }),
+    ]);
+    const run = seedRun(db, pvId);
+    expect((await startRun(deps(db), run)).status).toBe('success');
+    expect(rowsOf(join(root, 'dst.db'), 'SELECT * FROM stage ORDER BY id')).toEqual([
+      { id: 1, modified_at: 10 },
+      { id: 2, modified_at: null },
+    ]);
+    const dispatched = loadEngineEvents(db, run.id).find((e) => e.type === 'node.dispatched');
+    expect(dispatched?.type === 'node.dispatched' && dispatched.datasetAddresses?.source).toEqual({
+      kind: 'fs',
+      store: INLINE_ROWS_ADDRESS_STORE,
+      storeIdentity: null,
+      object: null,
+    });
+  });
+
+  it("copies an earlier activity's rows as dynamic Inline rows", async () => {
+    const { root, db, sourceConn, sinkConn, sinkDs } = await seedStores();
+    const lookup: Node = {
+      id: 'lookup1',
+      type: 'lookup',
+      config: { firstRowOnly: false },
+      connectionId: sourceConn,
+      inlineDatasets: {
+        source: { kind: 'query', config: { sql: 'SELECT id, modified_at FROM orders' } },
+      },
+      position: { x: 0, y: 0 },
+    };
+    const copy = inlineCopy(sourceConn, sinkConn, sinkDs, {
+      kind: 'inline',
+      config: { content: '${nodes.lookup1.output.rows}' },
+    });
+    const pvId = seedVersion(
+      db,
+      [lookup, copy],
+      [],
+      [{ id: 'e1', from: 'lookup1', to: 'copy1', on: 'success' }],
+    );
+    const run = seedRun(db, pvId);
+    expect((await startRun(deps(db), run)).status).toBe('success');
+    expect(rowsOf(join(root, 'dst.db'), 'SELECT count(*) AS n FROM stage')).toEqual([{ n: 3 }]);
+  });
+
+  it('copies zero rows from an empty array', async () => {
+    const { root, db, sourceConn, sinkConn, sinkDs } = await seedStores();
+    const pvId = seedVersion(db, [
+      inlineCopy(sourceConn, sinkConn, sinkDs, { kind: 'inline', config: { content: '[]' } }),
+    ]);
+    const run = seedRun(db, pvId);
+    expect((await startRun(deps(db), run)).status).toBe('success');
+    expect(rowsOf(join(root, 'dst.db'), 'SELECT count(*) AS n FROM stage')).toEqual([{ n: 0 }]);
+  });
+
+  it('refuses dynamic rows that resolve to something other than rows, before dispatch', async () => {
+    const { db, sourceConn, sinkConn, sinkDs } = await seedStores();
+    const lookup: Node = {
+      id: 'lookup1',
+      type: 'lookup',
+      config: {},
+      connectionId: sourceConn,
+      inlineDatasets: {
+        source: { kind: 'query', config: { sql: 'SELECT id FROM orders ORDER BY id' } },
+      },
+      position: { x: 0, y: 0 },
+    };
+    const copy = inlineCopy(sourceConn, sinkConn, sinkDs, {
+      kind: 'inline',
+      config: { content: '${nodes.lookup1.output.firstRow}' },
+    });
+    const pvId = seedVersion(
+      db,
+      [lookup, copy],
+      [],
+      [{ id: 'e1', from: 'lookup1', to: 'copy1', on: 'success' }],
+    );
+    const run = seedRun(db, pvId);
+    expect((await startRun(deps(db), run)).status).toBe('failure');
+    expect(failureOf(db, run.id)).toMatchObject({ code: FAILURE_CODES.DATASET_PARAM_INVALID });
+    expect(
+      loadEngineEvents(db, run.id).some(
+        (e) => e.type === 'node.dispatched' && e.nodeId === 'copy1',
+      ),
+    ).toBe(false);
   });
 
   it('copies a whole inline TABLE', async () => {

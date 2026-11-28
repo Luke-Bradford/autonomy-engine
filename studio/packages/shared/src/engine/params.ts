@@ -85,6 +85,7 @@ import {
 import {
   inlineDatasetConfigIssues,
   inlineLiteralIssue,
+  inlineRowsContentIssue,
   inlineSourceKindsFor,
 } from '../catalog/dataset-config.js';
 import { copyFilesIncrementalIssues } from '../catalog/copy-files-config.js';
@@ -2000,6 +2001,18 @@ export function validateRefs(
         scan(
           `${path}.parameters`,
           config['parameters'],
+          scope,
+          errors,
+          0,
+          undefined,
+          foreachChildIds.has(node.id),
+        );
+      }
+      // #1600 C2b — Inline rows' content is resolved too (ⓕ).
+      if (node.inlineDatasets.source.kind === 'inline' && config['content'] !== undefined) {
+        scan(
+          `${path}.content`,
+          config['content'],
           scope,
           errors,
           0,
@@ -3978,8 +3991,9 @@ function validateInlineDatasets(node: Node, errors: string[]): void {
   // #1478 — an inline FILE is Copy's alone, and the activity type is not a
   // mutable row, so it is refused here rather than first at dispatch. A Table
   // or Query keeps the dispatch-only posture above.
+  // #1600 C2b — Inline rows likewise: they are a rows Copy's own.
   if (
-    inline.kind === 'delimited' &&
+    (inline.kind === 'delimited' || inline.kind === 'inline') &&
     !inlineSourceKindsFor(node.type, getActivity(node.type)?.datasetKinds?.source ?? []).includes(
       inline.kind,
     )
@@ -3994,6 +4008,8 @@ function validateInlineDatasets(node: Node, errors: string[]): void {
   }
   const literalIssue = inlineLiteralIssue(inline.kind, inline.config);
   if (literalIssue !== null) errors.push(`node.${node.id}: ${literalIssue}`);
+  const rowsIssue = inlineRowsContentIssue(inline.kind, inline.config);
+  if (rowsIssue !== null) errors.push(`node.${node.id}: ${rowsIssue}`);
 }
 
 /**

@@ -272,6 +272,9 @@ export function blankInlineSource(kind: InlineDatasetKind): InlineDataset {
       return { kind, config: { sql: '', queryTimeoutSeconds: NEW_QUERY_TIMEOUT_SECONDS } };
     case 'delimited':
       return { kind, config: { path: '', header: true } };
+    // #1600 C2b — no rows yet; save says the empty box is not rows.
+    case 'inline':
+      return { kind, config: { content: '' } };
   }
 }
 

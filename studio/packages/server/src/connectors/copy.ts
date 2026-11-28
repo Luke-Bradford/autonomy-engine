@@ -39,6 +39,7 @@ import {
 } from './session-log-file.js';
 import type { IncrementalPlan, PartitionPlan, SourceIo } from './source-io.js';
 import { storeWatermark } from './copy-watermark-store.js';
+import { inlineRowsSource } from './inline-rows.js';
 import type { ActivityContext, ActivityEvent, ResolvedDataset } from './types.js';
 
 /** The resolved SINK connection, as `ActivityContext` declares it. */
@@ -407,7 +408,7 @@ export async function* runCopyActivity(
 
 async function* copyRows(
   ctx: ActivityContext,
-  io: CopyIo,
+  storeIo: CopyIo,
   held: { log?: SessionLogWriter },
 ): AsyncGenerator<ActivityEvent> {
   // #1600 OR41 C6f-1 — the copy's duration runs from here to its terminal.
@@ -431,7 +432,7 @@ async function* copyRows(
   // Bound once, narrowed: the write below runs inside a closure, where the
   // `ctx.sink` check above no longer narrows the property.
   const sinkConnection = ctx.sink;
-  const sinkRefusal = io.refuseSink?.(sinkConnection) ?? null;
+  const sinkRefusal = storeIo.refuseSink?.(sinkConnection) ?? null;
   if (sinkRefusal !== null) {
     yield failed('permanent', sinkRefusal);
     return;
@@ -453,6 +454,18 @@ async function* copyRows(
     return;
   }
   const { mapping, mode } = parsed.data;
+  // #1600 OR41 C2b — Inline rows read no store: their reader stands in for the
+  // source store's, whatever store the source end binds, and the sink half is
+  // the store's as ever. Without a partitioned or incremental read, which the
+  // ladder below refuses as it would on any source that has none.
+  const io: CopyIo =
+    source.kind === 'inline'
+      ? {
+          ...inlineRowsSource(mapping),
+          writeRows: storeIo.writeRows,
+          ...(storeIo.refuseSink === undefined ? {} : { refuseSink: storeIo.refuseSink }),
+        }
+      : storeIo;
   const keyColumns = parsed.data.keyColumns ?? [];
   // #1600 OR41 C3b — the script and its (already substituted) bind values travel
   // together; each sink checks the statement against its own store's rules.
