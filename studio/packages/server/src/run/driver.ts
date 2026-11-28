@@ -406,6 +406,8 @@ export function buildEngine(pv: PipelineVersion): Engine {
     edges: pv.edges,
     containers: pv.containers,
     variables: pv.variables,
+    // #1483 — the reducer evaluates the valued ones when the run finishes.
+    outputs: pv.outputs,
   });
 }
 
@@ -953,6 +955,9 @@ function driveFinishRun(
       runId: state.runId,
       outcome: pending.outcome,
       reason: pending.reason,
+      // #1483 — the pipeline's output values, evaluated by the reducer.
+      ...(pending.outputs !== undefined ? { outputs: pending.outputs } : {}),
+      ...(pending.outputErrors !== undefined ? { outputErrors: pending.outputErrors } : {}),
     };
     // Fold the PARSED event, never the raw one — the F2b invariant every fold
     // site honours (see `appendEngineEvent`). `run.finished` carries no

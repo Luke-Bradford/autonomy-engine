@@ -132,6 +132,11 @@ export type EngineDoc = Pick<PipelineVersion, 'nodes' | 'edges'> & {
    * version is immutable, so seeding from it is replay-stable without an event.
    */
   variables?: readonly VariableDef[];
+  /**
+   * #1483 — the pipeline's declared outputs. Those with a `value` are evaluated
+   * when the run finishes (`outcomeFinish`). Optional/`[]` → none.
+   */
+  outputs?: PipelineVersion['outputs'];
 };
 
 /** The engine bound to one pipeline version's graph (the exact 2-arg reduce). */
@@ -635,6 +640,14 @@ function noteResetSkip(cleared: ClearedSkips, id: string, ns: NodeRunState | und
  * `reduce` itself does no graph walk beyond readiness lookups, and never
  * touches anything outside `state`/`event`.
  */
+/**
+ * #1483 — the `startChild` field a call's binding contributes: nothing for
+ * `pin` (absent or explicit), so a pinned call's command is unchanged.
+ */
+function callBindingOf(call: NonNullable<Node['call']>): { binding?: 'latest' | 'live' } {
+  return call.binding === undefined || call.binding === 'pin' ? {} : { binding: call.binding };
+}
+
 export function createEngine(doc: EngineDoc): Engine {
   const nodeIds = doc.nodes.map((n) => n.id);
   const nodeById = new Map<string, Node>(doc.nodes.map((n) => [n.id, n]));
@@ -2384,6 +2397,7 @@ export function createEngine(doc: EngineDoc): Engine {
           attemptId,
           childRunId,
           pipelineVersionId: pvId,
+          ...callBindingOf(node.call),
           params: callParams,
           wait: !callDetaches(node.call),
         }),
@@ -3490,9 +3504,38 @@ export function createEngine(doc: EngineDoc): Engine {
   /** The terminal verdict of a run whose top level is all terminal (§B.2). */
   function outcomeFinish(state: RunState): EngineCommand {
     const blamed = runOutcomeFailure(state);
-    return blamed === null
-      ? { type: 'finishRun', outcome: 'success' }
-      : { type: 'finishRun', outcome: 'failure', reason: `node_failed:${blamed}` };
+    const finish: EngineCommand =
+      blamed === null
+        ? { type: 'finishRun', outcome: 'success' }
+        : { type: 'finishRun', outcome: 'failure', reason: `node_failed:${blamed}` };
+    return { ...finish, ...pipelineOutputValues(state) };
+  }
+
+  /**
+   * #1483 — evaluate the pipeline's valued outputs against the run's FINAL
+   * state, at the top-level scope (no foreach item). Deterministic over the
+   * state, so a re-drive computes the same values; the driver records them on
+   * `run.finished`, which a replay reads rather than recomputes. An expression
+   * that cannot be evaluated is reported per output and its value left absent,
+   * never stood in for.
+   */
+  function pipelineOutputValues(state: RunState): {
+    outputs?: Record<string, unknown>;
+    outputErrors?: Record<string, string>;
+  } {
+    const valued = (doc.outputs ?? []).filter((o) => o.value !== undefined);
+    if (valued.length === 0) return {};
+    const ctx = buildCtx(state);
+    const outputs: Record<string, unknown> = {};
+    const outputErrors: Record<string, string> = {};
+    for (const o of valued) {
+      try {
+        outputs[o.name] = substitute(o.value as string, ctx, 0);
+      } catch (err) {
+        outputErrors[o.name] = err instanceof Error ? err.message : String(err);
+      }
+    }
+    return Object.keys(outputErrors).length > 0 ? { outputs, outputErrors } : { outputs };
   }
 
   /**
@@ -5651,6 +5694,7 @@ export function createEngine(doc: EngineDoc): Engine {
             attemptId: ns.currentAttemptId,
             childRunId: deterministicChildRunId(state.runId, id, ns.currentAttemptId),
             pipelineVersionId: pvId,
+            ...callBindingOf(node.call),
             params: callParams,
             wait: !callDetaches(node.call),
           }),

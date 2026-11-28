@@ -8,6 +8,7 @@ import type {
 } from './types.js';
 import { ParamResolveError, SubstituteError, TERMINAL_NODE } from './types.js';
 import type { TriggerContext } from '../schemas/trigger-context.js';
+import type { PipelineOutput } from '../schemas/pipeline.js';
 import type {
   GlobalParamType,
   OutputType,
@@ -2755,7 +2756,37 @@ function validateSecretMarker(where: string, value: unknown, errors: string[]): 
  */
 export type ValidatedDoc = Pick<PipelineVersion, 'params' | 'nodes' | 'edges' | 'containers'> & {
   variables: readonly VariableDef[];
+  /** #1483 — the pipeline's outputs; a `value` is checked by `pipelineOutputValueErrors`. */
+  outputs?: readonly PipelineOutput[];
 };
+
+/**
+ * #1483 — the save-time rule on a pipeline output's `value`: an expression that
+ * parses. Its refs are not checked for availability: the value is evaluated when
+ * the run finishes, when any node may or may not have run, and a ref that cannot
+ * resolve then is recorded on `run.finished.outputErrors` rather than failing
+ * the run.
+ */
+export function pipelineOutputValueErrors(outputs: readonly PipelineOutput[]): string[] {
+  const errors: string[] = [];
+  for (const o of outputs) {
+    if (o.value === undefined) continue;
+    const where = `output '${o.name}' value`;
+    const mode = interpolationMode(o.value);
+    if (mode.unterminatedAt !== null) {
+      errors.push(`${where}: unterminated \${...} reference`);
+      continue;
+    }
+    for (const m of mode.matches) {
+      try {
+        parseExpr(m.body);
+      } catch (err) {
+        errors.push(`${where}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+  return errors;
+}
 
 /**
  * #844 V1 — the save-time rules on a pipeline's declared variables (spec V-D1).
@@ -3168,6 +3199,7 @@ export function validateDoc(doc: ValidatedDoc, options: ValidateDocOptions = {})
     }
   }
   errors.push(...variableDeclarationErrors(doc.variables));
+  errors.push(...pipelineOutputValueErrors(doc.outputs ?? []));
   const outputsById = outputsByIdOf(doc.nodes, doc.containers ?? []);
   const secureOutputIds = secureOutputIdsOf(doc.nodes, doc.containers ?? []);
   // #567 — a `foreach`'s `items` is validated against the container ENDPOINT's real

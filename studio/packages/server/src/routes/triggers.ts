@@ -13,6 +13,7 @@ import {
   type Recurrence,
   type Trigger,
   type TriggerMode,
+  type TriggerResolvedVersion,
   type WindowConfig,
 } from '@autonomy-studio/shared';
 import {
@@ -32,6 +33,7 @@ import {
   updateTrigger,
 } from '../repo/index.js';
 import { newId } from '../repo/ids.js';
+import { resolveVersionBinding, workspaceDefaultBinding } from '../repo/version-binding.js';
 import { encrypt } from '../secrets/secrets.js';
 import { BadRequestError, NotFoundError } from '../errors.js';
 import { noStore, requireOwned } from './util.js';
@@ -96,6 +98,23 @@ function resolveBindToActive(db: Db, principal: Principal, pipelineId: string): 
     );
   }
   return latest.id;
+}
+
+/** #1483 — one trigger's binding, resolved now (`TriggerResolvedVersion`). */
+function resolvedVersionOf(db: Db, trigger: Trigger): TriggerResolvedVersion {
+  const base = { triggerId: trigger.id, versionBinding: trigger.versionBinding };
+  if (trigger.pipelineVersionId === null) {
+    return { ...base, resolved: null, reason: 'the trigger is not bound to a pipeline' };
+  }
+  const resolution = resolveVersionBinding(
+    db,
+    trigger.ownerId,
+    trigger.pipelineVersionId,
+    trigger.versionBinding,
+  );
+  return resolution.ok
+    ? { ...base, resolved: resolution.ref }
+    : { ...base, resolved: null, reason: resolution.reason };
 }
 
 function toPublic(trigger: Trigger) {
@@ -347,6 +366,10 @@ export const triggersRoutes: FastifyPluginAsync = async (fastify) => {
     const created = createTrigger(db, {
       ...body,
       pipelineVersionId,
+      // #1483 — a create that picks no binding follows: `live` when the
+      // workspace publishes, `latest` when it does not (ADF's triggers run the
+      // published pipeline). Pin is always one explicit field away.
+      versionBinding: body.versionBinding ?? workspaceDefaultBinding(db, request.principal.ownerId),
       ownerId: request.principal.ownerId,
     });
     // Reconcile the durable `schedule_tick` rows so a newly-enabled schedule
@@ -365,6 +388,18 @@ export const triggersRoutes: FastifyPluginAsync = async (fastify) => {
   // matched ahead of `/api/triggers/:id`.
   fastify.get('/api/triggers/next-fires', async (request) => {
     return listTriggerNextFires(db, listTriggers(db, { ownerId: request.principal.ownerId }));
+  });
+
+  // #1483 — what each of the caller's triggers would run if it fired now: its
+  // binding resolved against the current saved and published versions.
+  // Owner-scoped by listing only the caller's triggers, and resolved against the
+  // caller's own audit log. A static path, matched ahead of `/api/triggers/:id`.
+  // Reader: studio/docs/2026-07-14-foundation-git-publish.md#Version bindings (the triggers list's
+  // "runs vN now" label reads it; the web slice of #1483 wires it).
+  fastify.get('/api/triggers/resolved-versions', async (request) => {
+    return listTriggers(db, { ownerId: request.principal.ownerId }).map((t) =>
+      resolvedVersionOf(db, t),
+    );
   });
 
   fastify.get<{ Params: { id: string } }>('/api/triggers/:id', async (request) => {

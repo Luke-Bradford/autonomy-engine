@@ -67,6 +67,10 @@ export function createTrigger(db: Db, input: NewTrigger, opts?: CreateResourceOp
     resourceId: opts?.resourceId ?? newId('res'),
     ...parsed,
     recurrence,
+    // #1483 — a caller that picks no binding (import, the demo seed, a test)
+    // gets `pin`, the pre-#1483 meaning. The create ROUTE resolves the
+    // workspace default (`live`/`latest`) before it gets here.
+    versionBinding: parsed.versionBinding ?? 'pin',
     // #5 S8 — same 3-state write field as `recurrence`: omitted = "no
     // subscription" (null). The stored shape requires the key explicitly.
     event: parsed.event ?? null,
@@ -259,6 +263,9 @@ export function updateTrigger(db: Db, id: string, patch: Partial<NewTrigger>): T
     ...existing,
     ...patch,
     recurrence,
+    // #1483 — an omitted (or explicitly `undefined`) binding keeps the stored
+    // one; spread alone would hand `undefined` to the read default and re-pin.
+    versionBinding: patch.versionBinding ?? existing.versionBinding,
     schedule: resolveUpdateSchedule(existing, patch, recurrence),
     updatedAt: Date.now(),
   });

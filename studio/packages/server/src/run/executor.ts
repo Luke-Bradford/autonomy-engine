@@ -2500,7 +2500,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             callNodeId: command.callNodeId,
             attemptId: command.attemptId,
             childRunId: command.childRunId,
-            childPipelineVersionId: command.pipelineVersionId,
+            // #1483 — the version the child RUNS, which for a `latest`/`live`
+            // call is the resolved one, not the anchor on the command.
+            childPipelineVersionId: ensured.run.pipelineVersionId,
             ...(params !== undefined && Object.keys(command.params).length > 0 ? { params } : {}),
           };
         }

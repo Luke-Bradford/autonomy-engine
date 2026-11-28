@@ -4,6 +4,7 @@ import { addParamsReplaySafetyIssues } from './replay-safety.js';
 import { RecurrenceSchema, RecurrenceWriteSchema } from './recurrence.js';
 import { WindowConfigSchema, WindowConfigWriteSchema } from './window.js';
 import { parseRunWindowTime } from '../triggers/run-window.js';
+import { VersionBindingSchema } from './version-binding.js';
 
 export const TriggerModeSchema = z.enum([
   'manual',
@@ -265,6 +266,14 @@ export const TriggerSchema = z.object({
    * fire a trigger with a null binding.
    */
   pipelineVersionId: z.string().min(1).nullable(),
+  /**
+   * #1483 — how a fire picks the version it runs (`VersionBindingSchema`):
+   * `pin` runs `pipelineVersionId` itself; `latest`/`live` read it as the
+   * pipeline's anchor and resolve at fire time. Read-defaulted to `pin`, the
+   * meaning of every row and export written before the field existed
+   * (migration 0052 backfills the column the same way).
+   */
+  versionBinding: VersionBindingSchema.default('pin'),
   params: TriggerParamsSchema,
   mode: TriggerModeSchema,
   /**
@@ -363,6 +372,12 @@ export const NewTriggerSchema = TriggerSchema.omit({
   // endTime-after-startTime cross-field rule). A NEW field, so omission keeps
   // every pre-S9 create payload valid.
   window: WindowConfigWriteSchema.nullable().optional(),
+  // #1483 — OPTIONAL with no default, for the 3-state reason `recurrence`
+  // documents: a `.default()` would be applied by `.partial()` and an unrelated
+  // PATCH would silently re-pin a following trigger. Omitted on create = the
+  // workspace default, which the route resolves (`defaultVersionBinding`); the
+  // repo layer stores `pin` for any other caller that omits it.
+  versionBinding: VersionBindingSchema.optional(),
 });
 // z.input, not z.infer/z.output — see the note on NewConnection in
 // connection.ts for why every insert type in this package uses it.

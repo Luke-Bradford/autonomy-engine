@@ -7,6 +7,7 @@ import {
   PipelineExportDataSchema,
   SCHEMA_VERSION,
   TriggerExportDataSchema,
+  omitPinBinding,
   WebhookPublicConfigSchema,
   interpolationMode,
   type ConnectionExportData,
@@ -283,11 +284,13 @@ export function exportTrigger(db: Db, id: string, ownerId: string): ExportEnvelo
   if (!trigger || trigger.ownerId !== ownerId) throw new NotFoundError('trigger', id);
 
   const webhook = trigger.webhook ? WebhookPublicConfigSchema.parse(trigger.webhook) : null;
-  const data: TriggerExportData = TriggerExportDataSchema.parse({
-    ...trigger,
-    pipelineVersionId: null,
-    webhook,
-  });
+  const data: TriggerExportData = omitPinBinding(
+    TriggerExportDataSchema.parse({
+      ...trigger,
+      pipelineVersionId: null,
+      webhook,
+    }),
+  );
 
   return ExportEnvelopeSchema.parse({
     schemaVersion: SCHEMA_VERSION,

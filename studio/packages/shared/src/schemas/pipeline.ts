@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { optionTitles, presented } from './field-presentation.js';
 import { CATALOG_VERSION } from './version.js';
 import { InlineDatasetKindSchema } from './dataset.js';
+import { VersionBindingSchema } from './version-binding.js';
 
 /**
  * The value-type vocabulary shared by declared pipeline `params` and
@@ -91,6 +92,21 @@ export const OutputSchema = z.object({
   optional: z.boolean().optional(),
 });
 export type Output = z.infer<typeof OutputSchema>;
+
+/**
+ * #1483 — a PIPELINE-level output: an `Output` plus the `${}` expression that
+ * gives it a value. The reducer evaluates `value` against the run's final state
+ * when the run finishes and records it on `run.finished.outputs`; an Execute
+ * Pipeline call reads it as `${nodes.<call>.output.outputs.<name>}`. Absent
+ * `value` = declared only, as every output authored before #1483 is.
+ *
+ * Its own schema so a NODE output (`config.outputs`) cannot carry a `value`:
+ * a node's outputs come from its activity, never from an expression.
+ */
+export const PipelineOutputSchema = OutputSchema.extend({
+  value: z.string().optional(),
+});
+export type PipelineOutput = z.infer<typeof PipelineOutputSchema>;
 
 /**
  * #844 V1 — a pipeline VARIABLE's type (spec
@@ -267,6 +283,14 @@ export const CallConfigSchema = z.object({
    * an absent flag as a detach.
    */
   wait: z.boolean().optional(),
+  /**
+   * #1483 — how the call picks the child version (`VersionBindingSchema`).
+   * ABSENT means `pin`, which is every call authored before this field, so no
+   * stored version changes behaviour. Under `latest`/`live` the resolved
+   * `pipelineVersionId` is the pipeline's anchor, and the child-run seam
+   * resolves the version to run when it spawns the child (`run/child.ts`).
+   */
+  binding: VersionBindingSchema.optional(),
 });
 export type CallConfig = z.infer<typeof CallConfigSchema>;
 
@@ -1334,7 +1358,7 @@ export const PipelineVersionSchema = z.object({
   pipelineId: z.string().min(1),
   version: z.number().int().positive(),
   params: z.array(ParamSchema),
-  outputs: z.array(OutputSchema),
+  outputs: z.array(PipelineOutputSchema),
   nodes: z.array(NodeSchema),
   edges: z.array(EdgeSchema),
   /** Control-flow containers (loop/stage). Default `[]` — backward-tolerant so
@@ -1422,7 +1446,9 @@ export const NewPipelineVersionSchema = PipelineVersionSchema.omit({
   // read schema above stays tolerant so an already-stored duplicate-carrying row
   // (immutable, unrepairable-in-place) can still be opened in the UI to re-author.
   params: z.array(ParamSchema).superRefine(refuseDuplicateNames('param', 'within the pipeline')),
-  outputs: z.array(OutputSchema).superRefine(refuseDuplicateNames('output', 'within the pipeline')),
+  outputs: z
+    .array(PipelineOutputSchema)
+    .superRefine(refuseDuplicateNames('output', 'within the pipeline')),
   // #844 V1 — the same rule for variable names, and for the same reason. The
   // other variable rules (addressable name, strict default) live in `validateDoc`.
   variables: z

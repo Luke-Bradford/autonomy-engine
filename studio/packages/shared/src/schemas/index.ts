@@ -13,6 +13,7 @@ export * from './pipeline-summary.js';
 export * from './recurrence.js';
 export * from './window.js';
 export * from './window-event.js';
+export * from './version-binding.js';
 export * from './trigger.js';
 export * from './trigger-context.js';
 export * from './fire-result.js';

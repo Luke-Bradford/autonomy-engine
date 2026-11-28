@@ -467,7 +467,7 @@ export const ADF_PARITY: readonly ParityActivity[] = [
       {
         property: 'pipeline, parameters',
         status: 'different',
-        note: 'Studio calls a pinned pipeline version, not the latest pipeline by name.',
+        note: 'Studio calls a pipeline version: pinned, or following the latest saved or the published one. ADF calls the pipeline by name.',
         cells: ['control/execute-pipeline-wait', 'control/if>execute-pipeline>foreach'],
       },
       {

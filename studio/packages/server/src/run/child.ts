@@ -15,6 +15,7 @@ import {
 } from '@autonomy-studio/shared';
 import { getPipeline, isPipelineArchived } from '../repo/pipelines.js';
 import { getPipelineIdForVersion } from '../repo/pipeline-versions.js';
+import { resolveVersionBinding } from '../repo/version-binding.js';
 import { createRun, getRun } from '../repo/runs.js';
 import type { Db } from '../repo/types.js';
 import type { RunEventBus } from './event-bus.js';
@@ -31,7 +32,7 @@ import type { RunDrives } from './drives.js';
 /** The one command this module answers. The executor narrows before calling in,
  * so a non-`startChild` command is not representable here. */
 export type StartChildCommand = Extract<ExecutorCommand, { type: 'startChild' }>;
-import { loadEngineEvents, terminalFactFromLog } from './events.js';
+import { loadEngineEvents, pipelineOutputsFromLog, terminalFactFromLog } from './events.js';
 import { foldOutOfBand, publishThenDrive } from './out-of-band.js';
 
 /**
@@ -212,13 +213,33 @@ export function createChildRuns(deps: ChildRunsDeps): ChildRuns {
     // typed refusal. Letting `resolveDoc`'s throw escape would surface on EVERY
     // boot (the reconciler re-emits `startChild` for a `waiting` call node) and
     // re-file the parent `failed` forever.
+    // #1483 — a `latest`/`live` call resolves the version to run NOW, against
+    // the PARENT's owner (a foreign or missing anchor reads as not found, the
+    // same as below). The child row records the resolved version, and an
+    // existing child was adopted above, so a replay never re-resolves.
+    let pipelineVersionId = command.pipelineVersionId;
+    if (command.binding !== undefined) {
+      const resolution = resolveVersionBinding(
+        db,
+        parent.ownerId,
+        command.pipelineVersionId,
+        command.binding,
+      );
+      if (!resolution.ok) {
+        return resolution.kind === 'not_found'
+          ? notFound("the anchor version is missing or not the caller's")
+          : refuse(resolution.reason);
+      }
+      pipelineVersionId = resolution.ref.pipelineVersionId;
+    }
+
     try {
-      deps.resolveDoc(command.pipelineVersionId);
+      deps.resolveDoc(pipelineVersionId);
     } catch {
       return notFound('the version cannot be resolved');
     }
 
-    const pipelineId = getPipelineIdForVersion(db, command.pipelineVersionId);
+    const pipelineId = getPipelineIdForVersion(db, pipelineVersionId);
     if (pipelineId === null) {
       return notFound('the version has no pipeline');
     }
@@ -253,7 +274,7 @@ export function createChildRuns(deps: ChildRunsDeps): ChildRuns {
       db,
       {
         ownerId: parent.ownerId,
-        pipelineVersionId: command.pipelineVersionId,
+        pipelineVersionId,
         triggerId: null,
         parentRunId,
         params: command.params,
@@ -394,7 +415,11 @@ export function createChildRuns(deps: ChildRunsDeps): ChildRuns {
     try {
       const doc = deps.resolveDoc(run.pipelineVersionId);
       const engine = buildEngine(doc);
-      outputs = projectChildRunOutputs(doc, engine.projectRunState(events));
+      outputs = projectChildRunOutputs(
+        doc,
+        engine.projectRunState(events),
+        pipelineOutputsFromLog(events),
+      );
     } catch (err) {
       // A child whose version has since gone unresolvable still has an OUTCOME
       // (the log holds it); only its outputs are unrecoverable. Reporting the

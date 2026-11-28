@@ -246,6 +246,20 @@ export function terminalFactFromLog(events: EngineEvent[]): RunLifecycleStatus |
 }
 
 /**
+ * #1483 — the pipeline output values a run recorded on its `run.finished`, or
+ * `{}` when it recorded none (no valued outputs, a run that ended any other
+ * way, or a log written before #1483). Read from the LOG, never recomputed: the
+ * values are a fact of how the run ended.
+ */
+export function pipelineOutputsFromLog(events: EngineEvent[]): Record<string, unknown> {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const e = events[i]!;
+    if (e.type === 'run.finished') return e.outputs ?? {};
+  }
+  return {};
+}
+
+/**
  * #1048 — did this run actually START, read from the LOG rather than the row.
  *
  * The sibling of `terminalFactFromLog` above and it exists for the same reason:

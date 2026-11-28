@@ -8,6 +8,7 @@ import {
   RESOURCE_KINDS,
   SCHEMA_VERSION,
   TriggerExportDataSchema,
+  omitPinBinding,
   WebhookPublicConfigSchema,
   canonicalStringify,
   globalParamNameDefect,
@@ -746,7 +747,7 @@ export function serializeTrigger(trigger: Trigger, maps: OwnerRefMaps): ExportEn
     catalogVersion: CATALOG_VERSION,
     kind: 'trigger',
     exportedAt: 0,
-    data: TriggerExportDataSchema.parse({ ...trigger, pipelineVersionId, webhook }),
+    data: omitPinBinding(TriggerExportDataSchema.parse({ ...trigger, pipelineVersionId, webhook })),
   });
 }
 

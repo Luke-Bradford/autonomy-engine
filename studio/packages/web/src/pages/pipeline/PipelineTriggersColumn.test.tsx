@@ -40,6 +40,7 @@ function trigger(overrides: Partial<TriggerPublic> = {}): TriggerPublic {
     ownerId: 'local',
     name: 'Nightly',
     pipelineVersionId: 'plv_1',
+    versionBinding: 'pin',
     params: {},
     mode: 'manual',
     schedule: null,
