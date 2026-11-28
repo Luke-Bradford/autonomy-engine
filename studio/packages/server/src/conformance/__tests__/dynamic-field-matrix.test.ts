@@ -36,6 +36,12 @@ const AT = '2020-01-02T03:04:05Z';
  */
 const fullCapture = (): Record<string, unknown> => ({ capture: 'full' });
 const folder = (b: Bench): string => benchPath(b, 'd');
+/** Content applies only to an Inline content copy, which has no source path and names its file. */
+const inlineContent = (): Record<string, unknown> => ({
+  pathType: 'inline',
+  sourcePath: undefined,
+  sinkFileName: 'inline.txt',
+});
 
 export const DYNAMIC_VALUES: Record<string, FieldCell> = {
   'agent_task.cwd': { value: (b) => b.fsRoot },
@@ -51,6 +57,7 @@ export const DYNAMIC_VALUES: Record<string, FieldCell> = {
   'copy.watermarkFrom': { value: 'automatic' },
   'copy.watermarkOld': { value: '2020-01-01' },
   'copy_files.afterCopy': { value: 'keep' },
+  'copy_files.content': { value: 'dynamic content', with: inlineContent },
   'copy_files.copyBehavior': { value: 'flatten' },
   'copy_files.fileListPath': { value: (b) => benchFile(b, '') },
   'copy_files.ifExists': { value: 'skip' },
