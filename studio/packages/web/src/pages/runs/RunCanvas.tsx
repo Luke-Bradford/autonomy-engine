@@ -15,6 +15,7 @@ import type { Dataset, RunState } from '@autonomy-studio/shared';
 import { ActivityCardBody } from '../pipeline/ActivityCardBody';
 import { datasetNameLookup } from '../pipeline/activitySummary';
 import type { NodeActivity } from './runSummary';
+import { LiveElapsed } from './NodeDuration';
 import { EdgeMarkers } from '../pipeline/EdgeMarkers';
 import { portsFromIds, TARGET_PORT_ID } from '../pipeline/ports';
 import { SourcePorts } from '../pipeline/SourcePorts';
@@ -120,8 +121,12 @@ const RunActivityNode = memo(function RunActivityNode({ id, data }: NodeProps) {
           {/* #1394 OR3 — the duration and rows this run measured, beside the
               word rather than inside it: the status span's text is the U25
               vocabulary the activity runs share, and stays exactly that. */}
-          {d.facts !== null && (
-            <span className="run-node-facts" title={d.facts}>
+          {/* #1400 OR9 — a running card counts up beside its live rows; the
+              clock lives in `LiveElapsed`, so a tick re-renders this card only. */}
+          {(d.facts !== null || d.liveStart !== null) && (
+            <span className="run-node-facts" title={d.facts ?? undefined}>
+              {d.liveStart !== null && <LiveElapsed startedAtMs={d.liveStart} />}
+              {d.liveStart !== null && d.facts !== null && ' · '}
               {d.facts}
             </span>
           )}
@@ -202,6 +207,9 @@ export interface RunCanvasProps {
    * no run behind it.
    */
   activity?: readonly NodeActivity[];
+  /** #1400 OR9 — the page would hear a node settle, so running cards count up
+   * (`RunFlowOptions.live`). */
+  live?: boolean;
   /** #1394 OR3 — the workspace's datasets, so a Copy card can name its source
    * and sink rather than reading "a dataset". */
   datasets?: readonly Dataset[];
@@ -232,6 +240,7 @@ export function RunCanvas({
   state,
   showStatus = true,
   activity,
+  live = false,
   datasets,
   selectedNodeId,
   onOpenNode,
@@ -261,11 +270,12 @@ export function RunCanvas({
           showStatus,
           cards,
           activity: activityById,
+          live,
           selectedId: selectedNodeId,
         }),
       ),
     );
-  }, [doc, state, showStatus, cards, activityById, selectedNodeId, setNodes]);
+  }, [doc, state, showStatus, cards, activityById, live, selectedNodeId, setNodes]);
 
   const opener = useMemo<RunNodeOpen | null>(
     () =>

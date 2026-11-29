@@ -724,6 +724,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
           doc={doc}
           overlay={overlay}
           activity={nodes}
+          live={countingLive}
           selectedNodeId={drawerRow?.activityId}
           onOpenNode={openNode}
           openableNodeIds={openableNodeIds}
