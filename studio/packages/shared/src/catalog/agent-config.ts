@@ -27,15 +27,18 @@ import { llmOutputSchemaSchema } from './llm-config.js';
 export const agentTaskConfigSchema = z.object({
   task: presented(z.string().min(1), {
     title: 'Task',
+    dynamic: true,
   }),
   cwd: presented(singleLine(z.string()).optional(), {
     title: 'Working directory',
+    dynamic: true,
     description: "Where the agent runs. Overrides the connection's working directory.",
   }),
   // Titled on the `.optional()` wrapper, never on `llmOutputSchemaSchema`
   // itself: the form matches that instance by identity, and `llm_call` shares it.
   outputSchema: presented(llmOutputSchemaSchema.optional(), {
     title: 'Output schema',
+    dynamic: { literalOnly: "It decides this step's outputs when the pipeline is saved." },
   }),
 });
 

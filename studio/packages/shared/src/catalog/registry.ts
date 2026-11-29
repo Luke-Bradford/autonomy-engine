@@ -163,17 +163,20 @@ const ENTRIES: ActivityCatalogEntry[] = [
     configSchema: z.object({
       url: presented(singleLine(z.string()).min(1), {
         title: 'Request URL',
+        dynamic: true,
         description:
           "The address to call, joined to the connection's base URL when it is relative.",
       }),
       method: presented(singleLine(z.string()).optional(), {
         title: 'HTTP method',
+        dynamic: true,
         description: 'Defaults to GET.',
       }),
       headers: presented(z.record(z.string(), z.string()).optional(), {
         title: 'Request headers',
+        dynamic: true,
       }),
-      body: presented(z.string().optional(), { title: 'Request body' }),
+      body: presented(z.string().optional(), { title: 'Request body', dynamic: true }),
       // Presentation only: the save gate and the adapter both parse
       // `httpRequestInputSchema` (#1480). Documents the sink shape for the UI.
       // Computed key + shared shape (`httpSecretHeadersSchema`) so neither the
@@ -182,6 +185,9 @@ const ENTRIES: ActivityCatalogEntry[] = [
       // tag, and the registry is presentation only, so the adapter never sees it.
       [HTTP_SECRET_HEADERS_FIELD]: presented(httpSecretHeadersSchema, {
         title: 'Secret headers',
+        dynamic: {
+          literalOnly: 'It names secrets from the Secrets page, never a value from an expression.',
+        },
         description: 'Headers whose values come from stored secrets, sent last and never echoed.',
       }),
     }),
@@ -335,6 +341,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     configSchema: z.object({
       condition: presented(z.string().min(1), {
         title: 'Condition',
+        dynamic: true,
         description: 'A whole ${} expression. True takes the true branch, false the false one.',
       }),
     }),
@@ -363,9 +370,13 @@ const ENTRIES: ActivityCatalogEntry[] = [
     configSchema: z.object({
       on: presented(z.string().min(1), {
         title: 'Switch on',
+        dynamic: true,
       }),
       cases: presented(z.array(z.string()), {
         title: 'Cases',
+        dynamic: {
+          literalOnly: 'Each case is matched as written, so an expression would never match.',
+        },
         description: 'Each case is a branch; a value matching none takes the default branch.',
       }),
     }),
@@ -395,6 +406,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     configSchema: z.object({
       message: presented(z.string().min(1), {
         title: 'Error message',
+        dynamic: true,
       }),
     }),
   },
@@ -440,6 +452,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
       .object({
         operation: presented(setVariableOperationSchema.default('set'), {
           title: 'Operation',
+          dynamic: { literalOnly: 'It decides which fields apply.' },
           description:
             'Set replaces the value. Append adds one value to the end of an array variable, as is, without converting it. Pipeline return value hands values to the pipeline that called this one.',
           options: optionTitles(setVariableOperationSchema, {
@@ -450,11 +463,12 @@ const ENTRIES: ActivityCatalogEntry[] = [
         }),
         variable: presented(literalText(singleLine(z.string())).min(1), {
           title: 'Variable name',
+          dynamic: { literalOnly: 'It names the variable to write.' },
           // #1600 C12a — Append variable's help, which Set variable now needs too.
           description:
             "The name of a variable declared on the pipeline's Variables tab. Append needs an array variable.",
         }),
-        value: presented(singleLine(z.string()), { title: 'Value' }),
+        value: presented(singleLine(z.string()), { title: 'Value', dynamic: true }),
         returnValues: presented(
           z
             .array(
@@ -489,6 +503,10 @@ const ENTRIES: ActivityCatalogEntry[] = [
             .optional(),
           {
             title: 'Return keys',
+            dynamic: {
+              literalOnly:
+                "Each row names a value the pipeline returns. Put the expression in the row's content.",
+            },
             description:
               'What this pipeline hands the Execute pipeline that called it. Make sure only one return value activity runs.',
           },
@@ -532,10 +550,11 @@ const ENTRIES: ActivityCatalogEntry[] = [
     configSchema: z.object({
       variable: presented(literalText(singleLine(z.string())).min(1), {
         title: 'Variable name',
+        dynamic: { literalOnly: 'It names the variable to write.' },
         description:
           "The name of an array variable declared on the pipeline's Variables tab. To replace a value instead, use Set variable.",
       }),
-      value: presented(singleLine(z.string()), { title: 'Value' }),
+      value: presented(singleLine(z.string()), { title: 'Value', dynamic: true }),
     }),
   },
   {
@@ -564,10 +583,12 @@ const ENTRIES: ActivityCatalogEntry[] = [
     configSchema: z.object({
       items: presented(z.string().min(1), {
         title: 'Input array',
+        dynamic: true,
         description: 'A whole ${} expression giving the array to filter.',
       }),
       predicate: presented(z.string().min(1), {
         title: 'Keep when',
+        dynamic: true,
         description:
           'A whole ${} expression over item. The items it is true for are kept, in order.',
       }),
@@ -602,6 +623,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     configSchema: z.object({
       seconds: presented(singleLine(z.string()).min(1), {
         title: 'Wait time',
+        dynamic: true,
         unit: 'seconds',
         description: WHOLE_SECONDS_HINT,
       }),
@@ -653,6 +675,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     configSchema: z.object({
       timeoutSeconds: presented(singleLine(z.string()).min(1), {
         title: 'Timeout',
+        dynamic: true,
         unit: 'seconds',
         description: `How long to wait for the callback before failing. ${WHOLE_SECONDS_HINT}`,
       }),

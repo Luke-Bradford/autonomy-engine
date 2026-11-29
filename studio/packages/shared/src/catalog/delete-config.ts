@@ -24,22 +24,26 @@ export const deleteConfigSchema = z
   .object({
     pathType: presented(pathTypeSchema.default('folder'), {
       title: 'Path type',
+      dynamic: true,
       description:
         'File deletes one file. Folder deletes the files in a folder that match the wildcard; the folder itself is kept.',
       options: optionTitles(pathTypeSchema, { file: 'File', folder: 'Folder' }),
     }),
     path: presented(singleLine(z.string()).min(1), {
       title: 'File or folder path',
+      dynamic: true,
       description: `The file to delete, or the folder to delete files from. ${IN_ROOTS}`,
     }),
     wildcard: presented(singleLine(z.string()).min(1).default('*'), {
       title: 'Wildcard',
+      dynamic: true,
       description:
         'Folder only. Deletes files whose name matches: * is any run of characters, ? is one character.',
     }),
     // Off by default, as ADF's `recursive`.
     recursive: presented(z.boolean().default(false), {
       title: 'Include subfolders',
+      dynamic: true,
       description:
         'Folder only. Also deletes matching files in every subfolder. The subfolders are kept unless Delete empty folders is on.',
     }),
@@ -52,16 +56,19 @@ export const deleteConfigSchema = z
       z.number().int().min(1).max(DELETE_MAX_CONCURRENT).default(1),
       {
         title: 'Max concurrent deletes',
+        dynamic: true,
         description: `How many files are deleted at once, 1 to ${DELETE_MAX_CONCURRENT}. ADF's Max concurrent connections, default 1.`,
       },
     ),
     failIfNothingMatched: presented(z.boolean().default(false), {
       title: 'Fail if nothing matched',
+      dynamic: true,
       description:
         'Fail, before deleting anything, when no file matches. A missing path matches nothing.',
     }),
     deleteEmptyFolders: presented(z.boolean().default(false), {
       title: 'Delete empty folders',
+      dynamic: true,
       description:
         'After the files, remove every subfolder left empty, ones empty already included. Never the folder at the path.',
     }),

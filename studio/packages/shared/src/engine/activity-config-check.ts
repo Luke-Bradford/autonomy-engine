@@ -42,6 +42,7 @@ import type { ActivityCatalog, ActivityCatalogEntry } from '../catalog/types.js'
 import { catalog as sharedCatalog } from '../catalog/registry.js';
 import { getMetadataNodeIssue } from '../catalog/get-metadata-config.js';
 import { GET_METADATA_ACTIVITY_TYPE } from '../catalog/types.js';
+import { literalOnlyReason } from '../schemas/field-presentation.js';
 import { interpolationMode } from './expr.js';
 import { MAX_CONFIG_DEPTH } from './limits.js';
 
@@ -150,6 +151,25 @@ function logConnectionIssue(node: Node, entry: ActivityCatalogEntry): string | u
 }
 
 /**
+ * #1573 S3 — a `${}` in a field the catalog declares literal-only, refused with
+ * the catalog's reason: the same declaration the node form's ƒx toggle reads.
+ * Only the field's OWN value is judged, a string holding any `${}`: a row list
+ * declared literal-only (Return keys) still takes expressions in its rows,
+ * which its own rules judge.
+ */
+function literalOnlyErrors(node: Node, entry: ActivityCatalogEntry): string[] {
+  const shape = (entry.configSchema as { shape?: unknown }).shape;
+  if (typeof shape !== 'object' || shape === null) return [];
+  return Object.entries(shape as Record<string, unknown>).flatMap(([field, schema]) => {
+    const reason = literalOnlyReason(schema);
+    const value = node.config[field];
+    if (reason === undefined || typeof value !== 'string') return [];
+    if (interpolationMode(value).mode === 'literal') return [];
+    return [`node '${node.id}': config.${field}: ${reason}`];
+  });
+}
+
+/**
  * Every save-time refusal for one node's `type` and `config`, as `validateDoc`
  * diagnostics (`node '<id>': <field path>: <message>`). `catalog` is the one the
  * executor dispatches with — the shared catalog unless a caller injects its own.
@@ -169,6 +189,7 @@ export function activityNodeErrors(node: Node, catalog: ActivityCatalog = shared
   const nodeErrors = nodeIssue === undefined ? [] : [`node '${node.id}': ${nodeIssue}`];
   const logIssue = logConnectionIssue(node, entry);
   if (logIssue !== undefined) nodeErrors.push(`node '${node.id}': connectionIds.log: ${logIssue}`);
+  nodeErrors.push(...literalOnlyErrors(node, entry));
   const schema = entry.dispatchConfigSchema;
   if (schema === undefined) return nodeErrors;
   const parsed = schema.safeParse(node.config);
