@@ -949,7 +949,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
       },
     ],
     appliesWhen: {
-      path: [{ connectionKind: ['fs', 's3'] }],
+      path: [{ connectionKind: ['fs', 's3', 'azure_blob'] }],
       minimumSize: [{ field: 'waitUntil', in: ['minimumSize'] }],
       checkEverySeconds: [{ field: 'waitUntil', in: ['exists', 'nonEmpty', 'minimumSize'] }],
       giveUpAfterSeconds: [{ field: 'waitUntil', in: ['exists', 'nonEmpty', 'minimumSize'] }],
@@ -966,11 +966,12 @@ const ENTRIES: ActivityCatalogEntry[] = [
     },
     idempotent: true,
     // #1404 OR13 S3c — an s3 object or folder by path, or a delimited dataset
-    // there, as on a file system.
-    connectionKinds: ['fs', 'sqlite', 'postgres', 's3'],
+    // there, as on a file system; #1404 OR13 S4d — and an azure_blob blob or
+    // folder.
+    connectionKinds: ['fs', 'sqlite', 'postgres', 's3', 'azure_blob'],
     datasetKinds: {
       source: ['table', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
-      optionalOn: ['fs', 's3'],
+      optionalOn: ['fs', 's3', 'azure_blob'],
     },
     outputs: [
       out('path', 'string'),

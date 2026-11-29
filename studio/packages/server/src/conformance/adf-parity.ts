@@ -243,6 +243,8 @@ export const ADF_PARITY: readonly ParityActivity[] = [
           'fs/activity:get_metadata',
           'sqlite/activity:get_metadata',
           'postgres/activity:get_metadata',
+          's3/activity:get_metadata',
+          'azure_blob/activity:get_metadata',
         ],
       },
       {

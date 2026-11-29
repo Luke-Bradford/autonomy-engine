@@ -63,7 +63,7 @@ Studio: Get metadata (get_metadata).
 
 | ADF property | Status | Studio | Note | Proved by |
 | --- | --- | --- | --- | --- |
-| dataset, fieldList | Supported | Path or dataset, Field list |  | [`fs/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`sqlite/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`postgres/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts) |
+| dataset, fieldList | Supported | Path or dataset, Field list |  | [`fs/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`sqlite/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`postgres/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`s3/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`azure_blob/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts) |
 | storeSettings: modifiedDatetimeStart, modifiedDatetimeEnd | Supported | Modified start, Modified end |  | [`dynamic/get_metadata.modifiedStart`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts)<br>[`dynamic/get_metadata.modifiedEnd`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
 
 ## Validation

@@ -753,7 +753,12 @@
 // so a Delete can remove blobs on Azure. A pre-S4c build refuses a Delete bound
 // to an azure_blob connection at the catalog's connection-kind check, so it is
 // refused at import rather than half-loaded.
-export const CATALOG_VERSION = 87;
+// BUMP 87→88 for #1404 OR13 S4d: `azure_blob` joins `get_metadata.connectionKinds`
+// (and its `optionalOn`), so Get metadata can read a blob or folder on Azure.
+// A pre-S4d build refuses a Get metadata bound to an azure_blob connection at
+// the catalog's connection-kind check, so it is refused at import rather than
+// half-loaded.
+export const CATALOG_VERSION = 88;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

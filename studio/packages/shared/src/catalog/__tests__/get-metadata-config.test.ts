@@ -85,13 +85,13 @@ describe('get_metadata config (#1600 OR41 C8a)', () => {
     expect(entry?.title).toBe('Get metadata');
     expect(entry?.kind).toBe('execution');
     // #1404 OR13 S3c — and an s3 connection, read as a file store.
-    expect(entry?.connectionKinds).toEqual(['fs', 'sqlite', 'postgres', 's3']);
+    expect(entry?.connectionKinds).toEqual(['fs', 'sqlite', 'postgres', 's3', 'azure_blob']);
     // C8c — a table only through a dataset, which a path does not need; C8c-2 —
     // a delimited or Excel file through one too.
     expect(entry?.datasetKinds).toEqual({
       // #1405 — and a JSON, JSON Lines or Parquet file.
       source: ['table', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
-      optionalOn: ['fs', 's3'],
+      optionalOn: ['fs', 's3', 'azure_blob'],
     });
     expect(entry?.inPalette).not.toBe(false);
     const outputs = entry?.outputs ?? [];
@@ -196,6 +196,32 @@ describe('getMetadataKindIssue (#1600 OR41 C8c)', () => {
         false,
       ),
     ).toBeUndefined();
+  });
+
+  it('#1404 OR13 S4d: takes a path or a file dataset on azure_blob, as on s3', () => {
+    expect(
+      getMetadataKindIssue(
+        cfg({ path: 'in/', fieldList: [...GET_METADATA_FS_FIELDS] }),
+        'azure_blob',
+        false,
+      ),
+    ).toBeUndefined();
+    expect(
+      getMetadataKindIssue(
+        cfg({ fieldList: [...GET_METADATA_FILE_DATASET_FIELDS] }),
+        'azure_blob',
+        true,
+      ),
+    ).toBeUndefined();
+    expect(getMetadataKindIssue(cfg({ fieldList: ['exists'] }), 'azure_blob', false)).toBe(
+      'File or folder path, or a delimited dataset chosen on Source, is required on an azure_blob connection',
+    );
+    expect(GET_METADATA_FIELDS_BY_CONNECTION_KIND.azure_blob).toEqual(
+      GET_METADATA_FIELDS_BY_CONNECTION_KIND.fs,
+    );
+    expect(GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND.azure_blob).toEqual(
+      GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND.fs,
+    );
   });
 
   it.each(['sqlite', 'postgres'] as const)("takes no path and a table's fields on %s", (kind) => {
