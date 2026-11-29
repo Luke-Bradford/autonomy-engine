@@ -1300,6 +1300,57 @@ describe('NodeActivityPanel — every streamed line is reachable (#1772)', () =>
   });
 });
 
+describe("NodeActivityPanel — a running agent's streamed output, searchable (OR9)", () => {
+  const tab = (name: string) => screen.getByRole('tab', { name });
+  const visiblePanel = () => screen.getByRole('tabpanel');
+  function logRows(): HTMLTableRowElement[] {
+    const table = visiblePanel().querySelector('.node-logs table') as HTMLElement;
+    return [...table.querySelectorAll<HTMLTableRowElement>('tbody tr')];
+  }
+  const lines = [
+    { seq: 0, ts: 0, name: 'stdout', value: 'cloning repo\nreading files' },
+    { seq: 1, ts: 1, name: 'stderr', value: 'warning: Slow disk' },
+    { seq: 2, ts: 2, name: 'stdout', value: 'running tests' },
+  ];
+
+  it('shows the chunks of a node still running, and Search narrows them', async () => {
+    const user = userEvent.setup();
+    renderWithRouter(
+      <NodeActivityPanel
+        node={row({ nodeId: 'a', status: 'dispatched', attempts: 1, outputs: lines.length })}
+        name={null}
+        runStatus="running"
+        live={false}
+        onClose={vi.fn()}
+        run={{ attempt: 1, iteration: '', skipWhy: null, lines }}
+      />,
+    );
+    await user.click(tab('Logs'));
+    expect(logRows()).toHaveLength(3);
+    // A chunk keeps its line breaks.
+    expect(logRows()[0]!.cells[2]!.textContent).toBe('cloning repo\nreading files');
+
+    const search = within(visiblePanel()).getByRole('searchbox', { name: 'Search lines' });
+    await user.type(search, 'slow');
+    expect(logRows()).toHaveLength(1);
+    expect(logRows()[0]).toHaveTextContent('stderrwarning: Slow disk');
+
+    // The stream name matches too.
+    await user.clear(search);
+    await user.type(search, 'stdout');
+    expect(logRows()).toHaveLength(2);
+
+    await user.clear(search);
+    await user.type(search, 'nothing like this');
+    expect(visiblePanel().querySelector('.node-logs table')).toBeNull();
+    expect(visiblePanel()).toHaveTextContent('No line matches “nothing like this”.');
+    // The download is still every line.
+    expect(
+      within(visiblePanel()).getByRole('button', { name: 'Download 3 lines' }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('NodeActivityPanel — a log line is shown whole (#1600 OR41 C6a)', () => {
   it('does not cut a session log line at the inline cap', async () => {
     const user = userEvent.setup();

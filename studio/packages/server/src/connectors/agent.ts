@@ -14,7 +14,13 @@ import {
 } from '@autonomy-studio/shared';
 import type { WarningCode } from '@autonomy-studio/shared';
 import type { ActivityContext, ActivityEvent, ConnectorAdapter } from './types.js';
-import type { Supervisor, SupervisedResult } from '../workers/process-supervisor.js';
+import type {
+  OutputLineEvent,
+  OutputStreamName,
+  Supervisor,
+  SupervisedProcess,
+  SupervisedResult,
+} from '../workers/process-supervisor.js';
 import { DEFAULT_MAX_OUTPUT_BYTES } from '../workers/process-supervisor.js';
 import {
   coerceStopReason,
@@ -607,23 +613,22 @@ export function renderCliPrompt(req: NormalizedLlmRequest): string {
 }
 
 /**
- * Spawn the CLI single-shot (shared by both invocation shapes) and collect its
- * output. `finalArg` (the `task` or the folded prompt) is the LAST argv element,
- * never a place a secret rides — the secret goes ONLY into the child env, and the
- * harness master-key vars are stripped (defense in depth: an arbitrary agent
- * binary must never see the key that decrypts every connection secret). stdout
- * and stderr are each collected line-by-line (bounded by the supervisor's byte
- * budget); the supervisor closes the stream once the child exits, so the drain
- * terminates and is `await`ed rather than raced.
+ * Spawn the CLI single-shot (shared by both invocation shapes). `finalArg` (the
+ * `task` or the folded prompt) is the LAST argv element, never a place a secret
+ * rides — the secret goes ONLY into the child env, and the harness master-key
+ * vars are stripped (defense in depth: an arbitrary agent binary must never see
+ * the key that decrypts every connection secret). stdout and stderr arrive
+ * line-by-line on `events` (bounded by the supervisor's byte budget); the
+ * supervisor closes that stream once the child exits.
  */
-async function spawnAndCollect(
+function spawnCli(
   supervisor: Supervisor,
   config: AgentConnectionConfig,
   finalArg: string,
   cwd: string | undefined,
   secret: string | null,
   signal: AbortSignal,
-): Promise<{ result: SupervisedResult; stdout: string[]; stderr: string[] }> {
+): SupervisedProcess {
   const env: Record<string, string | undefined> = { ...(config.env ?? {}) };
   // The secret (if any) is injected ONLY into the child env, never argv.
   if (secret !== null && config.secretEnv !== undefined) {
@@ -634,7 +639,7 @@ async function spawnAndCollect(
   // `config.env` collision — correct, since no agent needs the harness key.
   for (const masterKeyVar of MASTER_KEY_ENV_VARS) env[masterKeyVar] = undefined;
 
-  const proc = supervisor.spawnSupervised({
+  return supervisor.spawnSupervised({
     command: config.command,
     args: [...(config.args ?? []), finalArg],
     cwd,
@@ -646,7 +651,22 @@ async function spawnAndCollect(
     maxOutputBytes: config.maxOutputBytes,
     signal,
   });
+}
 
+/**
+ * Spawn the CLI and collect its whole output before returning — the `llm_call`
+ * shape, whose stdout is one completion with nothing worth streaming. The drain
+ * terminates when the supervisor closes the stream and is `await`ed, not raced.
+ */
+async function spawnAndCollect(
+  supervisor: Supervisor,
+  config: AgentConnectionConfig,
+  finalArg: string,
+  cwd: string | undefined,
+  secret: string | null,
+  signal: AbortSignal,
+): Promise<{ result: SupervisedResult; stdout: string[]; stderr: string[] }> {
+  const proc = spawnCli(supervisor, config, finalArg, cwd, secret, signal);
   const stdout: string[] = [];
   const stderr: string[] = [];
   const collect = (async () => {
@@ -658,6 +678,108 @@ async function spawnAndCollect(
   const result = await proc.result;
   await collect;
   return { result, stdout, stderr };
+}
+
+/** OR9 — the most lines one streamed `agent_task` log chunk holds. */
+export const AGENT_LOG_CHUNK_LINES = 50;
+/** OR9 — the most characters one streamed log chunk holds; a longer line is cut
+ * across chunks rather than streamed whole. */
+export const AGENT_LOG_CHUNK_CHARS = 8 * 1024;
+/** OR9 — how long a line may wait for company before its chunk is streamed. */
+export const AGENT_LOG_FLUSH_MS = 250;
+
+/**
+ * OR9 — run an `agent_task` CLI and stream what it prints WHILE it runs: each
+ * `stdout`/`stderr` line reaches the run log as part of a bounded `output`
+ * chunk (named for its stream, its lines joined by newlines) — at most
+ * `AGENT_LOG_CHUNK_LINES` lines and `AGENT_LOG_CHUNK_CHARS` characters, never
+ * both streams, and never held more than `AGENT_LOG_FLUSH_MS` after its first
+ * line. The executor turns each into an inert `node.output`, which the node
+ * drill-in's Logs tab shows as it arrives; before this a slow agent showed
+ * nothing until it exited.
+ *
+ * The chunks are an observation, not the result: the full `stdout`/`stderr`
+ * are still collected into `lines`, and the outcome, telemetry and quota verdict
+ * are computed from those exactly as before. Total volume is bounded by the
+ * supervisor's `maxOutputBytes`, which drops lines past it before they get here.
+ * Each chunk is scrubbed of the connection secret: an agent can print its env.
+ *
+ * If the consumer stops early, the `finally` still drains the child and waits
+ * for it to exit (it runs under the run's signal and its timeout), so a closed
+ * stream never leaves an agent running under nobody — `copy`'s rule.
+ */
+async function* streamCliLines(
+  proc: SupervisedProcess,
+  secret: string | null,
+  lines: { stdout: string[]; stderr: string[] },
+): AsyncGenerator<ActivityEvent, SupervisedResult> {
+  const it = proc.events[Symbol.asyncIterator]();
+  let pending: Promise<IteratorResult<OutputLineEvent>> | null = null;
+  let chunk: string[] = [];
+  let chunkStream: OutputStreamName = 'stdout';
+  let chunkChars = 0;
+  let deadline = 0;
+  let finished = false;
+  const take = (): ActivityEvent => {
+    const value = redactSecrets(chunk.join('\n'), [secret]);
+    chunk = [];
+    chunkChars = 0;
+    return { type: 'output', name: chunkStream, value };
+  };
+  try {
+    for (;;) {
+      pending ??= it.next();
+      let next: IteratorResult<OutputLineEvent> | 'flush';
+      if (chunk.length === 0) {
+        next = await pending;
+      } else {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const flush = new Promise<'flush'>((resolve) => {
+          timer = setTimeout(() => resolve('flush'), Math.max(0, deadline - Date.now()));
+        });
+        next = await Promise.race([pending, flush]);
+        clearTimeout(timer);
+      }
+      if (next === 'flush') {
+        yield take();
+        continue;
+      }
+      pending = null;
+      if (next.done === true) break;
+      const { stream, line } = next.value;
+      lines[stream].push(line);
+      if (chunk.length > 0 && stream !== chunkStream) yield take();
+      // A line past the cap is cut into cap-sized pieces, each its own chunk.
+      let rest = line;
+      while (rest.length > AGENT_LOG_CHUNK_CHARS) {
+        if (chunk.length > 0) yield take();
+        chunkStream = stream;
+        chunk.push(rest.slice(0, AGENT_LOG_CHUNK_CHARS));
+        yield take();
+        rest = rest.slice(AGENT_LOG_CHUNK_CHARS);
+      }
+      // `+ 1` for the newline that joins it to the line before.
+      if (chunk.length > 0 && chunkChars + rest.length + 1 > AGENT_LOG_CHUNK_CHARS) yield take();
+      if (chunk.length === 0) deadline = Date.now() + AGENT_LOG_FLUSH_MS;
+      chunkStream = stream;
+      chunk.push(rest);
+      chunkChars += rest.length + (chunk.length > 1 ? 1 : 0);
+      if (chunk.length >= AGENT_LOG_CHUNK_LINES) yield take();
+    }
+    if (chunk.length > 0) yield take();
+    finished = true;
+    return await proc.result;
+  } finally {
+    if (!finished) {
+      // Closed early: keep reading so the child never blocks on a full pipe,
+      // and wait for it to go.
+      if (pending !== null) await pending;
+      for (let r = await it.next(); r.done !== true; r = await it.next()) {
+        lines[r.value.stream].push(r.value.line);
+      }
+      await proc.result;
+    }
+  }
 }
 
 /**
@@ -806,14 +928,12 @@ async function* runAgentTask(
   // telemetry fact, stamped once here and frozen into the log (the reducer never
   // reads a clock).
   const started = Date.now();
-  const { result, stdout, stderr } = await spawnAndCollect(
-    supervisor,
-    config,
-    task,
-    input.data.cwd ?? config.cwd,
-    secret,
-    ctx.signal,
-  );
+  const proc = spawnCli(supervisor, config, task, input.data.cwd ?? config.cwd, secret, ctx.signal);
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  // OR9 — the lines stream out as they arrive; the outcome below still reads
+  // the whole of `stdout`/`stderr`, collected alongside.
+  const result = yield* streamCliLines(proc, secret, { stdout, stderr });
   const latencyMs = Date.now() - started;
   // One `shape` binding per runner (#816): the label reaches `classifyCliOutcome`,
   // `diagnoseCliExit` and `quotaRefusedFailure`, and a literal repeated at three

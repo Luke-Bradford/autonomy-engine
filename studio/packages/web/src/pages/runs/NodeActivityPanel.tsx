@@ -647,7 +647,16 @@ function StreamedLines({ lines, stem }: { lines: readonly StreamedLine[]; stem: 
   // The drawer remounts per activity run, and a run's lines only grow, so this
   // only guards a choice that names no line, which would draw an empty page.
   const name = counts.has(nameChoice) ? nameChoice : ALL_LOG_NAMES;
-  const filtered = name === ALL_LOG_NAMES ? lines : lines.filter((l) => l.name === name);
+  // OR9 — Search: a case-insensitive match on the name or the value as shown.
+  const [search, setSearch] = useState('');
+  const needle = search.trim().toLowerCase();
+  const filtered = lines.filter(
+    (l) =>
+      (name === ALL_LOG_NAMES || l.name === name) &&
+      (needle === '' ||
+        l.name.toLowerCase().includes(needle) ||
+        formatOutputValue(l.value, MAX_LOG_VALUE_CHARS).toLowerCase().includes(needle)),
+  );
   const last = Math.max(0, filtered.length - LOG_PAGE_ROWS);
   const from = start === null ? last : Math.min(start, last);
   const shown = filtered.slice(from, from + LOG_PAGE_ROWS);
@@ -683,112 +692,122 @@ function StreamedLines({ lines, stem }: { lines: readonly StreamedLine[]; stem: 
           Download {lines.length} line{lines.length === 1 ? '' : 's'}
         </button>
       </div>
-      {(counts.size > 1 || paged) && (
-        <div className="node-logs-controls">
-          {counts.size > 1 && (
-            <LabelledControl label="Name">
-              {(id) => (
-                <select
-                  id={id}
-                  value={name}
-                  onChange={(e) => {
-                    setNameChoice(e.target.value);
-                    setStart(null);
-                  }}
-                >
-                  <option value={ALL_LOG_NAMES}>All ({lines.length})</option>
-                  {[...counts].map(([n, count]) => (
-                    <option key={n} value={n}>
-                      {n} ({count})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </LabelledControl>
+      <div className="node-logs-controls">
+        <LabelledControl label="Search lines">
+          {(id) => (
+            <input
+              id={id}
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setStart(null);
+              }}
+            />
           )}
-          {paged && (
-            <>
-              <span className="node-logs-controls__range">
-                Lines {from + 1}–{from + shown.length} of {filtered.length}
-              </span>
-              <div
-                role="group"
-                aria-label="Log pages"
-                className="node-logs-controls"
-                ref={pagerRef}
+        </LabelledControl>
+        {counts.size > 1 && (
+          <LabelledControl label="Name">
+            {(id) => (
+              <select
+                id={id}
+                value={name}
+                onChange={(e) => {
+                  setNameChoice(e.target.value);
+                  setStart(null);
+                }}
               >
-                <button
-                  type="button"
-                  data-page="first"
-                  disabled={from === 0}
-                  onClick={() => page(0, 'later')}
-                >
-                  First
-                </button>
-                <button
-                  type="button"
-                  data-page="earlier"
-                  disabled={from === 0}
-                  onClick={() => {
-                    const next = Math.max(0, from - LOG_PAGE_ROWS);
-                    page(next, next === 0 ? 'later' : null);
-                  }}
-                >
-                  Earlier
-                </button>
-                <button
-                  type="button"
-                  data-page="later"
-                  disabled={from === last}
-                  onClick={() =>
-                    from + LOG_PAGE_ROWS >= last
-                      ? page(null, 'earlier')
-                      : page(from + LOG_PAGE_ROWS, null)
-                  }
-                >
-                  Later
-                </button>
-                <button
-                  type="button"
-                  data-page="latest"
-                  disabled={from === last}
-                  onClick={() => page(null, 'earlier')}
-                >
-                  Latest
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-      {/* The scroll is on a wrapper so the table keeps its table semantics. */}
-      <div className="node-logs">
-        <table aria-label="Streamed lines">
-          <thead>
-            <tr>
-              <th scope="col">Time ({zoneLabel(shown[0]!.ts, zone)})</th>
-              <th scope="col">Name</th>
-              <th scope="col">Value</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((l) => (
-              <tr key={l.seq}>
-                <td>{formatTimeOfDay(l.ts, zone, 'ms')}</td>
-                <td>
-                  <code>{l.name}</code>
-                </td>
-                <td>
-                  {/* A log's value wraps rather than being cut (#1594 OR40 S3d):
+                <option value={ALL_LOG_NAMES}>All ({lines.length})</option>
+                {[...counts].map(([n, count]) => (
+                  <option key={n} value={n}>
+                    {n} ({count})
+                  </option>
+                ))}
+              </select>
+            )}
+          </LabelledControl>
+        )}
+        {paged && (
+          <>
+            <span className="node-logs-controls__range">
+              Lines {from + 1}–{from + shown.length} of {filtered.length}
+            </span>
+            <div role="group" aria-label="Log pages" className="node-logs-controls" ref={pagerRef}>
+              <button
+                type="button"
+                data-page="first"
+                disabled={from === 0}
+                onClick={() => page(0, 'later')}
+              >
+                First
+              </button>
+              <button
+                type="button"
+                data-page="earlier"
+                disabled={from === 0}
+                onClick={() => {
+                  const next = Math.max(0, from - LOG_PAGE_ROWS);
+                  page(next, next === 0 ? 'later' : null);
+                }}
+              >
+                Earlier
+              </button>
+              <button
+                type="button"
+                data-page="later"
+                disabled={from === last}
+                onClick={() =>
+                  from + LOG_PAGE_ROWS >= last
+                    ? page(null, 'earlier')
+                    : page(from + LOG_PAGE_ROWS, null)
+                }
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                data-page="latest"
+                disabled={from === last}
+                onClick={() => page(null, 'earlier')}
+              >
+                Latest
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      {shown.length === 0 ? (
+        <p className="page-hint">No line matches “{search.trim()}”.</p>
+      ) : (
+        /* The scroll is on a wrapper so the table keeps its table semantics. */
+        <div className="node-logs">
+          <table aria-label="Streamed lines">
+            <thead>
+              <tr>
+                <th scope="col">Time ({zoneLabel(shown[0]!.ts, zone)})</th>
+                <th scope="col">Name</th>
+                <th scope="col">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((l) => (
+                <tr key={l.seq}>
+                  <td>{formatTimeOfDay(l.ts, zone, 'ms')}</td>
+                  <td>
+                    <code>{l.name}</code>
+                  </td>
+                  <td>
+                    {/* A log's value wraps rather than being cut (#1594 OR40 S3d):
                       this panel is where it is read. Only a value past
                       MAX_LOG_VALUE_CHARS is cut (#1600 C6a). */}
-                  <code>{formatOutputValue(l.value, MAX_LOG_VALUE_CHARS)}</code>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                    <code>{formatOutputValue(l.value, MAX_LOG_VALUE_CHARS)}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <SecureMarkerHint values={shown.flatMap((l) => [l.name, l.value])} />
     </section>
   );
