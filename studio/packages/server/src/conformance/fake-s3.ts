@@ -4,7 +4,8 @@ import { signV4, type S3Credentials } from '../connectors/s3-client.js';
 
 /**
  * #1404 OR13 S1 — a small S3-compatible server for tests: path-style, one
- * in-memory bucket, GET and PUT object and ListObjectsV2. It CHECKS every request's
+ * in-memory bucket, GET and PUT object and ListObjectsV2 (S2: with a
+ * delimiter and continuation tokens). It CHECKS every request's
  * SigV4 signature against the one credential it holds, so a request signed
  * with the wrong secret is refused as S3 refuses it (403
  * `SignatureDoesNotMatch`).
@@ -76,13 +77,64 @@ function signatureValid(req: IncomingMessage): boolean {
   return expected === authorization;
 }
 
-function listXml(bucket: string, keys: readonly string[], prefix: string, maxKeys: number): string {
-  const shown = keys.slice(0, maxKeys);
+/** XML text: the five characters XML reserves, escaped as S3 escapes them. */
+function xmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * One ListObjectsV2 page: the keys under `prefix`, after `after` (the previous
+ * page's token, which here is its last key), folded at `delimiter` into
+ * common prefixes, at most `maxKeys` entries.
+ */
+function listXml(
+  bucket: string,
+  allKeys: readonly string[],
+  query: { prefix: string; delimiter: string; after: string; maxKeys: number },
+): string {
+  // `at` is the last key an entry covers: the key itself, or a folder's last key.
+  const entries: { key?: string; folder?: string; at: string }[] = [];
+  const folders = new Map<string, { folder: string; at: string }>();
+  for (const key of allKeys) {
+    if (!key.startsWith(query.prefix) || key <= query.after) continue;
+    const rest = key.slice(query.prefix.length);
+    const cut = query.delimiter === '' ? -1 : rest.indexOf(query.delimiter);
+    if (cut === -1) {
+      entries.push({ key, at: key });
+      continue;
+    }
+    const folder = query.prefix + rest.slice(0, cut + query.delimiter.length);
+    const seen = folders.get(folder);
+    if (seen !== undefined) {
+      seen.at = key;
+      continue;
+    }
+    const entry = { folder, at: key };
+    folders.set(folder, entry);
+    entries.push(entry);
+  }
+  const shown = entries.slice(0, query.maxKeys);
+  const truncated = entries.length > query.maxKeys;
+  // The token is the last key the page covered, so a folded folder is never
+  // listed again on the next page.
+  const last = shown.length === 0 ? '' : shown[shown.length - 1]!.at;
   return (
-    `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>${bucket}</Name>` +
-    `<Prefix>${prefix}</Prefix><KeyCount>${shown.length}</KeyCount><MaxKeys>${maxKeys}</MaxKeys>` +
-    `<IsTruncated>${keys.length > maxKeys}</IsTruncated>` +
-    shown.map((key) => `<Contents><Key>${key}</Key></Contents>`).join('') +
+    `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>${xmlText(bucket)}</Name>` +
+    `<Prefix>${xmlText(query.prefix)}</Prefix><KeyCount>${shown.length}</KeyCount><MaxKeys>${query.maxKeys}</MaxKeys>` +
+    `<IsTruncated>${truncated}</IsTruncated>` +
+    (truncated ? `<NextContinuationToken>${xmlText(last)}</NextContinuationToken>` : '') +
+    shown
+      .map((e) =>
+        e.key !== undefined
+          ? `<Contents><Key>${xmlText(e.key)}</Key></Contents>`
+          : `<CommonPrefixes><Prefix>${xmlText(e.folder!)}</Prefix></CommonPrefixes>`,
+      )
+      .join('') +
     `</ListBucketResult>`
   );
 }
@@ -117,11 +169,16 @@ export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
     }
     const key = rest.map(decodeURIComponent).join('/');
     if (req.method === 'GET' && key === '' && url.searchParams.get('list-type') === '2') {
-      const prefix = url.searchParams.get('prefix') ?? '';
-      const maxKeys = Number(url.searchParams.get('max-keys') ?? '1000');
-      const keys = [...objects.keys()].filter((k) => k.startsWith(prefix)).sort();
+      const keys = [...objects.keys()].sort();
       res.writeHead(200, { 'content-type': 'application/xml' });
-      res.end(listXml(bucket, keys, prefix, maxKeys));
+      res.end(
+        listXml(bucket, keys, {
+          prefix: url.searchParams.get('prefix') ?? '',
+          delimiter: url.searchParams.get('delimiter') ?? '',
+          after: url.searchParams.get('continuation-token') ?? '',
+          maxKeys: Number(url.searchParams.get('max-keys') ?? '1000'),
+        }),
+      );
       return;
     }
     if (req.method === 'GET' && key !== '') {

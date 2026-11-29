@@ -7,8 +7,9 @@ import type { ConnectorErrorKind } from './types.js';
  * #1404 OR13 S1 — a minimal S3 client: AWS Signature Version 4 over `fetch`,
  * with nothing from the AWS SDK. It speaks to AWS and to S3-compatible stores
  * (MinIO, R2) alike, and it does only what the readers need: GET an object as
- * a byte stream, list a prefix (the connection probe), and PUT one object
- * whole (the tests' seeding today; the S3 sink slice builds on it).
+ * a byte stream, list a prefix (the connection probe, and a wildcard's
+ * folder), and PUT one object whole (the tests' seeding today; the S3 sink
+ * slice builds on it).
  *
  * NO DEPENDENCY, on purpose. The SDK is a large tree for three requests, and
  * SigV4 is a published, test-vectored algorithm: `s3-client.test.ts` pins this
@@ -379,6 +380,83 @@ export async function s3ProbeList(
     what: `listing s3://${target.bucket}/${folder}`,
   });
   await response.body?.cancel().catch(() => undefined);
+}
+
+/** XML text with S3's five escapes and numeric references undone. */
+function xmlUnescape(value: string): string {
+  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, ref: string) => {
+    if (ref.startsWith('#x')) return String.fromCodePoint(Number.parseInt(ref.slice(2), 16));
+    if (ref.startsWith('#')) return String.fromCodePoint(Number.parseInt(ref.slice(1), 10));
+    return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[ref]!;
+  });
+}
+
+/** The most keys one ListObjectsV2 page asks for: S3's own ceiling. */
+const LIST_PAGE_KEYS = 1000;
+
+/**
+ * #1404 OR13 S2 — the keys of the objects directly in `folder` (`''`, or a key
+ * prefix ending in `/`), in S3's key order, across as many pages as it takes.
+ * A subfolder is a common prefix and is not descended into. More than
+ * `maxEntries` entries (objects and subfolders both) is a `permanent` refusal,
+ * as an `fs` folder over its list limit is, so a huge folder is never held.
+ */
+export async function s3ListFolder(
+  target: S3Target,
+  folder: string,
+  options: {
+    readonly maxEntries: number;
+    readonly signal: AbortSignal | undefined;
+    /** Keys per page; only a test sets it. */
+    readonly pageSize?: number;
+  },
+): Promise<string[]> {
+  const keys: string[] = [];
+  let entries = 0;
+  let token: string | undefined;
+  do {
+    const response = await s3Send(target, {
+      method: 'GET',
+      query: {
+        'list-type': '2',
+        delimiter: '/',
+        'max-keys': String(options.pageSize ?? LIST_PAGE_KEYS),
+        ...(folder === '' ? {} : { prefix: folder }),
+        ...(token === undefined ? {} : { 'continuation-token': token }),
+      },
+      signal: options.signal,
+      what: `listing s3://${target.bucket}/${folder}`,
+    });
+    let body: string;
+    try {
+      body = await response.text();
+    } catch (err) {
+      if (aborted(options.signal)) {
+        throw new DatasetIoError('cancelled', 'dataset read aborted', { cause: err });
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      throw new DatasetIoError(
+        'transient',
+        `listing s3://${target.bucket}/${folder} failed mid-stream: ${message}`,
+        { cause: err },
+      );
+    }
+    const page = [
+      ...body.matchAll(/<Contents>[\s\S]*?<Key>([^<]*)<\/Key>[\s\S]*?<\/Contents>/g),
+    ].map((m) => xmlUnescape(m[1]!));
+    entries += page.length + (body.match(/<CommonPrefixes>/g)?.length ?? 0);
+    if (entries > options.maxEntries) {
+      throw new DatasetIoError(
+        'permanent',
+        `s3://${target.bucket}/${folder} has more than the ${options.maxEntries}-entry list limit`,
+      );
+    }
+    keys.push(...page);
+    const truncated = /<IsTruncated>true<\/IsTruncated>/.test(body);
+    const next = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(body)?.[1];
+    token = truncated && next !== undefined ? xmlUnescape(next) : undefined;
+  } while (token !== undefined);
+  return keys;
 }
 
 /** Upload one object whole, signed over its SHA-256. */
