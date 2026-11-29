@@ -54,6 +54,7 @@ import { globalParamsRoutes } from './routes/global-params.js';
 import { workspaceSettingsRoutes } from './routes/workspace-settings.js';
 import { pipelinesRoutes } from './routes/pipelines.js';
 import { drainDebugVersions } from './repo/debug-versions.js';
+import { drainRuns, MS_PER_DAY } from './repo/run-retention.js';
 import { triggersRoutes } from './routes/triggers.js';
 import { webhooksRoutes } from './routes/webhooks.js';
 import { eventsRoutes } from './routes/events.js';
@@ -136,8 +137,6 @@ export function resolvePublicBaseUrl(raw: string | undefined, host: string, port
   return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
 /**
  * Default retention floor for settled `scheduled_wakeups` rows (#464). 30 days is
  * orders of magnitude beyond every current alarm kind's re-arm window (see
@@ -165,6 +164,17 @@ export const DEFAULT_WEBHOOK_RETENTION_MS = 30 * MS_PER_DAY;
  * single `local` principal), so the instance setting IS the workspace setting.
  */
 export const DEFAULT_DEBUG_RETENTION_MS = 7 * MS_PER_DAY;
+
+/**
+ * #1409 OR18 — how long a finished SAVED run (and its event log) is kept before
+ * the run sweep may delete it. `RUN_RETENTION_DAYS` overrides it; `0` keeps runs
+ * forever. Age alone never takes a pipeline's newest runs or its last failure —
+ * see `repo/run-retention.ts`.
+ */
+export const DEFAULT_RUN_RETENTION_MS = 90 * MS_PER_DAY;
+
+/** #1409 OR18 — each pipeline's newest N runs survive the run sweep whatever their age. `RUN_RETENTION_KEEP_PER_PIPELINE` overrides it; `0` = age alone decides. */
+export const DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE = 100;
 
 /*
  * #988's default retention floor is NOT restated here. It is derived from
@@ -216,6 +226,23 @@ function resolveEnvInteger<D>(
   }
   return n;
 }
+
+/**
+ * #1409 — resolve `RUN_RETENTION_KEEP_PER_PIPELINE` → how many of each
+ * pipeline's newest runs the run sweep never takes. `0` is valid (age alone
+ * decides), unlike a batch count.
+ */
+export function resolveRetentionKeepPerPipeline(raw: string | undefined): number {
+  return resolveEnvInteger(raw, {
+    envName: 'RUN_RETENTION_KEEP_PER_PIPELINE',
+    min: 0,
+    defaultValue: DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE,
+    expected: 'a non-negative integer (0 = age alone decides)',
+  });
+}
+
+/** The retention sweeps, named in their errors and log lines. */
+type RetentionSweepLabel = 'wakeup' | 'webhook' | 'externalActivity' | 'debug' | 'run';
 
 /** #1476 OR28 — the default for `GIT_FETCH_MAX_AGE_SECONDS`, in ms. */
 export const DEFAULT_GIT_FETCH_MAX_AGE_MS = 120_000;
@@ -313,6 +340,10 @@ export interface BuildAppOptions {
   externalActivityRetentionMs?: number;
   /** #1395 — overrides `DEBUG_RETENTION_DAYS`/the 7-day default (ms). `0` keeps debug versions and their runs forever. Call-time only, for test isolation + operator override. */
   debugRetentionMs?: number;
+  /** #1409 — overrides `RUN_RETENTION_DAYS`/the 90-day default (ms). `0` keeps finished runs forever. Call-time only, for test isolation + operator override. */
+  runRetentionMs?: number;
+  /** #1409 — overrides `RUN_RETENTION_KEEP_PER_PIPELINE`/the default of 100: each pipeline's newest N runs are never swept. `0` = age alone decides. */
+  runRetentionKeepPerPipeline?: number;
   /** #464/#421 — overrides the retention sweep interval (ms) for EVERY sweep; defaults to `RETENTION_SWEEP_MS`. Tests set it small (or disable a sweep via its `*RetentionMs: 0`) to avoid a real hour-long timer. */
   retentionSweepMs?: number;
   /** #559 — overrides `RETENTION_BATCH_ROWS`/`RETENTION_BATCH` (default 1000): rows per bounded DELETE batch, SHARED by every retention sweep. Must be a positive integer. Call-time only, for test isolation + operator override. */
@@ -954,7 +985,7 @@ export async function buildApp(opts?: BuildAppOptions) {
   // `onClose` teardown is registered — an interval armed then abandoned would keep
   // firing hourly against the open `db`.
   const resolveRetentionWindow = (
-    label: 'wakeup' | 'webhook' | 'externalActivity' | 'debug',
+    label: RetentionSweepLabel,
     overrideMs: number | undefined,
     envName: string,
     defaultMs: number,
@@ -992,6 +1023,27 @@ export async function buildApp(opts?: BuildAppOptions) {
     'DEBUG_RETENTION_DAYS',
     DEFAULT_DEBUG_RETENTION_MS,
   );
+  const runRetentionMs = resolveRetentionWindow(
+    'run',
+    opts?.runRetentionMs,
+    'RUN_RETENTION_DAYS',
+    DEFAULT_RUN_RETENTION_MS,
+  );
+  // A floor, not a batch bound, so `0` is meaningful here ("age alone decides")
+  // and `resolveRetentionCount`'s `>= 1` does not apply.
+  const runRetentionKeepPerPipeline =
+    opts?.runRetentionKeepPerPipeline ??
+    resolveRetentionKeepPerPipeline(process.env.RUN_RETENTION_KEEP_PER_PIPELINE);
+  if (!Number.isInteger(runRetentionKeepPerPipeline) || runRetentionKeepPerPipeline < 0) {
+    throw new Error(
+      `Invalid runRetentionKeepPerPipeline ${runRetentionKeepPerPipeline} — must be an integer >= 0`,
+    );
+  }
+  // The manual purge (`POST /api/runs/purge`) applies the same rules on demand.
+  fastify.decorate('runRetention', {
+    retentionMs: runRetentionMs,
+    keepPerPipeline: runRetentionKeepPerPipeline,
+  });
   // The debug route reports the window back ("kept for N days"), so the editor
   // says what the hoster configured rather than a hardcoded 7.
   fastify.decorate(
@@ -1036,7 +1088,8 @@ export async function buildApp(opts?: BuildAppOptions) {
     (wakeupRetentionMs > 0 ||
       webhookRetentionMs > 0 ||
       externalActivityRetentionMs > 0 ||
-      debugRetentionMs > 0) &&
+      debugRetentionMs > 0 ||
+      runRetentionMs > 0) &&
     (!Number.isFinite(retentionSweepMs) || retentionSweepMs <= 0)
   ) {
     throw new Error(`Invalid retentionSweepMs ${retentionSweepMs} — must be a finite number > 0`);
@@ -1046,7 +1099,7 @@ export async function buildApp(opts?: BuildAppOptions) {
   // `undefined` when disabled) so `onClose` can clear it. Reached only after all
   // validation above, so no timer is armed before a possible throw.
   const startRetentionSweep = (
-    label: 'wakeup' | 'webhook' | 'externalActivity' | 'debug',
+    label: RetentionSweepLabel,
     retentionMs: number,
     drain: (before: number, maxBatches?: number) => number,
   ): ReturnType<typeof setInterval> | undefined => {
@@ -1106,6 +1159,12 @@ export async function buildApp(opts?: BuildAppOptions) {
   // version carries all its runs and their event logs.
   const debugRetentionTimer = startRetentionSweep('debug', debugRetentionMs, (before, maxBatches) =>
     drainDebugVersions(db, { before, maxBatches }),
+  );
+  // #1409 — finished saved runs and their logs, by when the run ended. Its own
+  // small batch (`RUN_RETENTION_BATCH`) for the debug sweep's reason: one run
+  // cascades its whole event log.
+  const runRetentionTimer = startRetentionSweep('run', runRetentionMs, (before, maxBatches) =>
+    drainRuns(db, { before, keepPerPipeline: runRetentionKeepPerPipeline, maxBatches }),
   );
 
   // Auth seam + the one global error handler, registered before any route so
@@ -1242,6 +1301,7 @@ export async function buildApp(opts?: BuildAppOptions) {
       clearInterval(externalActivityRetentionTimer);
     }
     if (debugRetentionTimer !== undefined) clearInterval(debugRetentionTimer);
+    if (runRetentionTimer !== undefined) clearInterval(runRetentionTimer);
     runLauncher.stop();
     await supervisor.reapAllSupervised();
   });
