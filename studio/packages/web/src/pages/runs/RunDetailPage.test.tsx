@@ -2363,6 +2363,72 @@ describe('RunDetailPage — the plain Rerun (OR35 M4)', () => {
 });
 
 /**
+ * #1484 OR35 M4 — Rerun with params…: the plain Rerun's form, prefilled with
+ * the values this run had, posting what the operator edits.
+ */
+describe('RunDetailPage — Rerun with params (OR35 M4)', () => {
+  const ACTION = 'Rerun with params…';
+  const withParams = () =>
+    version({
+      params: [
+        { name: 'greeting', type: 'string', required: false, default: 'hello' },
+        { name: 'count', type: 'number', required: false, default: 1 },
+      ],
+    });
+
+  async function mountWith(status: Run['status'], doc = withParams()) {
+    getRunDetailMock.mockResolvedValue({
+      ...NAMES,
+      run: run({ status, finishedAt: 1_700_000_001_000 }),
+      pipelineVersion: doc,
+    });
+    renderWithRouter(<RunDetailPage runId="run_1" />);
+    await screen.findByRole('heading', { level: 1, name: /^Test pipeline / });
+  }
+
+  beforeEach(() => {
+    rerunRunMock.mockResolvedValue({ outcome: 'started', runId: 'run_2' });
+  });
+
+  it('offers the form on an ended run whose version takes params', async () => {
+    await mountWith('success');
+    expect(screen.getByRole('button', { name: ACTION })).toBeInTheDocument();
+  });
+
+  it('withholds it on a running run', async () => {
+    await mountWith('running');
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it('withholds it on a version with no params', async () => {
+    await mountWith('success', version());
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it("prefills this run's values and posts the edited ones", async () => {
+    await mountWith('failure');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    const form = await screen.findByRole('dialog', { name: 'Rerun with params' });
+    // The run had greeting "hi"; count it did not set, so its default shows.
+    expect(within(form).getByLabelText('greeting')).toHaveValue('hi');
+    expect(within(form).getByLabelText('count')).toHaveValue('1');
+    await userEvent.clear(within(form).getByLabelText('count'));
+    await userEvent.type(within(form).getByLabelText('count'), '5');
+    await userEvent.click(within(form).getByRole('button', { name: 'Start rerun' }));
+    expect(rerunRunMock).toHaveBeenCalledWith('run_1', { greeting: 'hi', count: 5 });
+  });
+
+  it('says why the server refused, and keeps the form open', async () => {
+    rerunRunMock.mockRejectedValue(new ApiError(400, 'count: expected a number'));
+    await mountWith('success');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    const form = await screen.findByRole('dialog', { name: 'Rerun with params' });
+    await userEvent.click(within(form).getByRole('button', { name: 'Start rerun' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('count: expected a number');
+  });
+});
+
+/**
  * #1484 OR35 M4 — Rerun from activity…: pick an activity of the version that
  * ran; it and everything after it run again on the work before it
  * (`POST /api/runs/:id/rerun-from-activity`). Offered on every run that has

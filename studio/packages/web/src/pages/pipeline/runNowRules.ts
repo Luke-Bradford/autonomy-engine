@@ -22,6 +22,24 @@ export function runNowRows(params: readonly Param[]): Record<string, string> {
   return rowsFrom(defaults, new Map(params.map((p) => [p.name, p])));
 }
 
+/**
+ * #1484 OR35 M4 — the rows "Rerun with params…" starts from: the values the
+ * source run had, over the version's defaults, for the params the version
+ * declares. A value the version does not declare is left out, as the form has
+ * no row for it (the server still carries it over).
+ */
+export function rerunRows(
+  params: readonly Param[],
+  source: Readonly<Record<string, unknown>>,
+): Record<string, string> {
+  const merged: Record<string, unknown> = {};
+  for (const p of params) {
+    if (Object.prototype.hasOwnProperty.call(source, p.name)) merged[p.name] = source[p.name];
+    else if (Object.prototype.hasOwnProperty.call(p, 'default')) merged[p.name] = p.default;
+  }
+  return rowsFrom(merged, new Map(params.map((p) => [p.name, p])));
+}
+
 type RunNowParse = { ok: true; value: Record<string, unknown> } | { ok: false; error: string };
 
 /**
