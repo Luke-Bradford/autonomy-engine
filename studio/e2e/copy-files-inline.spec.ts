@@ -110,7 +110,7 @@ test.describe('#1600 C2a — Inline content', () => {
         nodes: { type: string; connectionIds?: object; config: object }[];
       }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-      expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
+      expect(latest.catalogVersion).toBe(91); // #1404 OR13 S5a — the gcs store
       expect(latest.nodes[0]).toMatchObject({
         type: 'copy_files',
         connectionIds: { source: store, sink: store },

@@ -144,6 +144,34 @@ describe('Changes since vN (#1573 S2)', () => {
       right: { text: expect.stringContaining("'slow'") as unknown },
     });
   });
+
+  // #1857 — a stored Write file opens as Copy · Files as-is (#1600 C2a). An
+  // edit applied from the JSON re-parses every node into the schema's key
+  // order, so the lowered node must already be in it, or its `position` block
+  // reads as moved: Demo 3 showed "5 lines removed, 5 lines added" for one edit.
+  it('an edit applied from the JSON is the one changed line beside a lowered Write file', () => {
+    const base = version();
+    const v = PipelineVersionSchema.parse({
+      ...base,
+      nodes: [
+        ...base.nodes,
+        {
+          id: 'n_w',
+          type: 'file_write',
+          connectionId: 'conn_fs',
+          config: { path: '/data/out/summary.txt', content: 'hello' },
+          position: { x: 600, y: 20 },
+        },
+      ],
+    });
+    const s = createCanvasStore();
+    s.getState().loadVersion(v);
+    expect(s.getState().nodes.find((n) => n.id === 'n_w')!.type).toBe('copy_files');
+    const text = pipelineCodeText(codeSourceOf(s.getState())).replace("'fast'", "'slow'");
+    expect(apply(s, text)).toBe(true);
+    const rows = diffCodeLines(versionCodeText(v), pipelineCodeText(codeSourceOf(s.getState())));
+    expect(codeDiffCounts(rows)).toEqual({ removed: 1, added: 1 });
+  });
 });
 
 describe('codeViewIssues (#1573)', () => {

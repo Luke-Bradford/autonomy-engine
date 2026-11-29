@@ -36,6 +36,14 @@ const CONNECTION_HELP_LIMITS: Record<string, number> = {
   fs: 10,
   sqlite: 9,
   postgres: 11,
+  // #1404 OR13, measured: Region, Folder prefix, Endpoint, Path-style
+  // addresses, Access key ID, Allow writes and Timeout beside the six every
+  // form has (S1, PR 1840). Azure Blob (S4a, PR 1848) has its sign-in fields
+  // from S4f's service principal (PR 1853); GCS has no region or key ID (S5a,
+  // PR 1854).
+  s3: 13,
+  azure_blob: 14,
+  gcs: 10,
 };
 
 /**

@@ -5552,7 +5552,13 @@ textarea[data-grow='edit'],
    literal-only field, whose reason is in the field's `?`. */
 .fx-toggle {
   min-height: var(--control-h);
-  padding: 0 var(--space-2);
+  /* #1857 — it sits in a label's row, beside the `?`, so it takes the `?`'s
+     height in the layout and overhangs the row by the rest: the target stays
+     `--control-h`, but the row does not grow. Grown, every field row did, and
+     Web's Settings tab no longer fitted the docked pane at 1440x900. The
+     narrower padding keeps a label beside it on one line. */
+  margin-block: calc((var(--icon-size) - var(--control-h)) / 2);
+  padding: 0 var(--space-1);
   font-family: var(--font-mono);
   font-size: var(--type-caption-size);
   font-style: italic;

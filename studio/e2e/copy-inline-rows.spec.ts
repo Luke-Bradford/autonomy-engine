@@ -102,7 +102,7 @@ test.describe('#1600 C2b — Inline rows', () => {
         nodes: Record<string, unknown>[];
       }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-      expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
+      expect(latest.catalogVersion).toBe(91); // #1404 OR13 S5a — the gcs store
       expect(latest.nodes.find((n) => n['id'] === 'copy1')!['inlineDatasets']).toEqual({
         source: { kind: 'inline', config: { content: '[{"id": 1, "name": "Ada"}, {"id": 2}]' } },
       });
