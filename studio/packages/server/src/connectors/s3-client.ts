@@ -5,7 +5,7 @@ import {
   type DatasetKind,
 } from '@autonomy-studio/shared';
 import { DatasetIoError } from './dataset-io-error.js';
-import type { ConnectorErrorKind } from './types.js';
+import { aborted, boundedText, responseBytes, statusKind, xmlUnescape } from './remote-object.js';
 
 /**
  * #1404 OR13 S1 — a minimal S3 client: AWS Signature Version 4 over `fetch`,
@@ -64,42 +64,11 @@ export function s3TargetFrom(config: S3ConnectionConfig, secret: string): S3Targ
   };
 }
 
-/** Why a path cannot become a key, or `null` when it can. Shared by prefix and path. */
-function unsafeSegments(value: string, what: string): string | null {
-  if (value.startsWith('/')) return `${what} '${value}' must not start with /`;
-  if (value.includes('\\')) return `${what} '${value}' must not contain a backslash`;
-  const segments = value.split('/');
-  if (segments.some((s) => s === '..' || s === '.')) {
-    return `${what} '${value}' must not contain . or .. segments`;
-  }
-  return null;
-}
-
 /**
- * The object key for `path` under the connection's `prefix`, or a refusal.
- *
- * The prefix is a FOLDER: `team-a` and `team-a/` both confine to `team-a/…`, so
- * a connection scoped to `team-a` cannot reach `team-a-archive/`. The path must
- * be relative, with no `.`/`..` segment, no backslash and no empty segment, so
- * the key that is signed is the key that is named. S3 itself has no `..`: the
- * refusal is about what the operator reads, not what the store resolves.
+ * The object key for `path` under the connection's `prefix`, or a refusal
+ * (`remote-object.ts`, shared with `azure_blob`).
  */
-export function s3ObjectKey(
-  prefix: string | undefined,
-  path: string,
-): { readonly ok: true; readonly key: string } | { readonly ok: false; readonly error: string } {
-  const root = prefix ?? '';
-  const badPrefix = root === '' ? null : unsafeSegments(root.replace(/\/$/, ''), 'the prefix');
-  if (badPrefix !== null) return { ok: false, error: badPrefix };
-  if (path === '') return { ok: false, error: 'the path is empty' };
-  const badPath = unsafeSegments(path, 'the path');
-  if (badPath !== null) return { ok: false, error: badPath };
-  if (path.split('/').some((s) => s === '')) {
-    return { ok: false, error: `the path '${path}' must not contain an empty segment` };
-  }
-  if (root === '') return { ok: true, key: path };
-  return { ok: true, key: `${root.replace(/\/$/, '')}/${path}` };
-}
+export { objectKey as s3ObjectKey } from './remote-object.js';
 
 /** RFC 3986 encoding, as SigV4 requires: only `A-Za-z0-9-._~` pass through. */
 function awsEncode(value: string): string {
@@ -223,12 +192,6 @@ export function signV4(
 /** SHA-256 of an empty body, for every request that sends none. */
 const EMPTY_PAYLOAD_SHA256 = sha256Hex('');
 
-/** An HTTP status as a failure kind: throttling and server faults retry, the rest do not. */
-export function s3StatusKind(status: number): ConnectorErrorKind {
-  if (status === 408 || status === 429 || status >= 500) return 'transient';
-  return 'permanent';
-}
-
 /** S3's `<Code>`/`<Message>` from an error body, or the status alone. */
 function s3ErrorText(status: number, body: string): string {
   const code = /<Code>([^<]*)<\/Code>/.exec(body)?.[1];
@@ -236,9 +199,6 @@ function s3ErrorText(status: number, body: string): string {
   if (code === undefined) return `HTTP ${status}`;
   return message === undefined ? `${status} ${code}` : `${status} ${code}: ${message}`;
 }
-
-/** The most of an error body read for its `<Code>`; S3's are a few hundred bytes. */
-const ERROR_BODY_CAP = 4096;
 
 /**
  * Send one signed, body-less request and return the response once its headers
@@ -310,30 +270,10 @@ export async function s3Send(
 
   const body = request.method === 'HEAD' ? '' : await boundedText(response);
   throw new DatasetIoError(
-    s3StatusKind(response.status),
+    statusKind(response.status),
     `${request.what} failed: ${s3ErrorText(response.status, body)}`,
   );
 }
-
-/** At most {@link ERROR_BODY_CAP} bytes of a body, as text; the rest is cancelled. */
-async function boundedText(response: Response): Promise<string> {
-  if (response.body === null) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
-      chunks.push(chunk);
-      size += chunk.byteLength;
-      if (size >= ERROR_BODY_CAP) break;
-    }
-  } catch {
-    // An unreadable error body still leaves the status to report.
-  }
-  return Buffer.concat(chunks).subarray(0, ERROR_BODY_CAP).toString('utf8');
-}
-
-/** Read through a call, so a check after an `await` is not narrowed away. */
-const aborted = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
 
 /**
  * An object's bytes as they arrive, checking the abort before each chunk. The
@@ -346,7 +286,7 @@ export async function* s3ObjectBytes(
 ): AsyncGenerator<Buffer, void, undefined> {
   const what = `reading s3://${target.bucket}/${key}`;
   const response = await s3Send(target, { method: 'GET', key, signal, what });
-  yield* s3ResponseBytes(response, what, signal);
+  yield* responseBytes(response, what, signal);
 }
 
 /**
@@ -368,45 +308,8 @@ export async function s3GetObject(
   return { response, what };
 }
 
-/**
- * A GET's body as it arrives, checking the abort before each chunk. The body
- * is cancelled on every early exit, including a consumer's `return()`.
- */
-export async function* s3ResponseBytes(
-  response: Response,
-  what: string,
-  signal: AbortSignal | undefined,
-): AsyncGenerator<Buffer, void, undefined> {
-  const body = response.body;
-  if (body === null) return;
-  const reader = body.getReader();
-  let done = false;
-  try {
-    for (;;) {
-      if (aborted(signal)) throw new DatasetIoError('cancelled', 'dataset read aborted');
-      let next: Awaited<ReturnType<typeof reader.read>>;
-      try {
-        next = await reader.read();
-      } catch (err) {
-        if (aborted(signal)) {
-          throw new DatasetIoError('cancelled', 'dataset read aborted', { cause: err });
-        }
-        const message = err instanceof Error ? err.message : String(err);
-        throw new DatasetIoError('transient', `${what} failed mid-stream: ${message}`, {
-          cause: err,
-        });
-      }
-      if (next.done) {
-        done = true;
-        return;
-      }
-      yield Buffer.from(next.value);
-    }
-  } finally {
-    if (!done) await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
-}
+/** A GET's body as it arrives (`remote-object.ts`). */
+export { responseBytes as s3ResponseBytes } from './remote-object.js';
 
 /**
  * The connection probe: list at most one key under the prefix. It proves the
@@ -426,15 +329,6 @@ export async function s3ProbeList(
     what: `listing s3://${target.bucket}/${folder}`,
   });
   await response.body?.cancel().catch(() => undefined);
-}
-
-/** XML text with S3's five escapes and numeric references undone. */
-function xmlUnescape(value: string): string {
-  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, ref: string) => {
-    if (ref.startsWith('#x')) return String.fromCodePoint(Number.parseInt(ref.slice(2), 16));
-    if (ref.startsWith('#')) return String.fromCodePoint(Number.parseInt(ref.slice(1), 10));
-    return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[ref]!;
-  });
 }
 
 /** The most keys one ListObjectsV2 page asks for: S3's own ceiling. */

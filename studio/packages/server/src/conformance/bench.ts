@@ -32,6 +32,7 @@ export interface Bench {
     readonly postgres?: EndpointStore;
     readonly fsDelimited: EndpointStore;
     readonly s3: EndpointStore;
+    readonly azureBlob: EndpointStore;
   };
   close(): Promise<void>;
 }
@@ -58,6 +59,7 @@ export async function openBench(): Promise<Bench> {
   const sqlite = await ENDPOINT_STORES['sqlite:table']!(h);
   const fsDelimited = await ENDPOINT_STORES['fs:delimited']!(h);
   const s3 = await ENDPOINT_STORES['s3:delimited']!(h);
+  const azureBlob = await ENDPOINT_STORES['azure_blob:delimited']!(h);
   const postgres = postgresAvailable() ? await ENDPOINT_STORES['postgres:table']!(h) : undefined;
   const connections: Partial<Record<ConnectionKind, string>> = {
     http: await conn('http', { baseUrl: server.url }),
@@ -68,6 +70,7 @@ export async function openBench(): Promise<Bench> {
     fs: await conn('fs', { roots: [fsRoot], writable: true }),
     sqlite: sqlite.connectionId,
     s3: s3.connectionId,
+    azure_blob: azureBlob.connectionId,
     ...(postgres === undefined ? {} : { postgres: postgres.connectionId }),
   };
   return {
@@ -75,7 +78,7 @@ export async function openBench(): Promise<Bench> {
     server,
     connections,
     fsRoot,
-    stores: { sqlite, fsDelimited, s3, ...(postgres === undefined ? {} : { postgres }) },
+    stores: { sqlite, fsDelimited, s3, azureBlob, ...(postgres === undefined ? {} : { postgres }) },
     async close() {
       await h.close();
       await server.close();
@@ -96,6 +99,7 @@ function storeOf(bench: Bench, kind: ConnectionKind): EndpointStore {
   if (kind === 'postgres' && bench.stores.postgres !== undefined) return bench.stores.postgres;
   if (kind === 'fs') return bench.stores.fsDelimited;
   if (kind === 's3') return bench.stores.s3;
+  if (kind === 'azure_blob') return bench.stores.azureBlob;
   throw new Error(`no dataset store for ${kind}`);
 }
 

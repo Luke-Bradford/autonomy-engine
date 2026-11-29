@@ -511,12 +511,18 @@ describe('DATASET_CONNECTION_KINDS (#1145)', () => {
       'sqlite',
       'postgres',
       's3',
+      'azure_blob',
     ]);
   });
 
   it('lets a delimited dataset live on an s3 store (#1404)', () => {
     expect(DATASET_CONNECTION_KINDS.delimited).toContain('s3');
     expect(datasetConnectionKindAdvisory('delimited', 's3')).toBeNull();
+  });
+
+  it('lets a delimited dataset live on an azure_blob store (#1404 S4)', () => {
+    expect(DATASET_CONNECTION_KINDS.delimited).toContain('azure_blob');
+    expect(datasetConnectionKindAdvisory('delimited', 'azure_blob')).toBeNull();
   });
 
   it('agrees with the activity catalog about where a dataset kind lives', () => {

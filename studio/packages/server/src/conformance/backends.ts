@@ -8,6 +8,7 @@ import type { DatasetColumn } from '@autonomy-studio/shared';
 import { DEFAULT_POSTGRES_PORT } from '@autonomy-studio/shared';
 import { liveSuiteMustRun } from '../connectors/__tests__/live-postgres.js';
 import { buildXlsx, type CellSpec as Cell } from '../connectors/__tests__/xlsx-fixtures.js';
+import { FAKE_AZURE_BLOB_KEY, startFakeAzureBlob, type FakeAzureBlob } from './fake-azure-blob.js';
 import { FAKE_S3_CREDENTIALS, FAKE_S3_REGION, startFakeS3, type FakeS3 } from './fake-s3.js';
 import type { Harness } from './harness.js';
 
@@ -363,6 +364,46 @@ export async function s3Store(h: Harness): Promise<SinkStore> {
 }
 
 // ---------------------------------------------------------------------------
+// azure_blob — a fake Blob service in this process (`fake-azure-blob.ts`), one per worker
+
+let fakeAzureBlob: Promise<FakeAzureBlob> | undefined;
+
+/** The worker's fake Blob service, started on first use. */
+export function benchAzureBlob(): Promise<FakeAzureBlob> {
+  fakeAzureBlob ??= startFakeAzureBlob();
+  return fakeAzureBlob;
+}
+
+/** An `azure_blob` connection config for the fake, confined under `prefix`. */
+export function benchAzureBlobConfig(blob: FakeAzureBlob, prefix: string): Record<string, unknown> {
+  return {
+    account: blob.account,
+    container: blob.container,
+    prefix,
+    endpoint: blob.endpoint,
+  };
+}
+
+/** A delimited source store on the fake Blob service (#1404 S4a). Read-only: it is no sink yet. */
+export async function azureBlobStore(h: Harness): Promise<EndpointStore> {
+  const blob = await benchAzureBlob();
+  const prefix = unique('azure');
+  const connectionId = await h.createConnection({
+    kind: 'azure_blob',
+    config: benchAzureBlobConfig(blob, prefix),
+    secret: FAKE_AZURE_BLOB_KEY,
+  });
+  return {
+    connectionId,
+    async plant(fixture) {
+      const path = `${unique('src')}.csv`;
+      blob.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
+      return { kind: 'delimited', config: fileConfig('delimited', path) };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // sqlite
 
 export async function sqliteStore(h: Harness): Promise<SinkStore> {
@@ -561,6 +602,7 @@ export const ENDPOINT_STORES: Record<string, (h: Harness) => Promise<EndpointSto
   'postgres:query': async (h) =>
     asQuery(await postgresStore(h), (c) => `"${String(c['schema'])}"."${String(c['table'])}"`),
   's3:delimited': (h) => s3Store(h),
+  'azure_blob:delimited': (h) => azureBlobStore(h),
 };
 
 /** Whether an endpoint needs the live postgres. */

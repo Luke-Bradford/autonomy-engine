@@ -197,6 +197,10 @@ describe('secret-requiring kinds (G8a SSOT)', () => {
     expect(connectionKindRequiresSecret('s3')).toBe(true);
   });
 
+  it('requires a connection secret for azure_blob (#1404 S4 — the account key or SAS token)', () => {
+    expect(connectionKindRequiresSecret('azure_blob')).toBe(true);
+  });
+
   it('does NOT require a connection secret for credential-less kinds', () => {
     expect(connectionKindRequiresSecret('ollama')).toBe(false);
     expect(connectionKindRequiresSecret('agent_cli')).toBe(false);

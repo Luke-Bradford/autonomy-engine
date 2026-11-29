@@ -53,6 +53,7 @@ test.describe('#1477 the connection kind gallery', () => {
         'PostgreSQL',
         'File system',
         'Amazon S3',
+        'Azure Blob Storage',
         'HTTP',
         'Anthropic API',
         'OpenAI API',
