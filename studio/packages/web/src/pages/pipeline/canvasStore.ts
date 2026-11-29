@@ -30,6 +30,8 @@ import {
   type InlineDataset,
   type PipelineVersion,
   type Position,
+  canonicalStringify,
+  type PipelineCodeSource,
 } from '@autonomy-studio/shared';
 import { newLocalId } from '../../lib/ids';
 import {
@@ -1645,6 +1647,13 @@ export interface CanvasState {
   undo(): void;
   /** U17 — step forward one undone edit. A no-op when there is nothing to redo. */
   redo(): void;
+  /**
+   * #1573 OR38 — the Code view's Apply: replace the whole working document with
+   * one the operator wrote as JSON, as ONE undo step. Returns whether anything
+   * changed; an Apply of the document as it stands is no edit and takes no undo
+   * slot. `loaded` is left alone, so Save still mints against the same basis.
+   */
+  replaceDoc(doc: PipelineCodeSource): boolean;
 }
 
 /**
@@ -2995,6 +3004,46 @@ export function createCanvasStore(): StoreApi<CanvasState> {
           past: [...s.past, snapshotOf(s)].slice(-HISTORY_LIMIT),
           future: s.future.slice(0, -1),
         });
+      },
+
+      replaceDoc(doc) {
+        // Lowered as `loadVersion` lowers, so an applied document is held in the
+        // shape the canvas would have opened it in: a retired type as its
+        // replacement, each activity's declared output contract seeded. The
+        // canvas's own document is already in that shape, which is what makes
+        // an unchanged Apply compare equal below. Compared canonically (keys sorted):
+        // the parse hands objects back in schema key order, not the text's.
+        const lowered = lowerRetiredTypes(structuredClone(doc));
+        const next: PipelineCodeSource = {
+          ...lowered,
+          nodes: lowerPipelineNodes(refreshFormerOutputs(lowered.nodes)),
+        };
+        const s = get();
+        const current: PipelineCodeSource = {
+          description: s.description,
+          annotations: s.annotations,
+          params: s.params,
+          variables: s.variables,
+          outputs: s.outputs,
+          nodes: s.nodes,
+          edges: s.edges,
+          containers: s.containers,
+        };
+        if (canonicalStringify(next) === canonicalStringify(current)) return false;
+        const survives = (sel: Selection): boolean =>
+          sel.kind === 'node'
+            ? next.nodes.some((n) => n.id === sel.id)
+            : sel.kind === 'edge'
+              ? next.edges.some((e) => e.id === sel.id)
+              : next.containers.some((c) => c.id === sel.id);
+        coalescing = null;
+        edit((st) => ({
+          ...next,
+          // A half-picked pair names a node of the document being replaced.
+          pendingBindings: {},
+          selected: st.selected.filter(survives),
+        }));
+        return true;
       },
     };
   });

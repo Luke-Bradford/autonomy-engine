@@ -6481,6 +6481,104 @@ textarea[data-grow='edit'],
      column's (the rule shared with `.activity-toolbox`). */
 }
 
+/* #1573 OR38 — the Code view: the version-history column's frame, wider,
+   since a JSON line is long. The editor fills the height between the help and
+   the actions; the problems list scrolls on its own. */
+.pipeline-code {
+  flex-basis: clamp(320px, 32vw, 520px);
+  min-width: 260px;
+  overflow: hidden;
+}
+
+.pipeline-code__editor {
+  flex: 1 1 auto;
+  min-height: 160px;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  font-family: var(--font-mono);
+}
+
+.pipeline-code__editor:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pipeline-code__gutter {
+  flex: none;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-1) var(--space-1) 0;
+  min-width: 48px;
+  text-align: right;
+  color: var(--muted);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.pipeline-code__gutter > div[data-mark='refused'] {
+  color: var(--error);
+  font-weight: var(--weight-strong);
+}
+
+.pipeline-code__gutter > div[data-mark='issue'] {
+  color: var(--warning);
+  font-weight: var(--weight-strong);
+}
+
+.pipeline-code__mark {
+  margin-right: var(--space-1);
+}
+
+.pipeline-code__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  white-space: pre;
+  overflow: auto;
+}
+
+.pipeline-code__summary,
+.pipeline-code__note,
+.pipeline-code__status {
+  margin: 0;
+}
+
+.pipeline-code__status:empty {
+  display: none;
+}
+
+.pipeline-code__problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.pipeline-code__problems li[data-kind='refused'] > span {
+  color: var(--error);
+}
+
+.pipeline-code__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .version-history-list {
   list-style: none;
   margin: 0;
