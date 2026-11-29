@@ -208,6 +208,35 @@ export const LLM_CALL_ACTIVITY_TYPE = 'llm_call';
  */
 export const HTTP_REQUEST_ACTIVITY_TYPE = 'http_request';
 
+/**
+ * OR9 — the `node.output` an `http_request` emits when the response headers
+ * arrive, before its body is read: `{ status, elapsedMs }` ({@link HttpResponseProgress}).
+ * The Logs tab shows it while a slow body is still downloading.
+ */
+export const HTTP_RESPONSE_OUTPUT = 'response';
+
+/** The value of one {@link HTTP_RESPONSE_OUTPUT} line. */
+export interface HttpResponseProgress {
+  readonly status: number;
+  /** From the request being sent to the response headers arriving. */
+  readonly elapsedMs: number;
+}
+
+/**
+ * OR9 — the `node.output` the executor emits after each metered model response
+ * that reported a token count: the attempt's running totals so far
+ * ({@link LlmTokenProgress}). A tool loop or a structured repair makes several
+ * responses, so the Logs tab shows the tokens climbing as it runs.
+ */
+export const LLM_TOKENS_OUTPUT = 'tokens';
+
+/** The value of one {@link LLM_TOKENS_OUTPUT} line: totals for the attempt so far. */
+export interface LlmTokenProgress {
+  readonly responses: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+
 /** #1600 OR41 C11a — the `web` activity type (catalogue §4.6), which `http_request` lowers to. */
 export const WEB_ACTIVITY_TYPE = 'web';
 

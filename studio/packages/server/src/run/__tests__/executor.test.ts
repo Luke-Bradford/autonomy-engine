@@ -22,6 +22,7 @@ import {
   type PipelineVersion,
   catalog as sharedCatalog,
   getActivity,
+  LLM_TOKENS_OUTPUT,
   WARNING_CODES,
   WEB_ACTIVITY_TYPE,
 } from '@autonomy-studio/shared';
@@ -321,6 +322,62 @@ describe('createExecutor — activity.metered (#2 L2 usage capture)', () => {
       outputTokens: 9,
       meteringStatus: 'metered',
     });
+  });
+
+  it('OR9 streams the running token totals after each metered response, before node.succeeded', async () => {
+    const db = freshDb().db;
+    const connId = await seedConnection(db, 'http', {}, null);
+    const pvId = seedVersion(db, [httpNode('n1', connId, { url: 'https://x/y', outputs: [] })]);
+    const run = seedRun(db, pvId);
+    const usage = (inputTokens?: number, outputTokens?: number) =>
+      ({
+        type: 'metered',
+        usage: {
+          provider: 'anthropic_api',
+          model: 'claude-opus-4-8',
+          ...(inputTokens !== undefined ? { inputTokens } : {}),
+          ...(outputTokens !== undefined ? { outputTokens } : {}),
+          meteringStatus:
+            inputTokens !== undefined && outputTokens !== undefined ? 'metered' : 'unknown',
+        },
+      }) satisfies ActivityEvent;
+    const adapters = fakeHttpAdapter(async function* () {
+      yield usage(3, 9); // a tool round
+      yield usage(); // a response that reported no tokens: no line
+      yield usage(5); // a partial report still counts what it reported
+      yield { type: 'succeeded', outputs: {} } satisfies ActivityEvent;
+    });
+
+    await startRun(deps(db, { adapters }), run);
+
+    const events = loadEngineEvents(db, run.id);
+    const lines = events.filter((e) => e.type === 'node.output' && e.name === LLM_TOKENS_OUTPUT);
+    expect(lines.map((e) => (e as { value: unknown }).value)).toEqual([
+      { responses: 1, inputTokens: 3, outputTokens: 9 },
+      { responses: 3, inputTokens: 8, outputTokens: 9 },
+    ]);
+    const types = events.map((e) => e.type);
+    expect(types.lastIndexOf('node.output')).toBeLessThan(types.indexOf('node.succeeded'));
+  });
+
+  it('OR9 streams no token line for a spend fact without counts (a CLI agent)', async () => {
+    const db = freshDb().db;
+    const connId = await seedConnection(db, 'http', {}, null);
+    const pvId = seedVersion(db, [httpNode('n1', connId, { url: 'https://x/y', outputs: [] })]);
+    const run = seedRun(db, pvId);
+    const adapters = fakeHttpAdapter(async function* () {
+      yield {
+        type: 'metered',
+        usage: { provider: 'claude_cli', model: 'opus', meteringStatus: 'unpriced' },
+      } satisfies ActivityEvent;
+      yield { type: 'succeeded', outputs: {} } satisfies ActivityEvent;
+    });
+
+    await startRun(deps(db, { adapters }), run);
+
+    const types = loadEngineEvents(db, run.id).map((e) => e.type);
+    expect(types).toContain('activity.metered');
+    expect(types).not.toContain('node.output');
   });
 
   it('OMITS token fields on the engine event when meteringStatus is unknown', async () => {

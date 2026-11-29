@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HTTP_RESPONSE_OUTPUT } from '@autonomy-studio/shared';
 import { httpAdapter } from '../http.js';
 import type { ActivityContext, ActivityEvent } from '../types.js';
 
@@ -9,6 +10,11 @@ async function drain(stream: AsyncIterable<ActivityEvent>): Promise<ActivityEven
   const events: ActivityEvent[] = [];
   for await (const e of stream) events.push(e);
   return events;
+}
+
+/** The stream's last event: its outcome, after any OR9 progress lines. */
+function terminal(events: readonly ActivityEvent[]): ActivityEvent | undefined {
+  return events[events.length - 1];
 }
 
 function ctx(over: Partial<ActivityContext> = {}): ActivityContext {
@@ -64,9 +70,63 @@ describe('httpAdapter.runActivity', () => {
     const events = await drain(httpAdapter.runActivity(ctx(), null));
 
     expect(events).toEqual([
+      {
+        type: 'output',
+        name: HTTP_RESPONSE_OUTPUT,
+        value: { status: 200, elapsedMs: expect.any(Number) },
+      },
       { type: 'succeeded', outputs: { status: 200, body: 'hello', headers: { 'x-trace': 'abc' } } },
     ]);
     expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
+  it('OR9 streams the status and time to headers before a slow body has finished', async () => {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new TextEncoder().encode('first'));
+        await released;
+        controller.enqueue(new TextEncoder().encode(' last'));
+        controller.close();
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new Response(body, { status: 201 });
+    });
+
+    const it = httpAdapter.runActivity(ctx(), null)[Symbol.asyncIterator]();
+    // The body is still open: this event cannot wait for it.
+    const first = await Promise.race([
+      it.next(),
+      new Promise<never>((_resolve, reject) =>
+        setTimeout(() => reject(new Error('nothing streamed while the body was open')), 2_000),
+      ),
+    ]);
+    expect(first.value).toEqual({
+      type: 'output',
+      name: HTTP_RESPONSE_OUTPUT,
+      value: { status: 201, elapsedMs: expect.any(Number) },
+    });
+    const { elapsedMs } = (first.value as { value: { elapsedMs: number } }).value;
+    expect(elapsedMs).toBeGreaterThanOrEqual(15);
+    expect(Number.isInteger(elapsedMs)).toBe(true);
+
+    release();
+    const rest: ActivityEvent[] = [];
+    for (let next = await it.next(); next.done !== true; next = await it.next()) {
+      rest.push(next.value);
+    }
+    expect(rest).toEqual([
+      { type: 'succeeded', outputs: { status: 201, body: 'first last', headers: {} } },
+    ]);
+  });
+
+  it('OR9 streams no response line when the exchange never completes', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Invalid URL'));
+    const events = await drain(httpAdapter.runActivity(ctx(), null));
+    expect(events.some((e) => e.type === 'output')).toBe(false);
   });
 
   it('#1567 cuts a body over the output cap, and says what it kept of how much', async () => {
@@ -74,11 +134,12 @@ describe('httpAdapter.runActivity', () => {
       fakeResponse(200, 'x'.repeat(5_000), { 'content-length': '5000' }),
     );
     const events = await drain(httpAdapter.runActivity(ctx({ outputMaxBytes: 1_024 }), null));
-    expect(events[0]).toMatchObject({
+    const done = terminal(events);
+    expect(done).toMatchObject({
       type: 'succeeded',
       outputs: { status: 200, truncated: { keptBytes: 1_024, totalBytes: 5_000 } },
     });
-    const outputs = (events[0] as unknown as { outputs: { body: string } }).outputs;
+    const outputs = (done as unknown as { outputs: { body: string } }).outputs;
     expect(outputs.body).toHaveLength(1_024);
   });
 
@@ -86,15 +147,16 @@ describe('httpAdapter.runActivity', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(fakeResponse(200, 'small'));
     const events = await drain(httpAdapter.runActivity(ctx({ outputMaxBytes: 1_024 }), null));
     expect(
-      (events[0] as unknown as { outputs: Record<string, unknown> }).outputs,
+      (terminal(events) as unknown as { outputs: Record<string, unknown> }).outputs,
     ).not.toHaveProperty('truncated');
   });
 
   it('a non-2xx status is STILL succeeded (status is data, not an error)', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(fakeResponse(404, 'nope'));
     const events = await drain(httpAdapter.runActivity(ctx(), null));
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: 'succeeded', outputs: { status: 404 } });
+    // The OR9 response line, then the terminal: a 404 is not a failure.
+    expect(events.map((e) => e.type)).toEqual(['output', 'succeeded']);
+    expect(terminal(events)).toMatchObject({ type: 'succeeded', outputs: { status: 404 } });
   });
 
   it('sends the resolved secret as a bearer token but NEVER echoes it in outputs', async () => {

@@ -2,7 +2,9 @@ import {
   DEFAULT_HTTP_TIMEOUT_MS,
   DEFAULT_RUN_CAPTURE,
   formatZodIssues,
+  HTTP_RESPONSE_OUTPUT,
   httpConnectionConfigSchema,
+  type HttpResponseProgress,
   httpRequestInputSchema,
   WEB_ACTIVITY_TYPE,
 } from '@autonomy-studio/shared';
@@ -174,12 +176,21 @@ export const httpAdapter: ConnectorAdapter = {
     const deadline = exchangeDeadline(ctx.signal, timeoutMs);
 
     try {
+      const sentAt = performance.now();
       // A redirect to another origin drops the secret headers (#1600 C11a).
       const res = await fetchWithoutLeakingSecrets(
         resolveUrl(connConfig.data.baseUrl, url),
         { method: httpMethod, headers: requestHeaders, body, signal: deadline.signal },
         Object.keys(sinkHeaders),
       );
+      // OR9 — say the response has arrived before reading a body that may be
+      // slow, so the Logs tab shows the status while it downloads. Only the
+      // status and a time: nothing here can carry a secret.
+      const progress: HttpResponseProgress = {
+        status: res.status,
+        elapsedMs: Math.round(performance.now() - sentAt),
+      };
+      yield { type: 'output', name: HTTP_RESPONSE_OUTPUT, value: progress };
       // #1567 OR36 A4 — the body is bounded at the workspace's output cap: an
       // unbounded read let one large response fill memory and the run log. A
       // cut body says so, with what was kept and the size the server declared.

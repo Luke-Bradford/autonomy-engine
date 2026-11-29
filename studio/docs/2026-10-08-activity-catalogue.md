@@ -1086,7 +1086,7 @@ This builds on OR36 #1567, which owns capture caps and retention.
 |---|---|---|
 | Input | Resolved config after `${}`, the per-field expression trace (template → value), dataset and connection snapshot, resolved SQL | `node.dispatched` (OR36 A1/A2) |
 | Metrics | The activity's typed outputs (§4). The monitor maps rows, files, bytes, duration and count columns for **every** activity, not just copy | `node.succeeded` |
-| Progress | Copy and Delete: rows and files so far, every N seconds | `node.output progress` (today copy only) |
+| Progress | Copy and Delete: rows and files so far, every N seconds. Agent task: its printed lines in bounded chunks as it runs (OR9). HTTP request: status and time to headers when the response arrives, before the body is read (OR9). LLM call: the attempt's running token totals after each model response (OR9, emitted by the executor from `metered`) | `node.output progress` (copy only, not yet Delete) · `stdout` / `stderr` · `response` (`HTTP_RESPONSE_OUTPUT`) · `tokens` (`LLM_TOKENS_OUTPUT`) |
 | Error | Code, message, kind (transient / permanent), **cause chain**, source/sink side, the failing item (file or row number) | `node.failed` (+ OR36 A5) |
 | Session log | Copy and Delete: per-file and skipped-row lines (Timestamp, Level, Operation, Item, Message), written to the run log or a folder | new |
 | Warnings | Truncation, skipped rows/files, unmapped columns, count mismatch | `activity.warned` |
