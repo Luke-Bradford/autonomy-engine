@@ -100,3 +100,39 @@ describe('PipelineCodeColumn (#1573)', () => {
     expect(codeFileName('!!!')).toBe('pipeline.pipeline.json');
   });
 });
+
+describe('PipelineCodeColumn — Changes since vN (#1573 S2)', () => {
+  it('shows no changes for an untouched draft, then the typed line beside the saved one', async () => {
+    const { area } = setup();
+    const changes = screen.getByRole('button', { name: 'Changes since v1' });
+    expect(changes).toHaveAttribute('aria-pressed', 'false');
+
+    await userEvent.click(changes);
+    expect(changes).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('code-diff-summary')).toHaveTextContent(
+      'No changes: the two are the same document.',
+    );
+    expect(screen.queryByRole('textbox', { name: 'Pipeline JSON' })).not.toBeInTheDocument();
+
+    // Back to the JSON, type a change, and compare again: the typed text is
+    // what is set beside v1, under its own name.
+    await userEvent.click(changes);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Pipeline JSON' }), {
+      target: { value: area.value.replace('${true}', '${false}') },
+    });
+    await userEvent.click(changes);
+    expect(screen.getByTestId('code-diff-summary')).toHaveTextContent(
+      '1 line removed, 1 line added.',
+    );
+    const diff = screen.getByRole('region', { name: 'v1 compared with Your JSON (not applied)' });
+    expect(diff).toHaveTextContent('Removed: "condition": "${true}"');
+    expect(diff).toHaveTextContent('Added: "condition": "${false}"');
+  });
+
+  it('has nothing to compare with before the first save', () => {
+    const store = createCanvasStore();
+    store.getState().loadVersion(null);
+    render(<PipelineCodeColumn store={store} pipelineName="New" onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Changes since saved' })).toBeDisabled();
+  });
+});

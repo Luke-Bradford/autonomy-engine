@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fluentRootReady } from './support/theme';
 import { nodeById } from './support/seedDoc';
+import { editorMenuItem } from './support/canvas';
 
 /**
  * #1573 OR38 — the editor's Code view on the demo's pipeline 3 (Clean and
@@ -158,6 +159,74 @@ test.describe('#1573 the Code view', () => {
     // Close returns focus to the Code button.
     await column.getByRole('button', { name: 'Close code view' }).click();
     await expect(codeButton).toBeFocused();
+
+    await expectQuiet(page, problems);
+  });
+
+  // Last in the file: it saves a version of Demo 3, which the tests above read
+  // as the demo's only one. It starts from a fresh demo so a retry does too.
+  test('Changes since vN shows the applied edit, and the history compares two versions (S2)', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const problems = collectPageProblems(page);
+    const removed = await page.request.delete('/api/demo');
+    expect(removed.status(), await removed.text()).toBe(200);
+    await openDemo3(page);
+
+    await page.getByRole('button', { name: 'Code', exact: true }).click();
+    const column = page.getByTestId('pipeline-code');
+    await codeArea(page).fill((await codeArea(page).inputValue()).replace(CONDITION, EDITED));
+    await column.getByRole('button', { name: 'Apply' }).click();
+
+    const changes = column.getByRole('button', { name: /^Changes since v\d+$/ });
+    const saved = ((await changes.textContent()) ?? '').replace('Changes since ', '');
+    await changes.click();
+    await expect(changes).toHaveAttribute('aria-pressed', 'true');
+    await expect(column.getByTestId('code-diff-summary')).toHaveText(
+      '1 line removed, 1 line added.',
+    );
+    const diff = column.getByRole('region', { name: `${saved} compared with Draft` });
+    await expect(diff.locator('td[data-mark="removed"]')).toContainText(CONDITION);
+    await expect(diff.locator('td[data-mark="added"]')).toContainText(EDITED);
+    const axeDiff = await new AxeBuilder({ page })
+      .include('[data-testid="pipeline-code"]')
+      .analyze();
+    expect(axeDiff.violations).toEqual([]);
+    // The diff scrolls from the keyboard: its region takes focus.
+    await diff.focus();
+    await expect(diff).toBeFocused();
+
+    // Saved, the draft is the new version: nothing has changed since it.
+    await page.getByRole('button', { name: 'Save version' }).click();
+    const next = `v${String(Number(saved.slice(1)) + 1)}`;
+    await expect(column.getByRole('button', { name: `Changes since ${next}` })).toBeVisible();
+    await expect(column.getByTestId('code-diff-summary')).toHaveText(
+      'No changes: the two are the same document.',
+    );
+
+    // The history compares the two saved versions, the older on the left.
+    await (await editorMenuItem(page, /^Show version history/)).click();
+    const history = page.getByTestId('version-history');
+    await history.getByRole('button', { name: `Actions for ${next}` }).click();
+    await page.getByRole('menuitem', { name: 'Compare with…' }).click();
+    const other = history.getByRole('combobox', { name: `Compare ${next} with` });
+    await expect(other).toHaveValue(saved.slice(1));
+    await history.getByRole('button', { name: 'Compare', exact: true }).click();
+    const compare = page.getByTestId('pipeline-compare');
+    await expect(
+      compare.getByRole('heading', { name: `Compare ${saved} and ${next}` }),
+    ).toBeVisible();
+    await expect(compare.getByTestId('code-diff-summary')).toHaveText(
+      '1 line removed, 1 line added.',
+    );
+    const axeCompare = await new AxeBuilder({ page })
+      .include('[data-testid="pipeline-compare"]')
+      .analyze();
+    expect(axeCompare.violations).toEqual([]);
+    await compare.getByRole('button', { name: 'Close comparison' }).click();
+    await expect(compare).toBeHidden();
+    await expect(history.getByRole('button', { name: `Actions for ${next}` })).toBeFocused();
 
     await expectQuiet(page, problems);
   });

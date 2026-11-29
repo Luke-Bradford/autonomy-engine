@@ -7,7 +7,8 @@ import {
   type PipelineCodeIssue,
 } from '@autonomy-studio/shared';
 import type { createCanvasStore } from './canvasStore';
-import { codeFileName, codeSourceOf, codeViewIssues } from './pipelineCode';
+import { codeFileName, codeSourceOf, codeViewIssues, versionCodeText } from './pipelineCode';
+import { PipelineCodeDiff } from './PipelineCodeDiff';
 import { downloadTextFile } from '../../api/download';
 
 /** Where line `n` (1-based) starts and ends in `text`. */
@@ -37,6 +38,10 @@ function lineRange(text: string, n: number): [number, number] {
  *    does, and Save stays held until they are fixed, as for any edit.
  * Both are listed by line, and their lines are marked in the gutter.
  *
+ * "Changes since vN" swaps the editor for a side-by-side diff of the version
+ * the draft is based on (`loaded`) against the text: the draft, or what is
+ * typed while it is unapplied (#1573 S2).
+ *
  * A textarea, so typing, selecting and the clipboard are the browser's own and
  * work from the keyboard. Tab indents; Escape, then Tab, leaves.
  */
@@ -58,6 +63,9 @@ export function PipelineCodeColumn({
   const edges = useStore(store, (s) => s.edges);
   const containers = useStore(store, (s) => s.containers);
   const globals = useStore(store, (s) => s.globals);
+  const loaded = useStore(store, (s) => s.loaded);
+  const [showChanges, setShowChanges] = useState(false);
+  const savedText = useMemo(() => (loaded === null ? null : versionCodeText(loaded)), [loaded]);
   const draftText = useMemo(
     () =>
       pipelineCodeText(
@@ -169,91 +177,121 @@ export function PipelineCodeColumn({
         indents; press Esc, then Tab, to leave the editor. Concurrency is set on the pipeline, so it
         is not in here.
       </p>
+      <div className="pipeline-code__modes">
+        <button
+          type="button"
+          aria-pressed={showChanges && loaded !== null}
+          disabled={loaded === null}
+          title={
+            loaded === null
+              ? 'Nothing is saved yet, so there is no version to compare with'
+              : showChanges
+                ? 'Back to editing the JSON'
+                : `Compare the JSON with v${String(loaded.version)}, side by side`
+          }
+          onClick={() => setShowChanges((on) => !on)}
+        >
+          {loaded === null ? 'Changes since saved' : `Changes since v${String(loaded.version)}`}
+        </button>
+      </div>
       {canvasMoved && (
         <p className="pipeline-code__note">
           The canvas changed since you started typing. Reset to see it; Apply replaces it.
         </p>
       )}
-      <div className="pipeline-code__editor">
-        <div className="pipeline-code__gutter" ref={gutterRef} aria-hidden="true">
-          {Array.from({ length: lineCount }, (_, i) => {
-            const n = i + 1;
-            const mark = refusedLines.has(n) ? 'refused' : issueLines.has(n) ? 'issue' : undefined;
-            return (
-              <div key={n} data-mark={mark}>
-                {mark !== undefined && <span className="pipeline-code__mark">!</span>}
-                {n}
-              </div>
-            );
-          })}
-        </div>
-        <textarea
-          ref={areaRef}
-          className="pipeline-code__text"
-          aria-label="Pipeline JSON"
-          aria-describedby="pipeline-code-help pipeline-code-summary"
-          aria-invalid={refusals.length > 0}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoComplete="off"
-          autoCorrect="off"
-          wrap="off"
-          value={text}
-          onScroll={onScroll}
-          onChange={(e) => {
-            setText(e.target.value);
-            setStatus('');
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              escaped.current = true;
-              return;
-            }
-            if (e.key === 'Tab' && !escaped.current && !e.shiftKey) {
-              e.preventDefault();
-              const area = e.currentTarget;
-              const { selectionStart, selectionEnd } = area;
-              const next = `${text.slice(0, selectionStart)}  ${text.slice(selectionEnd)}`;
-              setText(next);
-              setStatus('');
-              requestAnimationFrame(() => {
-                area.setSelectionRange(selectionStart + 2, selectionStart + 2);
-              });
-              return;
-            }
-            escaped.current = false;
-          }}
-          onBlur={() => {
-            escaped.current = false;
-          }}
+      {showChanges && loaded !== null && savedText !== null ? (
+        <PipelineCodeDiff
+          before={{ label: `v${String(loaded.version)}`, text: savedText }}
+          after={{ label: edited ? 'Your JSON (not applied)' : 'Draft', text }}
         />
-      </div>
-      <p id="pipeline-code-summary" className="pipeline-code__summary">
-        {stale
-          ? 'Checking…'
-          : refusals.length > 0
-            ? `${String(refusals.length)} problem${refusals.length === 1 ? '' : 's'} to fix before Apply.`
-            : gateIssues.length > 0
-              ? `Valid JSON. ${String(gateIssues.length)} issue${gateIssues.length === 1 ? '' : 's'} will hold Save until fixed.`
-              : 'Valid JSON. Nothing holds Save.'}
-      </p>
-      {(refusals.length > 0 || gateIssues.length > 0) && (
-        <ul className="pipeline-code__problems" aria-label="Code problems">
-          {[
-            ...refusals.map((i) => ({ ...i, kind: 'refused' as const })),
-            ...gateIssues.map((i) => ({ ...i, kind: 'issue' as const })),
-          ].map((issue, i) => (
-            <li key={`${String(i)}-${issue.message}`} data-kind={issue.kind}>
-              <button type="button" className="subtle" onClick={() => goToLine(issue.line)}>
-                Line {issue.line}
-              </button>{' '}
-              <span>
-                {issue.kind === 'refused' ? 'Refused: ' : 'Holds Save: '}
-                {issue.message}
-              </span>
-            </li>
-          ))}
-        </ul>
+      ) : (
+        <>
+          <div className="pipeline-code__editor">
+            <div className="pipeline-code__gutter" ref={gutterRef} aria-hidden="true">
+              {Array.from({ length: lineCount }, (_, i) => {
+                const n = i + 1;
+                const mark = refusedLines.has(n)
+                  ? 'refused'
+                  : issueLines.has(n)
+                    ? 'issue'
+                    : undefined;
+                return (
+                  <div key={n} data-mark={mark}>
+                    {mark !== undefined && <span className="pipeline-code__mark">!</span>}
+                    {n}
+                  </div>
+                );
+              })}
+            </div>
+            <textarea
+              ref={areaRef}
+              className="pipeline-code__text"
+              aria-label="Pipeline JSON"
+              aria-describedby="pipeline-code-help pipeline-code-summary"
+              aria-invalid={refusals.length > 0}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              wrap="off"
+              value={text}
+              onScroll={onScroll}
+              onChange={(e) => {
+                setText(e.target.value);
+                setStatus('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  escaped.current = true;
+                  return;
+                }
+                if (e.key === 'Tab' && !escaped.current && !e.shiftKey) {
+                  e.preventDefault();
+                  const area = e.currentTarget;
+                  const { selectionStart, selectionEnd } = area;
+                  const next = `${text.slice(0, selectionStart)}  ${text.slice(selectionEnd)}`;
+                  setText(next);
+                  setStatus('');
+                  requestAnimationFrame(() => {
+                    area.setSelectionRange(selectionStart + 2, selectionStart + 2);
+                  });
+                  return;
+                }
+                escaped.current = false;
+              }}
+              onBlur={() => {
+                escaped.current = false;
+              }}
+            />
+          </div>
+          <p id="pipeline-code-summary" className="pipeline-code__summary">
+            {stale
+              ? 'Checking…'
+              : refusals.length > 0
+                ? `${String(refusals.length)} problem${refusals.length === 1 ? '' : 's'} to fix before Apply.`
+                : gateIssues.length > 0
+                  ? `Valid JSON. ${String(gateIssues.length)} issue${gateIssues.length === 1 ? '' : 's'} will hold Save until fixed.`
+                  : 'Valid JSON. Nothing holds Save.'}
+          </p>
+          {(refusals.length > 0 || gateIssues.length > 0) && (
+            <ul className="pipeline-code__problems" aria-label="Code problems">
+              {[
+                ...refusals.map((i) => ({ ...i, kind: 'refused' as const })),
+                ...gateIssues.map((i) => ({ ...i, kind: 'issue' as const })),
+              ].map((issue, i) => (
+                <li key={`${String(i)}-${issue.message}`} data-kind={issue.kind}>
+                  <button type="button" className="subtle" onClick={() => goToLine(issue.line)}>
+                    Line {issue.line}
+                  </button>{' '}
+                  <span>
+                    {issue.kind === 'refused' ? 'Refused: ' : 'Holds Save: '}
+                    {issue.message}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
       <div className="pipeline-code__actions">
         <button

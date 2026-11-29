@@ -1,6 +1,8 @@
 import {
   lineOf,
+  lowerCodeSource,
   pathKey,
+  pipelineCodeText,
   type GlobalRead,
   type JsonPathLines,
   type PipelineCodeDoc,
@@ -15,6 +17,15 @@ import { fileSlug } from '../../api/download';
 /** #1573 OR38 — the file the Code view's Download writes: `<name>.pipeline.json`. */
 export function codeFileName(pipelineName: string): string {
   return `${fileSlug(pipelineName) || 'pipeline'}.pipeline.json`;
+}
+
+/**
+ * #1573 OR38 S2 — a saved version as the Code view prints it, in the shape the
+ * canvas opens it in (`lowerCodeSource`), so it diffs against a draft opened
+ * from it as unchanged.
+ */
+export function versionCodeText(v: PipelineCodeSource): string {
+  return pipelineCodeText(lowerCodeSource(v));
 }
 
 /** #1573 OR38 — the canvas draft, as the Code view prints it. */

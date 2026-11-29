@@ -4,3 +4,4 @@ export * from './envelope.js';
 export * from './import-result.js';
 export * from './paths.js';
 export * from './pipeline-code.js';
+export * from './pipeline-code-diff.js';

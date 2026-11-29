@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { getActivity } from '../catalog/registry.js';
+import { lowerPipelineNodes, refreshFormerOutputs } from '../catalog/lower.js';
+import { lowerRetiredTypes } from '../catalog/retired.js';
 import { PipelineDraftBodySchema } from '../schemas/pipeline.js';
 import { isPlainObject } from '../engine/functions.js';
+import { jsonClone } from '../engine/json-clone.js';
 
 /**
  * #1573 OR38 — the pipeline as JSON: the document the editor's Code view shows,
@@ -50,6 +53,29 @@ export function pipelineCodeText(draft: PipelineCodeSource): string {
   const doc: Record<string, unknown> = {};
   for (const key of KEY_ORDER) doc[key] = draft[key];
   return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/**
+ * #1573 S2 — a document in the shape the canvas holds it: a retired activity
+ * type as its replacement, each activity's output contract seeded. The canvas
+ * lowers a version as it opens it (`loadVersion`) and a document as it applies
+ * it (`replaceDoc`), so a saved version is lowered the same way before it is
+ * printed beside the draft; otherwise "Changes since vN" would list the
+ * lowering as an edit nobody made. Copies: `doc` is not changed.
+ */
+export function lowerCodeSource<D extends PipelineCodeSource>(doc: D): PipelineCodeSource {
+  const source: PipelineCodeSource = {
+    description: doc.description,
+    annotations: doc.annotations,
+    params: doc.params,
+    variables: doc.variables,
+    outputs: doc.outputs,
+    nodes: doc.nodes,
+    edges: doc.edges,
+    containers: doc.containers,
+  };
+  const lowered = lowerRetiredTypes(jsonClone(source));
+  return { ...lowered, nodes: lowerPipelineNodes(refreshFormerOutputs(lowered.nodes)) };
 }
 
 /** One problem with the text, on the 1-based line it is about. */

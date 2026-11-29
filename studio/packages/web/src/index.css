@@ -6573,10 +6573,78 @@ textarea[data-grow='edit'],
   color: var(--error);
 }
 
-.pipeline-code__actions {
+.pipeline-code__actions,
+.pipeline-code__modes {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* #1573 OR38 S2 — two Code view texts side by side. Scrolls inside its
+   region, both ways: a JSON line is not wrapped, as in the editor. */
+.code-diff {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.code-diff:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.code-diff table {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.code-diff th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.code-diff td {
+  padding: 0 var(--space-2);
+  vertical-align: top;
+}
+
+.code-diff__num {
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.code-diff__text {
+  white-space: pre;
+  color: var(--text);
+}
+
+/* A changed line carries a bar at its edge, in the palette's own token (a
+   tint would be a `color-mix()`, a colour no theme owns; see `.flow-node.selected`).
+   The text keeps full contrast, and the change's kind is also in the cell's
+   hidden word and its side, so it is not colour alone. */
+.code-diff__text[data-mark='removed'] {
+  box-shadow: inset 3px 0 0 var(--error);
+}
+
+.code-diff__text[data-mark='added'] {
+  box-shadow: inset 3px 0 0 var(--success);
+}
+
+.code-diff__fold {
+  color: var(--muted);
+  font-style: italic;
+  padding: var(--space-1) var(--space-2);
+  border-block: 1px dashed var(--border);
 }
 
 .version-history-list {
