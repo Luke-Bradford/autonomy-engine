@@ -3,6 +3,9 @@ import {
   DEFAULT_MAX_LIST_ENTRIES,
   DELETE_ACTIVITY_TYPE,
   deleteConfigSchema,
+  GET_METADATA_ACTIVITY_TYPE,
+  getMetadataConfigSchema,
+  getMetadataKindIssue,
   LOOKUP_ACTIVITY_TYPE,
   formatZodIssues,
   s3ConnectionConfigSchema,
@@ -25,6 +28,7 @@ import { byName, noWildcardMatch, wildcardPathOf } from './file-wildcard.js';
 import { wildcardMatcher } from './fs-select.js';
 import { runLookupActivity } from './lookup.js';
 import { runS3Delete } from './s3-delete.js';
+import { doS3GetMetadata } from './s3-metadata.js';
 import {
   S3_DATASET_KINDS,
   s3ObjectBytes,
@@ -59,8 +63,11 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * S3b (#1404): Delete removes one object, or a folder's matches
  * (`s3-delete.ts`).
  *
- * Not yet, and refused rather than half-done: the other file activities, and
- * the other file formats.
+ * S3c (#1404): Get metadata reads an object's or a folder's facts, or a
+ * delimited dataset's (`s3-metadata.ts`).
+ *
+ * Not yet, and refused rather than half-done: Copy · Files as-is, and the
+ * other file formats.
  */
 
 export { S3_DATASET_KINDS };
@@ -158,6 +165,58 @@ function sourceFor(config: S3ConnectionConfig, target: S3Target): SourceIo {
     readBatches: ({ dataset, signal, batchRows }) =>
       rowsOf(config, target, dataset, signal, batchRows ?? COPY_BATCH_ROWS),
   };
+}
+
+/**
+ * #1404 OR13 S3c — Get metadata on a path, or on a delimited dataset chosen on
+ * Source, whose columns its own reader describes.
+ */
+async function getMetadataOn(
+  config: S3ConnectionConfig,
+  target: S3Target,
+  ctx: ActivityContext,
+): Promise<ActivityEvent> {
+  const input = getMetadataConfigSchema.safeParse(ctx.input);
+  if (!input.success) {
+    return failed(
+      'permanent',
+      `invalid get_metadata activity config: ${formatZodIssues(input.error.issues)}`,
+    );
+  }
+  const dataset = ctx.datasets?.source;
+  const issue = getMetadataKindIssue(input.data, 's3', dataset !== undefined);
+  if (issue !== undefined) return failed('permanent', issue);
+  if (dataset === undefined) {
+    // `getMetadataKindIssue` has refused a missing path; never end silently.
+    if (input.data.path === undefined) {
+      return failed('permanent', 'File or folder path is required on an s3 connection');
+    }
+    return doS3GetMetadata(config, target, { ...input.data, path: input.data.path }, ctx.signal);
+  }
+  let object: ReturnType<typeof objectOf>;
+  try {
+    object = objectOf(config, dataset);
+  } catch (err) {
+    return failed('permanent', err instanceof Error ? err.message : String(err));
+  }
+  if (object.wildcard !== null) {
+    return failed(
+      'permanent',
+      "Get metadata reads one object, and this dataset's path is a wildcard; name one file",
+    );
+  }
+  const { encoding, compression, path } = object.delimited;
+  const label = `s3://${target.bucket}/${object.key}`;
+  return doS3GetMetadata(config, target, { ...input.data, path }, ctx.signal, async () =>
+    (
+      await describeDelimitedColumnsFrom(
+        decodeBytes(s3ObjectBytes(target, object.key, ctx.signal), label, encoding, compression),
+        label,
+        object.delimited,
+        ctx.signal,
+      )
+    ).map((name) => ({ name, type: 'string' })),
+  );
 }
 
 export const s3Adapter: ConnectorAdapter = {
@@ -260,9 +319,14 @@ export const s3Adapter: ConnectorAdapter = {
       return;
     }
 
+    if (ctx.activityType === GET_METADATA_ACTIVITY_TYPE) {
+      yield await getMetadataOn(config, target, ctx);
+      return;
+    }
+
     yield failed(
       'permanent',
-      `an s3 connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Delete`,
+      `an s3 connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Delete and Get metadata`,
     );
   },
 };
