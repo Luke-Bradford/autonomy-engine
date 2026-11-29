@@ -730,7 +730,12 @@
 // Delete can remove objects on S3. A pre-S3b build refuses a Delete bound to
 // an s3 connection at the catalog's connection-kind check, so it is refused at
 // import rather than half-loaded.
-export const CATALOG_VERSION = 82;
+// BUMP 82→83 for #1404 OR13 S3c: `s3` joins `get_metadata.connectionKinds`
+// (and its `optionalOn`), so Get metadata can read an object or folder on S3.
+// A pre-S3c build refuses a Get metadata bound to an s3 connection at the
+// catalog's connection-kind check, so it is refused at import rather than
+// half-loaded.
+export const CATALOG_VERSION = 83;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

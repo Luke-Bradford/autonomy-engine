@@ -949,7 +949,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
       },
     ],
     appliesWhen: {
-      path: [{ connectionKind: ['fs'] }],
+      path: [{ connectionKind: ['fs', 's3'] }],
       minimumSize: [{ field: 'waitUntil', in: ['minimumSize'] }],
       checkEverySeconds: [{ field: 'waitUntil', in: ['exists', 'nonEmpty', 'minimumSize'] }],
       giveUpAfterSeconds: [{ field: 'waitUntil', in: ['exists', 'nonEmpty', 'minimumSize'] }],
@@ -965,10 +965,12 @@ const ENTRIES: ActivityCatalogEntry[] = [
       waitUntil: GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND,
     },
     idempotent: true,
-    connectionKinds: ['fs', 'sqlite', 'postgres'],
+    // #1404 OR13 S3c — an s3 object or folder by path, or a delimited dataset
+    // there, as on a file system.
+    connectionKinds: ['fs', 'sqlite', 'postgres', 's3'],
     datasetKinds: {
       source: ['table', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
-      optionalOn: ['fs'],
+      optionalOn: ['fs', 's3'],
     },
     outputs: [
       out('path', 'string'),

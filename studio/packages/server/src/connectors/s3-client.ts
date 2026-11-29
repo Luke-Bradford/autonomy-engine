@@ -437,6 +437,15 @@ export async function s3ListFolder(
   return listed.map((o) => o.key);
 }
 
+/** The options of a folder listing. */
+interface S3ListOptions {
+  readonly recursive: boolean;
+  readonly maxEntries: number;
+  readonly signal: AbortSignal | undefined;
+  /** Keys per page; only a test sets it. */
+  readonly pageSize?: number;
+}
+
 /**
  * #1404 OR13 S3b — the objects in `folder`, with their size and modified time,
  * in S3's key order: directly in it, or (`recursive`) at every depth below it.
@@ -445,15 +454,23 @@ export async function s3ListFolder(
 export async function s3ListObjects(
   target: S3Target,
   folder: string,
-  options: {
-    readonly recursive: boolean;
-    readonly maxEntries: number;
-    readonly signal: AbortSignal | undefined;
-    /** Keys per page; only a test sets it. */
-    readonly pageSize?: number;
-  },
+  options: S3ListOptions,
 ): Promise<S3ListedObject[]> {
+  return (await s3ListEntries(target, folder, options)).objects;
+}
+
+/**
+ * #1404 OR13 S3c — {@link s3ListObjects}, and the subfolders S3 folded into
+ * common prefixes (each a key prefix ending in `/`). A recursive listing folds
+ * nothing, so its `folders` is empty: the caller derives them from the keys.
+ */
+export async function s3ListEntries(
+  target: S3Target,
+  folder: string,
+  options: S3ListOptions,
+): Promise<{ objects: S3ListedObject[]; folders: string[] }> {
   const objects: S3ListedObject[] = [];
+  const folders: string[] = [];
   let entries = 0;
   let token: string | undefined;
   do {
@@ -494,7 +511,10 @@ export async function s3ListObjects(
         lastModified: modified === undefined ? Number.NaN : Date.parse(modified),
       };
     });
-    entries += page.length + (body.match(/<CommonPrefixes>/g)?.length ?? 0);
+    const prefixes = [
+      ...body.matchAll(/<CommonPrefixes>\s*<Prefix>([^<]*)<\/Prefix>\s*<\/CommonPrefixes>/g),
+    ].map((m) => xmlUnescape(m[1]!));
+    entries += page.length + prefixes.length;
     if (entries > options.maxEntries) {
       throw new DatasetIoError(
         'permanent',
@@ -502,11 +522,45 @@ export async function s3ListObjects(
       );
     }
     objects.push(...page);
+    folders.push(...prefixes);
     const truncated = /<IsTruncated>true<\/IsTruncated>/.test(body);
     const next = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(body)?.[1];
     token = truncated && next !== undefined ? xmlUnescape(next) : undefined;
   } while (token !== undefined);
-  return objects;
+  return { objects, folders };
+}
+
+/**
+ * #1404 OR13 S3c — whether any object's key starts with `folder` (a key prefix
+ * ending in `/`): what makes a folder exist on S3, which has no folders. One
+ * page of at most one key.
+ */
+export async function s3FolderHasEntry(
+  target: S3Target,
+  folder: string,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  const response = await s3Send(target, {
+    method: 'GET',
+    query: { 'list-type': '2', 'max-keys': '1', prefix: folder },
+    signal,
+    what: `listing s3://${target.bucket}/${folder}`,
+  });
+  let body: string;
+  try {
+    body = await response.text();
+  } catch (err) {
+    if (aborted(signal)) {
+      throw new DatasetIoError('cancelled', 'dataset read aborted', { cause: err });
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    throw new DatasetIoError(
+      'transient',
+      `listing s3://${target.bucket}/${folder} failed mid-stream: ${message}`,
+      { cause: err },
+    );
+  }
+  return /<Contents>/.test(body);
 }
 
 /**

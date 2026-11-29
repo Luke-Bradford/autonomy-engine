@@ -102,11 +102,12 @@ async function md5Of(path: string, signal: AbortSignal): Promise<string | Activi
   }
 }
 
-interface ChildItem {
+export interface ChildItem {
   name: string;
   type: ReturnType<typeof direntType>;
   size: number | null;
-  lastModified: string;
+  /** #1404 OR13 S3c — `null` for a folder on S3, which keeps no time for one. */
+  lastModified: string | null;
 }
 
 /**
@@ -115,7 +116,7 @@ interface ChildItem {
  * between them. NUL can never be in a file name, so it is a safe stand-in.
  */
 const treeKey = (name: string): string => name.replaceAll('/', '\0');
-const byTreeOrder = (a: ChildItem, b: ChildItem): number => {
+export const byTreeOrder = (a: ChildItem, b: ChildItem): number => {
   const ka = treeKey(a.name);
   const kb = treeKey(b.name);
   return ka < kb ? -1 : ka > kb ? 1 : 0;
@@ -167,7 +168,7 @@ async function childItemsOf(
   return items.sort(byTreeOrder);
 }
 
-const isEvent = (v: unknown): v is ActivityEvent =>
+export const isEvent = (v: unknown): v is ActivityEvent =>
   typeof v === 'object' && v !== null && 'type' in v && !Array.isArray(v);
 
 /**
