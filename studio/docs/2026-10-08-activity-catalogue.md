@@ -1057,6 +1057,25 @@ Sources: [Set variable](https://learn.microsoft.com/azure/data-factory/control-f
 | Until | Exit when ⓕ, Max rounds, Timeout |
 | LLM call, Agent task | General tab (§3); tabs as today. Their `capture` setting folds into §5's capture level |
 
+### 4.9 The ADF page behind each `?` (OR38 #1573 S4)
+
+Each catalog entry names its ADF page in `docsUrl`, and the node panel's `?` links it as *Azure Data Factory docs*. `null` means ADF has no such activity. `catalog/__tests__/docs-url.test.ts` fails on an entry that names neither. Containers carry it in the web palette (`CONTAINER_PALETTE`). The links have no locale segment, so Learn serves the reader's language.
+
+| Type | Learn page | Where studio differs |
+|---|---|---|
+| `copy`, `copy_files` | [Copy activity](https://learn.microsoft.com/azure/data-factory/copy-activity-overview) | §4.1: one Copy for rows and files as-is, Inline rows, Load Incremental, Reliable log mode by default, integer-only partitions |
+| `lookup`, `file_read` | [Lookup](https://learn.microsoft.com/azure/data-factory/control-flow-lookup-activity) | §4.2: Whole file as text, 1 MiB byte cap in place of ADF's 4 MB |
+| `get_metadata`, `file_list` | [Get Metadata](https://learn.microsoft.com/azure/data-factory/control-flow-get-metadata-activity) | §4.3: Child items can recurse, and "wait until" is ADF's Validation |
+| `delete`, `file_delete` | [Delete](https://learn.microsoft.com/azure/data-factory/delete-activity) | §4.4 |
+| `script` | [Script](https://learn.microsoft.com/azure/data-factory/transform-data-using-script) | §4.5: SQLite and PostgreSQL; it also covers ADF's Stored Procedure |
+| `web`, `http_request` | [Web](https://learn.microsoft.com/azure/data-factory/control-flow-web-activity) | §4.6: Web also does ADF's Webhook, as "wait for callback" |
+| `webhook` | [Webhook](https://learn.microsoft.com/azure/data-factory/control-flow-webhook-activity) | Retired into Web (§4.6) |
+| `set_variable`, `append_variable` | [Set Variable](https://learn.microsoft.com/azure/data-factory/control-flow-set-variable-activity), [Append Variable](https://learn.microsoft.com/azure/data-factory/control-flow-append-variable-activity) | §4.7: Append is an Operation of Set variable |
+| `execute_pipeline` | [Execute Pipeline](https://learn.microsoft.com/azure/data-factory/control-flow-execute-pipeline-activity) | §4.8: Follow live / Follow latest / Pin binding |
+| `if`, `switch`, `filter`, `wait`, `fail` | [If Condition](https://learn.microsoft.com/azure/data-factory/control-flow-if-condition-activity), [Switch](https://learn.microsoft.com/azure/data-factory/control-flow-switch-activity), [Filter](https://learn.microsoft.com/azure/data-factory/control-flow-filter-activity), [Wait](https://learn.microsoft.com/azure/data-factory/control-flow-wait-activity), [Fail](https://learn.microsoft.com/azure/data-factory/control-flow-fail-activity) | §4.8 |
+| ForEach, Until containers | [ForEach](https://learn.microsoft.com/azure/data-factory/control-flow-for-each-activity), [Until](https://learn.microsoft.com/azure/data-factory/control-flow-until-activity) | §4.8: Until is studio's `loop` kind |
+| `llm_call`, `agent_task`, `file_write`, `file_move`, Stage | none (`null`) | Studio's own. `file_write` and `file_move` are retired into Copy (§8) |
+
 ---
 
 ## 5. Logging, the same for every activity

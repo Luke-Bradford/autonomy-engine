@@ -158,7 +158,8 @@ export function ContainerPanel({
     containerLabels(containers).get(container.id) ?? CONTAINER_KIND_LABELS[container.kind];
   // #1413 — the palette's sentence for this kind. A kind the palette does not
   // list gets no `?` rather than an empty one.
-  const kindDescription = CONTAINER_PALETTE.find((e) => e.kind === container.kind)?.description;
+  const paletteEntry = CONTAINER_PALETTE.find((e) => e.kind === container.kind);
+  const kindDescription = paletteEntry?.description;
   const stored = container as unknown as Record<string, unknown>;
 
   // #864 — one picker per expression field, since each is its own site. Both
@@ -488,6 +489,7 @@ export function ContainerPanel({
                 title: CONTAINER_KIND_LABELS[container.kind],
                 noteId: `${container.id}-about`,
                 body: kindDescription,
+                docsUrl: paletteEntry?.docsUrl,
               }
         }
       />

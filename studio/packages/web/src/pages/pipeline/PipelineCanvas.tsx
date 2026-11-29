@@ -4518,7 +4518,12 @@ export function NodePanel({
           about={
             entry === undefined
               ? undefined
-              : { title: entry.title, noteId: `${nodeId}-about`, body: entry.description }
+              : {
+                  title: entry.title,
+                  noteId: `${nodeId}-about`,
+                  body: entry.description,
+                  docsUrl: entry.docsUrl,
+                }
           }
         >
           {editActs && (

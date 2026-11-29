@@ -1,5 +1,6 @@
 import {
   CONTAINER_KIND_LABELS,
+  adfDocsUrl,
   ACTIVITY_CATEGORIES,
   ACTIVITY_CATEGORY_LABELS,
   catalog,
@@ -99,6 +100,11 @@ export interface ContainerPaletteEntry {
   title: string;
   /** What the box does, shown as the entry's tooltip. */
   description: string;
+  /**
+   * #1573 S4 — the Azure Data Factory page for the same box, linked from the
+   * panel's `?`, as an activity's catalog `docsUrl`. `null`: ADF has none.
+   */
+  docsUrl: string | null;
   /** The entry's decorative icon. */
   icon: FluentIcon;
 }
@@ -117,18 +123,21 @@ export const CONTAINER_PALETTE: readonly ContainerPaletteEntry[] = [
   {
     kind: 'foreach',
     title: CONTAINER_KIND_LABELS.foreach,
+    docsUrl: adfDocsUrl('control-flow-for-each-activity'),
     description: 'Run the activities inside once for each item of an array.',
     icon: ArrowRepeatAllRegular,
   },
   {
     kind: 'loop',
     title: CONTAINER_KIND_LABELS.loop,
+    docsUrl: adfDocsUrl('control-flow-until-activity'),
     description: 'Repeat the activities inside until a condition is true (a loop).',
     icon: ArrowSyncRegular,
   },
   {
     kind: 'stage',
     title: CONTAINER_KIND_LABELS.stage,
+    docsUrl: null,
     description: 'Group activities into one step.',
     icon: GroupRegular,
   },

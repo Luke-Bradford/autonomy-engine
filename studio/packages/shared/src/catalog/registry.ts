@@ -28,6 +28,7 @@ import {
   RETURN_VALUE_TYPES,
   SWITCH_ACTIVITY_TYPE,
   WAIT_ACTIVITY_TYPE,
+  adfDocsUrl,
   WEBHOOK_ACTIVITY_TYPE,
   COPY_FILES_ACTIVITY_TYPE,
   DELETE_ACTIVITY_TYPE,
@@ -141,6 +142,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
   {
     type: HTTP_REQUEST_ACTIVITY_TYPE,
     title: 'HTTP request',
+    docsUrl: adfDocsUrl('control-flow-web-activity'),
     description: 'Send a request to a URL over an HTTP connection and capture the response.',
     kind: 'execution',
     category: 'general',
@@ -204,6 +206,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // (C11c-2) it sends nothing and only waits, which is what `webhook` lowers to.
     type: WEB_ACTIVITY_TYPE,
     title: 'Web',
+    docsUrl: adfDocsUrl('control-flow-web-activity'),
     description: 'Call a URL over an HTTP connection and read its response.',
     kind: 'execution',
     category: 'general',
@@ -260,6 +263,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
   {
     type: LLM_CALL_ACTIVITY_TYPE,
     title: 'LLM call',
+    docsUrl: null,
     description: 'Send a prompt to a language model and use its reply in later activities.',
     kind: 'execution',
     category: 'ai',
@@ -295,6 +299,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
   {
     type: AGENT_TASK_ACTIVITY_TYPE,
     title: 'Agent task',
+    docsUrl: null,
     description:
       'Hand a task to a coding agent such as Claude Code or Codex and capture its result.',
     kind: 'execution',
@@ -331,6 +336,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // route rather than silently stranding its branch edges.
     type: IF_ACTIVITY_TYPE,
     title: 'If condition',
+    docsUrl: adfDocsUrl('control-flow-if-condition-activity'),
     description: 'Run one branch when a condition is true and another when it is false.',
     kind: 'control',
     category: 'control',
@@ -359,6 +365,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // cannot route rather than silently stranding its branch edges.
     type: SWITCH_ACTIVITY_TYPE,
     title: 'Switch',
+    docsUrl: adfDocsUrl('control-flow-switch-activity'),
     description:
       'Pick the branch whose case matches a value, or the default branch when none does.',
     kind: 'control',
@@ -396,6 +403,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // route rather than silently treating the fail node as inert.
     type: FAIL_ACTIVITY_TYPE,
     title: 'Fail',
+    docsUrl: adfDocsUrl('control-flow-fail-activity'),
     description: 'Fail this step with an error message you write.',
     kind: 'control',
     category: 'control',
@@ -433,6 +441,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // Operation (`lowerSetVariableReturnOutputs`).
     type: SET_VARIABLE_ACTIVITY_TYPE,
     title: 'Set variable',
+    docsUrl: adfDocsUrl('control-flow-set-variable-activity'),
     description:
       'Set a pipeline variable, add a value to the end of an array variable, or return values to the calling pipeline.',
     kind: 'control',
@@ -540,6 +549,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     inPalette: false,
     type: APPEND_VARIABLE_ACTIVITY_TYPE,
     title: 'Append variable',
+    docsUrl: adfDocsUrl('control-flow-append-variable-activity'),
     description: 'Add a value to the end of an array variable.',
     kind: 'control',
     category: 'control',
@@ -573,6 +583,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // Cataloguing the TYPE bumped `CATALOG_VERSION` 5→6.
     type: FILTER_ACTIVITY_TYPE,
     title: 'Filter',
+    docsUrl: adfDocsUrl('control-flow-filter-activity'),
     description: 'Keep only the items of an array that match a condition.',
     kind: 'control',
     category: 'control',
@@ -613,6 +624,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // older build refuses a wait-doc it cannot route rather than treating it inert.
     type: WAIT_ACTIVITY_TYPE,
     title: 'Wait',
+    docsUrl: adfDocsUrl('control-flow-wait-activity'),
     description: 'Pause this branch of the pipeline for a set number of seconds.',
     kind: 'control',
     category: 'control',
@@ -660,6 +672,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // structural-call.
     type: WEBHOOK_ACTIVITY_TYPE,
     title: 'Webhook (external wait)',
+    docsUrl: adfDocsUrl('control-flow-webhook-activity'),
     description:
       'Pause until another system calls back over HTTP, or fail when the timeout passes.',
     kind: 'control',
@@ -711,6 +724,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // `schemas/version.ts` + `catalog/types.ts`).
     type: EXECUTE_PIPELINE_ACTIVITY_TYPE,
     title: 'Execute pipeline',
+    docsUrl: adfDocsUrl('control-flow-execute-pipeline-activity'),
     description: 'Run another pipeline as a step of this one.',
     kind: 'control',
     category: 'control',
@@ -744,6 +758,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // `truncated` say what was kept, as in rows mode.
     type: FILE_READ_ACTIVITY_TYPE,
     title: 'Lookup',
+    docsUrl: adfDocsUrl('control-flow-lookup-activity'),
     description: 'Read the contents of a file on a file system connection.',
     kind: 'execution',
     category: 'general',
@@ -777,6 +792,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // `secretSinkFields` — `fs` is credential-less.
     type: FILE_WRITE_ACTIVITY_TYPE,
     title: 'Write file',
+    docsUrl: null,
     description: 'Write text to a file on a file system connection.',
     kind: 'execution',
     category: 'general',
@@ -805,6 +821,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // gate does a literal one (#1480).
     type: FILE_COPY_ACTIVITY_TYPE,
     title: 'Copy file',
+    docsUrl: adfDocsUrl('copy-activity-overview'),
     description: 'Copy a file to another path on a file system connection.',
     kind: 'execution',
     category: 'general',
@@ -827,6 +844,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // that); documented same-filesystem-only. Outputs the canonical source/dest.
     type: FILE_MOVE_ACTIVITY_TYPE,
     title: 'Move file',
+    docsUrl: null,
     description: 'Move or rename a file on a file system connection.',
     kind: 'execution',
     category: 'general',
@@ -848,6 +866,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // not followed. Outputs the canonical `path` deleted.
     type: FILE_DELETE_ACTIVITY_TYPE,
     title: 'Delete file',
+    docsUrl: adfDocsUrl('delete-activity'),
     description: 'Delete a file on a file system connection.',
     kind: 'execution',
     category: 'general',
@@ -872,6 +891,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // canonical `path` listed.
     type: FILE_LIST_ACTIVITY_TYPE,
     title: 'List directory',
+    docsUrl: adfDocsUrl('control-flow-get-metadata-activity'),
     description: 'List the files and folders in a directory on a file system connection.',
     kind: 'execution',
     category: 'general',
@@ -905,6 +925,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // The dataset is optional on `fs` only, where the path is the address.
     type: GET_METADATA_ACTIVITY_TYPE,
     title: 'Get metadata',
+    docsUrl: adfDocsUrl('control-flow-get-metadata-activity'),
     description:
       'Read facts about a file, folder or table: whether it exists, its size, dates or columns, or list what a folder holds.',
     kind: 'execution',
@@ -999,6 +1020,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // connection. `file_delete` is lowered to it (C9b).
     type: DELETE_ACTIVITY_TYPE,
     title: 'Delete',
+    docsUrl: adfDocsUrl('delete-activity'),
     description:
       'Delete a file, or the files in a folder that match a wildcard, on a file system connection.',
     kind: 'execution',
@@ -1100,6 +1122,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
      */
     type: COPY_ACTIVITY_TYPE,
     title: 'Copy data',
+    docsUrl: adfDocsUrl('copy-activity-overview'),
     description:
       'Copy rows from a source dataset into a sink dataset, mapping columns between them, or copy or move files as they are.',
     kind: 'execution',
@@ -1352,6 +1375,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // `copy`'s title: one activity to an author, so a card does not rename
     // itself when the toggle flips.
     title: 'Copy data',
+    docsUrl: adfDocsUrl('copy-activity-overview'),
     description:
       'Copy files as they are, without parsing them, from one file connection to another.',
     kind: 'execution',
@@ -1606,6 +1630,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
      */
     type: LOOKUP_ACTIVITY_TYPE,
     title: 'Lookup',
+    docsUrl: adfDocsUrl('control-flow-lookup-activity'),
     description:
       'Read a bounded set of rows from a dataset, or a whole file as text, so later activities can use them.',
     kind: 'execution',
@@ -1660,6 +1685,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // C10b-1 adds PostgreSQL. The picker offers only what can run.
     type: SCRIPT_ACTIVITY_TYPE,
     title: 'Script',
+    docsUrl: adfDocsUrl('transform-data-using-script'),
     description:
       'Run SQL blocks in order on a database connection: queries that return rows, and statements that change data or schema.',
     kind: 'execution',
