@@ -244,6 +244,18 @@ export interface RunNowInput {
   ownerId: string;
   pipelineVersionId: string;
   params: Record<string, unknown>;
+  /**
+   * #1484 OR35 M4 — set for the plain Rerun: the run it reruns, and that run's
+   * fire-time trigger context when it had one.
+   *
+   * The row records the lineage (`rerunOf`, `rerunKind: 'full'`). The context is
+   * replayed into the LOG only (`run.triggerContext`), so `${trigger.*}` reads
+   * what it read the first time, and is kept off the ROW: there it would count
+   * against the trigger's concurrency and could be taken for a tumbling window's
+   * own run (`findUnlinkedRunForWindow`). That is the rerun-from-failed
+   * arrangement (`reseed.ts`).
+   */
+  rerunOf?: { runId: string; triggerContext: TriggerContext | null };
 }
 
 export interface RunLauncherDeps extends DriveDeps {
@@ -841,14 +853,16 @@ export function createRunLauncher(deps: RunLauncherDeps): RunLauncher {
         reason: `the pipeline is already running its maximum of ${String(pipelineCapacity(pipelineId))} at once`,
       };
     }
+    const rerun = input.rerunOf;
     const run = createRun(db, {
       ownerId: input.ownerId,
       pipelineVersionId: input.pipelineVersionId,
       triggerId: null,
       parentRunId: null,
       params: input.params,
+      ...(rerun !== undefined ? { rerunOf: rerun.runId, rerunKind: 'full' as const } : {}),
     });
-    driveRun(run, undefined);
+    driveRun(run, rerun?.triggerContext ?? undefined);
     return { outcome: 'started', runId: run.id };
   }
 

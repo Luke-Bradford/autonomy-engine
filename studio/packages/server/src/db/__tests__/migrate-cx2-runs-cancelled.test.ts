@@ -84,7 +84,12 @@ describe('0039 migration: runs.status accepts cancelled on an upgrading DB', () 
     // Asserted as `toContain`, not the whole pending set, which every later
     // migration grows (0040 is the first to).
     expect(applied).toContain('0039_cx2_runs_cancelled_status.sql');
-    expect(allRows(sqlite)).toEqual(before);
+    // Every column the rows had before 0039, read back unchanged. A later
+    // migration may ADD a column (0053's `rerun_kind`), which is not a loss.
+    const columns = Object.keys(before[0] ?? {});
+    const after = allRows(sqlite).map((row) => Object.fromEntries(columns.map((c) => [c, row[c]])));
+    expect(columns).toContain('rerun_of');
+    expect(after).toEqual(before);
   });
 
   it('accepts cancelled and still refuses a status outside the vocabulary', () => {

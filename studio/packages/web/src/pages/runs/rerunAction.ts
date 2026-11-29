@@ -1,4 +1,4 @@
-import type { RunStatus } from '@autonomy-studio/shared';
+import { TERMINAL_RUN_ROW_STATUS, type RunStatus } from '@autonomy-studio/shared';
 
 /**
  * RS — whether the run monitor OFFERS "rerun from failed", and the cost warning
@@ -70,6 +70,15 @@ export const RERUNNABLE_RUN_STATUS: ReadonlySet<RunStatus> = new Set<RunStatus>(
 /** Whether the monitor should show the rerun-from-failed control for this run. */
 export function canRerunFromFailed(status: RunStatus): boolean {
   return RERUNNABLE_RUN_STATUS.has(status);
+}
+
+/**
+ * #1484 OR35 M4 — whether the monitor offers the plain Rerun: on any run that
+ * has ended, success included, since it copies nothing. The server refuses a
+ * live run with the same rule (`TERMINAL_RUN_ROW_STATUS`).
+ */
+export function canRerun(status: RunStatus): boolean {
+  return TERMINAL_RUN_ROW_STATUS.has(status);
 }
 
 /**

@@ -47,7 +47,7 @@ describe('readRunFilters — #1484 kind, search and days', () => {
     ['an empty member', 'kind=schedule,'],
     [
       'every kind, which narrows nothing',
-      `kind=${'manual,schedule,tumbling,webhook,event,editor,debug,rerun,call'}`,
+      `kind=${'manual,schedule,tumbling,webhook,event,editor,debug,rerun,rerun_full,call'}`,
     ],
   ])('drops a kind list that is %s', (_label, query) => {
     expect(read(query)).toEqual({});
