@@ -202,6 +202,12 @@ Other workspace scripts:
 | `pnpm format`             | Apply Prettier formatting.                                      |
 | `pnpm run audit:licenses` | Fail-closed audit that every dependency license is permissive.  |
 
+## User guide
+
+The [user guide](docs/guide/README.md) explains each activity, its settings and
+outputs, and how to write expressions. Its reference sections are generated from
+the activity catalog and checked by a test, so they match the code.
+
 ## Example pipelines
 
 Ready-to-import example pipelines live in [`examples/`](examples/) — import one
@@ -218,6 +224,7 @@ packages/
   web/       React + React Flow authoring UI (Vite)
   cli/       command-line tooling (e.g. the license audit)
 docs/       target architecture, foundation specs, backlog
+  guide/    the user guide
 examples/   ready-to-import example pipelines (see examples/README.md)
 ```
 

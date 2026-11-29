@@ -49,3 +49,6 @@ export * from './pricing/run-cost.js';
 // #996 M5 — the data-movement runtime layer (the §6.2 coercion matrix). Pure:
 // every conversion produces a value or fails the row with a named code.
 export * from './datamove/index.js';
+
+// #1414 OR23 — the generated reference blocks of the user guide (`docs/guide/`).
+export * from './guide/reference.js';
