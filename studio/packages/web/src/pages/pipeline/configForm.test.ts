@@ -1986,15 +1986,17 @@ describe('#1600 C12b — a literal row cell', () => {
 describe('dynamic content on typed fields (#1573 S3)', () => {
   const copyFields = deriveConfigFields(getActivity('copy')!.configSchema)!;
   const mode = copyFields.find((f) => f.name === 'mode')!;
-  const load = copyFields.find((f) => f.name === 'load')!;
+  const outputMode = deriveConfigFields(getActivity('llm_call')!.configSchema)!.find(
+    (f) => f.name === 'outputMode',
+  )!;
   const batch = copyFields.find((f) => f.name === 'writeBatchSize')!;
   const skip = copyFields.find((f) => f.name === 'skipIncompatibleRows')!;
 
   it('reads the catalog declaration', () => {
     expect(dynamicState(mode)).toEqual({ dynamic: true });
-    expect(dynamicState(load)).toEqual({
+    expect(dynamicState(outputMode)).toEqual({
       dynamic: false,
-      reason: 'It decides which fields apply.',
+      reason: "It decides this step's outputs when the pipeline is saved.",
     });
     // A text field already takes `${}` through its picker: no toggle.
     const url = deriveConfigFields(getActivity('web')!.configSchema)!.find(
@@ -2022,8 +2024,8 @@ describe('dynamic content on typed fields (#1573 S3)', () => {
   });
 
   it('keeps a literal-only field to its literals', () => {
-    expect(formatFieldValue(load, '${params.l}').ok).toBe(false);
-    expect(parseFieldInput(load, '${params.l}').ok).toBe(false);
+    expect(formatFieldValue(outputMode, '${params.m}').ok).toBe(false);
+    expect(parseFieldInput(outputMode, '${params.m}').ok).toBe(false);
   });
 
   it('keeps an expression on a typed field away from the schema pre-check', () => {
