@@ -7491,7 +7491,7 @@ textarea[data-grow='edit'],
 
 .pipelines-grid__mark--neutral {
   height: 4px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--muted);
 }
 
