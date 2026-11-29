@@ -698,23 +698,28 @@ export const llmCallConfigSchema = z
     /** v1 shorthand: a single user message. Mutually exclusive with `messages`. */
     prompt: presented(z.string().min(1).optional(), {
       title: 'User prompt',
+      dynamic: true,
       description: 'A single user message. Use this or Conversation, not both.',
     }),
     /** System instruction; folds together with any `role:'system'` messages. */
     system: presented(z.string().optional(), {
       title: 'System prompt',
+      dynamic: true,
     }),
     /** v2 role-tagged conversation. Mutually exclusive with `prompt`. */
     messages: presented(llmMessagesSchema.optional(), {
       title: 'Conversation',
+      dynamic: true,
       description: 'Role-tagged turns sent in order. Use this or User prompt, not both.',
     }),
     /** Overrides the connection's default model for this node. */
     model: presented(singleLine(z.string()).optional(), {
       title: 'Model for this step',
+      dynamic: true,
     }),
     maxTokens: presented(z.number().int().positive().optional(), {
       title: 'Max output tokens',
+      dynamic: true,
     }),
     // Only the UNIVERSAL lower bound (0) is enforced here; the upper bound is
     // provider-specific (Anthropic 0–1, OpenAI/Ollama 0–2) so the adapters own
@@ -727,12 +732,14 @@ export const llmCallConfigSchema = z
     // connection or the adapter default. See `connectors/anthropic-models.ts`.
     temperature: presented(z.number().min(0).optional(), {
       title: 'Temperature',
+      dynamic: true,
       description: 'The allowed range depends on the provider.',
     }),
     // L1 sampling — mapped per-provider by the adapters (names differ).
     // `topP` is nucleus sampling: a probability, universally [0, 1].
     topP: presented(z.number().min(0).max(1).optional(), {
       title: 'Top P',
+      dynamic: true,
     }),
     // Elements are `.min(1)`: an empty stop STRING is invalid at every provider,
     // so catch it at save-time. The ARRAY is intentionally left able to be empty
@@ -741,9 +748,11 @@ export const llmCallConfigSchema = z
     // every stop entry.
     stop: presented(z.array(z.string().min(1)).optional(), {
       title: 'Stop sequences',
+      dynamic: true,
     }),
     seed: presented(z.number().int().optional(), {
       title: 'Seed',
+      dynamic: true,
     }),
     // L3 reasoning knob — the portable effort level; each adapter lowers it to
     // that provider's reasoning surface (Anthropic adaptive-thinking+effort,
@@ -751,6 +760,7 @@ export const llmCallConfigSchema = z
     // offered (see `reasoningEffortSchema`); an unknown level fails at save-time.
     reasoningEffort: presented(reasoningEffortSchema.optional(), {
       title: 'Reasoning effort',
+      dynamic: true,
       options: optionTitles(reasoningEffortSchema, {
         low: 'Low',
         medium: 'Medium',
@@ -766,10 +776,12 @@ export const llmCallConfigSchema = z
     // save.
     outputMode: presented(outputModeSchema.optional(), {
       title: 'Output mode',
+      dynamic: { literalOnly: "It decides this step's outputs when the pipeline is saved." },
       options: optionTitles(outputModeSchema, { text: 'Text', structured: 'Structured' }),
     }),
     outputSchema: presented(llmOutputSchemaSchema.optional(), {
       title: 'Output schema',
+      dynamic: { literalOnly: "It decides this step's outputs when the pipeline is saved." },
     }),
     // L10a tool surface — the local pure-tool contract. `tools` declares the
     // callable tools (deferred-eval `${tool.args.*}` expressions — see the
@@ -779,9 +791,11 @@ export const llmCallConfigSchema = z
     // at save.
     tools: presented(llmToolsArraySchema.optional(), {
       title: 'Tool definitions',
+      dynamic: { literalOnly: 'The tool loop is checked when the pipeline is saved.' },
     }),
     toolChoice: presented(llmToolChoiceSchema.optional(), {
       title: 'Tool choice',
+      dynamic: { literalOnly: 'The tool loop is checked when the pipeline is saved.' },
       options: optionTitles(llmToolChoiceSchema, {
         auto: 'Model decides',
         required: 'Must call a tool',
@@ -793,6 +807,7 @@ export const llmCallConfigSchema = z
     // `refineLlmToolsCoupling` rule below.
     maxToolIterations: presented(maxToolIterationsSchema.optional(), {
       title: 'Max tool rounds',
+      dynamic: { literalOnly: 'The tool loop is checked when the pipeline is saved.' },
       description: 'How many tool round trips one attempt may spend. Defaults to 1.',
     }),
     // L12 conversation surface — multi-turn via STATELESS DATAFLOW (open
@@ -810,6 +825,7 @@ export const llmCallConfigSchema = z
     // reference flyout, and does not check that text against this array type.
     history: presented(authoredAsExpression(z.array(llmMessageSchema)).optional(), {
       title: 'History',
+      dynamic: true,
       description:
         "A whole ${} expression giving earlier turns, e.g. another step's messages output.",
     }),
@@ -821,6 +837,7 @@ export const llmCallConfigSchema = z
     // gate and the dispatch-time emission gate can never disagree about opt-in.
     emitMessages: presented(z.boolean().optional(), {
       title: 'Emit transcript',
+      dynamic: { literalOnly: "It decides this step's outputs when the pipeline is saved." },
       description:
         'Adds a messages output holding the whole conversation. Not with structured output.',
     }),
@@ -842,6 +859,7 @@ export const llmCallConfigSchema = z
     // tools once per tool-loop round (#605).
     capture: presented(llmCaptureModeSchema.optional(), {
       title: 'Capture level',
+      dynamic: true,
       description:
         'Metadata only keeps lengths and hashes; Full text also keeps the text. Defaults to Metadata only.',
       options: optionTitles(llmCaptureModeSchema, { metadata: 'Metadata only', full: 'Full text' }),
@@ -861,6 +879,7 @@ export const llmCallConfigSchema = z
     // text) and an `agent_cli`-bound node. Ollama records `message.thinking`.
     captureReasoning: presented(z.boolean().optional(), {
       title: 'Capture reasoning trace',
+      dynamic: { literalOnly: 'It is checked with Capture level when the pipeline is saved.' },
       description: "Also records the model's reasoning summary. Needs Capture level full.",
     }),
   })

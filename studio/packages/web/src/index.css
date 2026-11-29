@@ -5541,6 +5541,23 @@ textarea[data-grow='edit'],
   font-family: var(--font-mono);
 }
 
+/* #1573 S3 — ADF's "Add dynamic content": ƒx beside a typed field's label.
+   Pressed, the field is one line of `${}` text; the state is carried by
+   `aria-pressed` and by an accent border, not by colour alone. Disabled on a
+   literal-only field, whose reason is in the field's `?`. */
+.fx-toggle {
+  min-height: var(--control-h);
+  padding: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  font-style: italic;
+}
+
+.fx-toggle[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 .row-table .expression-picker-toggle {
   align-self: stretch;
   font-family: var(--font-mono);

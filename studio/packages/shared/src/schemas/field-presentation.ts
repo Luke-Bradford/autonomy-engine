@@ -67,7 +67,19 @@ export interface FieldPresentation {
    * a value added to the enum without a name fails the typecheck.
    */
   readonly options?: Readonly<Record<string, string>>;
+  /**
+   * #1573 S3 — whether the field takes ADF's "Add dynamic content": `true` when
+   * a `${}` may stand for its value, decided at dispatch, or `literalOnly` with
+   * the reason it may not (it names something, decides which fields apply, or
+   * is read when the pipeline is saved). The form's ƒx toggle and the save gate
+   * (`activity-config-check.ts`) both read it, and every activity config field
+   * declares one (`catalog/__tests__/dynamic-declarations.test.ts`).
+   */
+  readonly dynamic?: FieldDynamic;
 }
+
+/** #1573 S3 — a field's dynamic-content declaration: see `FieldPresentation.dynamic`. */
+export type FieldDynamic = true | { readonly literalOnly: string };
 
 /**
  * #1396 — the display name of every VALUE TYPE a picker offers: a parameter,
@@ -101,6 +113,7 @@ export interface FieldLabel {
   readonly description?: string;
   readonly unit?: string;
   readonly options?: Readonly<Record<string, string>>;
+  readonly dynamic?: FieldDynamic;
 }
 
 export const fieldPresentation = z.registry<FieldPresentation>();
@@ -151,7 +164,37 @@ export function fieldLabelOf(schema: unknown): FieldLabel | undefined {
     ...(entry.description !== undefined && { description: entry.description }),
     ...(entry.unit !== undefined && { unit: entry.unit }),
     ...(entry.options !== undefined && { options: entry.options }),
+    ...(entry.dynamic !== undefined && { dynamic: entry.dynamic }),
   };
+}
+
+/**
+ * #1573 S3 — a field's dynamic-content declaration, read the way the form reads
+ * its label: from the outermost layer that carries one. `undefined` when the
+ * field declares none, which the catalog's declaration test refuses.
+ */
+export function fieldDynamicOf(schema: unknown): FieldDynamic | undefined {
+  return outermostLabel(schema)?.dynamic;
+}
+
+/**
+ * #1573 S3 — the names of every field in `shape` with no dynamic-content
+ * declaration, or whose literal-only reason is blank: what the catalog's
+ * declaration test walks.
+ */
+export function undeclaredDynamicFields(shape: Readonly<Record<string, unknown>>): string[] {
+  return Object.entries(shape)
+    .filter(([, field]) => {
+      const dynamic = fieldDynamicOf(field);
+      return dynamic === undefined || (dynamic !== true && !/\S/.test(dynamic.literalOnly));
+    })
+    .map(([name]) => name);
+}
+
+/** #1573 S3 — why a field may not hold a `${}`, or `undefined` when it may. */
+export function literalOnlyReason(schema: unknown): string | undefined {
+  const dynamic = fieldDynamicOf(schema);
+  return typeof dynamic === 'object' ? dynamic.literalOnly : undefined;
 }
 
 /**

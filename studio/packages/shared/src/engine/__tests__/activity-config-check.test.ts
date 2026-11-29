@@ -5,6 +5,7 @@ import type { ActivityCatalog, ActivityCatalogEntry } from '../../catalog/types.
 import { catalog } from '../../catalog/registry.js';
 import { activityNodeErrors } from '../activity-config-check.js';
 import { validatePipelineDoc } from '../validate-pipeline.js';
+import { presented } from '../../schemas/field-presentation.js';
 
 // #1480 — the save-time half of the dispatch-time config parse: a version that
 // saves must be one the adapter will accept, so the two read ONE schema.
@@ -218,5 +219,78 @@ describe('validatePipelineDoc carries the check (#1480)', () => {
     const issues = validatePipelineDoc(doc);
     expect(issues.some((i) => i.startsWith("node 'n1': type: unknown activity type"))).toBe(true);
     expect(issues.some((i) => i.startsWith("node 'c': config.mode: "))).toBe(true);
+  });
+});
+
+// #1573 S3 — ADF's "Add dynamic content". A field declared dynamic in the
+// catalog (`presented({ dynamic: true })`) saves with a `${}` standing for its
+// value; one declared literal-only refuses it, with the catalog's own reason.
+describe('dynamic-content declarations at save (#1573 S3)', () => {
+  const doc = (n: Node) => ({
+    params: [{ name: 'mode', type: 'string' as const, required: false, default: 'append' }],
+    edges: [],
+    variables: [],
+    containers: [],
+    nodes: [{ ...n, position: { x: 0, y: 0 } }],
+  });
+
+  it("saves Copy's Write behaviour as ${params.mode}", () => {
+    expect(validatePipelineDoc(doc(node('copy', { ...goodCopy, mode: '${params.mode}' })))).toEqual(
+      [],
+    );
+  });
+
+  it('saves Wait time as ${add(1, 2)}', () => {
+    expect(validatePipelineDoc(doc(node('wait', { seconds: '${add(1, 2)}' })))).toEqual([]);
+  });
+
+  it.each([
+    ['copy_files', { sourcePath: 'in', load: '${params.mode}' }, 'load', 'It decides which'],
+    ['script', { blocks: '${params.mode}' }, 'blocks', 'SQL stays literal.'],
+    [
+      'http_request',
+      { url: 'https://example.test', secretHeaders: '${params.mode}' },
+      'secretHeaders',
+      'It names secrets from the Secrets page',
+    ],
+  ] as const)('refuses a ${} in %s %s, a literal-only field', (type, config, field, reason) => {
+    expect(activityNodeErrors(node(type, config))).toEqual([
+      expect.stringContaining(`node 'n1': config.${field}: ${reason}`),
+    ]);
+  });
+
+  it('refuses a ${} written inside a literal-only string, not only a whole one', () => {
+    expect(
+      activityNodeErrors(node('llm_call', { prompt: 'hi', outputMode: 'te${params.mode}' })),
+    ).toEqual([expect.stringContaining("node 'n1': config.outputMode: It decides this step's")]);
+  });
+
+  it('leaves expressions inside a literal-only row list to its own rules', () => {
+    expect(
+      activityNodeErrors(
+        node('set_variable', {
+          operation: 'return',
+          returnValues: [{ key: 'k', type: 'string', content: '${params.mode}' }],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('reads the declaration from the catalog it is given', () => {
+    const entry = catalog.get('wait') as ActivityCatalogEntry;
+    const literalWait: ActivityCatalog = new Map([
+      [
+        'wait',
+        {
+          ...entry,
+          configSchema: z.object({
+            seconds: presented(z.string(), { title: 'Wait', dynamic: { literalOnly: 'fixed' } }),
+          }),
+        },
+      ],
+    ]);
+    expect(activityNodeErrors(node('wait', { seconds: '${params.s}' }), literalWait)).toEqual([
+      "node 'n1': config.seconds: fixed",
+    ]);
   });
 });

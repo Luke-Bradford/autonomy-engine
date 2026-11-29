@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getActivity, type ConnectionKind } from '@autonomy-studio/shared';
 import { BASE_NODES, benchFile, benchPath, openBench, type Bench } from '../bench.js';
-import { dynamicFields } from '../dynamic-fields.js';
+import { dynamicFields, LITERAL_ONLY_CELLS, literalOnlyFields } from '../dynamic-fields.js';
 
 /**
  * #1574 OR39 — the ACTIVITY × DYNAMIC FIELD matrix.
@@ -114,20 +114,6 @@ export const DYNAMIC_VALUES: Record<string, FieldCell> = {
   'web.whenOverLimit': { value: 'truncate' },
 };
 
-/**
- * Text fields the save gate keeps LITERAL by a rule of its own rather than by
- * the `literalText` tag, so the schema derivation counts them dynamic. Each
- * cell pins the refusal and its reason; the dynamic-field ticket decides
- * whether they become dynamic (and then they move to `DYNAMIC_VALUES`).
- */
-export const LITERAL_BY_RULE: Record<string, RegExp> = {
-  // It decides which other fields apply, so it cannot wait for run time.
-  'copy_files.load': /Load stays literal/,
-  // `validateDoc`'s hand-written llm_call rules read the raw value.
-  'llm_call.outputMode': /outputMode: Invalid option/,
-  'llm_call.toolChoice': /toolChoice: Invalid option/,
-};
-
 /** The kind each activity's cells run on: its first, never postgres (fs/sqlite carry no secret). */
 function kindFor(activity: string): ConnectionKind {
   const kinds = getActivity(activity)?.connectionKinds ?? [];
@@ -137,10 +123,14 @@ function kindFor(activity: string): ConnectionKind {
 }
 
 describe('every dynamic field has a cell', () => {
-  it('names a run value (or a pinned refusal) for every derived dynamic field, and none stale', () => {
-    const covered = [...Object.keys(DYNAMIC_VALUES), ...Object.keys(LITERAL_BY_RULE)];
-    expect(covered.sort()).toEqual(dynamicFields());
-    expect(new Set(covered).size).toBe(covered.length);
+  it('names a run value for every dynamic field, and none stale', () => {
+    expect(Object.keys(DYNAMIC_VALUES).sort()).toEqual(dynamicFields());
+  });
+
+  // #1573 S3 — a pinned refusal is for a field the catalog declares literal-only.
+  it('pins refusals only on literal-only fields', () => {
+    const literal = literalOnlyFields();
+    expect(Object.keys(LITERAL_ONLY_CELLS).filter((id) => !literal.includes(id))).toEqual([]);
   });
 });
 
@@ -161,14 +151,14 @@ const nodeWithExpression = async (activity: string, field: string, extra = {}) =
 };
 const V_PARAM = [{ name: 'v', type: 'string', required: true }];
 
-describe.each(Object.keys(LITERAL_BY_RULE).sort())('dynamic/%s', (id) => {
+describe.each(Object.keys(LITERAL_ONLY_CELLS).sort())('dynamic/%s', (id) => {
   const [activity, field] = id.split('.') as [string, string];
   it(`dynamic/${id} — the save gate keeps it literal, saying why`, async () => {
     const save = bench.h.createPipeline({
       params: V_PARAM,
       nodes: [await nodeWithExpression(activity, field)],
     });
-    await expect(save).rejects.toThrow(LITERAL_BY_RULE[id]!);
+    await expect(save).rejects.toThrow(LITERAL_ONLY_CELLS[id]!);
   });
 });
 

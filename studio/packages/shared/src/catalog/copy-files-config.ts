@@ -55,6 +55,7 @@ export const COPY_MAX_PARALLEL_COPIES = DELETE_MAX_CONCURRENT;
 export const parallelCopiesField = (description: string) =>
   presented(z.number().int().min(1).max(COPY_MAX_PARALLEL_COPIES).default(1), {
     title: 'Degree of copy parallelism',
+    dynamic: true,
     description,
   });
 
@@ -138,6 +139,7 @@ export const copyFilesConfigSchema = z
   .object({
     pathType: presented(pathTypeSchema.default('folder'), {
       title: 'Path type',
+      dynamic: true,
       description:
         'File copies one file. Folder copies the files in a folder that match the wildcard. File list copies the files named in a text file. Inline content writes the Content box as one file.',
       options: optionTitles(pathTypeSchema, {
@@ -151,6 +153,7 @@ export const copyFilesConfigSchema = z
     // superRefine still requires it for File, Folder and File list.
     sourcePath: presented(singleLine(z.string()).min(1).optional(), {
       title: 'Source path',
+      dynamic: true,
       description: `The file, or the folder to copy from. With a file list, the folder its paths are relative to. ${IN_ROOTS}`,
     }),
     // #1600 OR41 C2a — catalogue §4.1's Inline source: text written as it is,
@@ -158,20 +161,24 @@ export const copyFilesConfigSchema = z
     // as Write file did. Multi-line, and dynamic content like any text field.
     content: presented(z.string().optional(), {
       title: 'Content',
+      dynamic: true,
       description:
         "Inline content only. The text to write, as UTF-8, to the file named under Sink. It may hold dynamic content, such as an earlier activity's output.",
     }),
     wildcard: presented(singleLine(z.string()).min(1).default('*'), {
       title: 'Wildcard',
+      dynamic: true,
       description:
         'Folder only. Matches file names: * is any run of characters, ? is one character.',
     }),
     fileListPath: presented(singleLine(z.string()).min(1).optional(), {
       title: 'File list path',
+      dynamic: true,
       description: `File list only. A text file with one path per line, relative to the source path. ${IN_ROOTS}`,
     }),
     recursive: presented(z.boolean().default(true), {
       title: 'Include subfolders',
+      dynamic: true,
       description: 'Folder only. Also copies matching files in every subfolder.',
     }),
     // #1600 OR41 C5b — catalogue §4.1's Load, first on the Source tab. ADF's
@@ -179,6 +186,7 @@ export const copyFilesConfigSchema = z
     // (https://learn.microsoft.com/azure/data-factory/tutorial-incremental-copy-lastmodified-copy-data-tool).
     load: presented(copyLoadSchema.default('full'), {
       title: 'Load',
+      dynamic: { literalOnly: 'It decides which fields apply.' },
       description:
         'Incremental copies only the files created, changed or moved in since the last ' +
         'successful run; the first run copies every file. Each source and sink folder ' +
@@ -192,6 +200,7 @@ export const copyFilesConfigSchema = z
     modifiedEnd: instant('Modified before', 'Only files last modified before this UTC time.'),
     afterCopy: presented(afterCopySchema.default('keep'), {
       title: 'After copy',
+      dynamic: true,
       description:
         'What happens to each source file once it is copied. Delete and Move need writes allowed on the source connection.',
       options: optionTitles(afterCopySchema, {
@@ -202,19 +211,23 @@ export const copyFilesConfigSchema = z
     }),
     moveTo: presented(singleLine(z.string()).min(1).optional(), {
       title: 'Move to',
+      dynamic: true,
       description: `Move only. The folder each source file moves to, keeping its subfolders. ${IN_ROOTS}`,
     }),
     sinkFolder: presented(singleLine(z.string()).min(1).optional(), {
       title: 'Sink folder',
+      dynamic: true,
       description: `The folder files are written to. Empty means the connection's first allowed folder. ${IN_ROOTS}`,
     }),
     sinkFileName: presented(singleLine(z.string()).min(1).optional(), {
       title: 'File name',
+      dynamic: true,
       description:
         'For one file or a merge: the name to write, which may include subfolders. Empty keeps the source name.',
     }),
     copyBehavior: presented(copyBehaviorSchema.default('preserve'), {
       title: 'Copy behaviour',
+      dynamic: true,
       description:
         'Preserve keeps the source subfolders, Flatten writes every file into the folder, Merge joins every file into one.',
       options: optionTitles(copyBehaviorSchema, {
@@ -225,6 +238,7 @@ export const copyFilesConfigSchema = z
     }),
     ifExists: presented(ifExistsSchema.default('overwrite'), {
       title: 'If file exists',
+      dynamic: true,
       options: optionTitles(ifExistsSchema, {
         overwrite: 'Overwrite',
         skip: 'Skip',
@@ -237,11 +251,13 @@ export const copyFilesConfigSchema = z
     // fails whatever they say. Literal, like every boolean today (OR38 #1573).
     skipMissingFiles: presented(z.boolean().default(true), {
       title: 'Skip missing files',
+      dynamic: true,
       description:
         'Folder or file list only. Skips and logs a file or subfolder removed by someone else during the copy, instead of failing. A file-list line naming a file that is not there still fails.',
     }),
     skipForbiddenFiles: presented(z.boolean().default(false), {
       title: 'Skip forbidden files',
+      dynamic: true,
       description:
         'Folder or file list only. Skips and logs a file or subfolder the connection is not permitted to read, instead of failing.',
     }),
@@ -253,6 +269,7 @@ export const copyFilesConfigSchema = z
     // mode's *After copy* (`activity-labels.test.ts`).
     validateDataConsistency: presented(z.boolean().default(false), {
       title: 'Verify copied files',
+      dynamic: true,
       description:
         'Checks that each file did not change while it was copied, and that the file ' +
         'written is the size read. If not, the copy fails and that file is not written. ' +
@@ -260,6 +277,7 @@ export const copyFilesConfigSchema = z
     }),
     skipInconsistentFiles: presented(z.boolean().default(false), {
       title: 'Skip inconsistent files',
+      dynamic: true,
       description:
         'Folder or file list, with Verify copied files. Skips and logs a file that changed ' +
         'while it was copied, instead of failing.',
