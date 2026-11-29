@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { sharedKeyAuthorization } from '../connectors/azure-blob-client.js';
 
@@ -14,7 +15,9 @@ import { sharedKeyAuthorization } from '../connectors/azure-blob-client.js';
  * directory's own properties. It CHECKS every request's authorisation — a Shared Key signature
  * against the one account key it holds, or a SAS token's `sig` against the one
  * token it issued — so a wrong secret is refused as Azure refuses it (403
- * `AuthenticationFailed`).
+ * `AuthenticationFailed`). For a service principal (#1404 S4f) it also serves
+ * Entra ID's client-credentials token endpoint at `/<tenant>/oauth2/v2.0/token`
+ * and honours the bearer tokens it issued until they expire.
  *
  * It recomputes the Shared Key signature with the client's own signer, so on
  * its own it proves the request is consistent, not that Azure would accept it.
@@ -30,6 +33,10 @@ export const FAKE_AZURE_BLOB_KEY = Buffer.from('fake-azure-account-key/with+spec
 );
 /** The one SAS token it honours; its `sig` has characters a URL must encode. */
 export const FAKE_AZURE_BLOB_SAS = 'sv=2021-08-06&ss=b&srt=co&sp=rl&sig=fake%2Bsas%2Fsig%3D';
+/** #1404 S4f — the tenant its sign-in endpoint serves. */
+export const FAKE_AZURE_TENANT = 'fake-tenant.onmicrosoft.com';
+/** #1404 S4f — the client secret of every service principal it knows. */
+export const FAKE_AZURE_CLIENT_SECRET = 'fake~client.secret_with+specials';
 
 export interface FakeAzureBlob {
   /** The endpoint a connection's `endpoint` names: the account's path-style root. */
@@ -48,8 +55,20 @@ export interface FakeAzureBlob {
   uncommittedBlocks(name: string): number;
   /** Answer the next request (the next with `method`, when named) with this status and Azure error code instead. */
   failNext(status: number, code: string, method?: string): void;
-  /** Every request's method, URL path and `comp` query value (`''` for none), in order. */
+  /** Every Blob request's method, URL path and `comp` query value (`''` for none), in order. */
   readonly requests: { readonly method: string; readonly path: string; readonly comp: string }[];
+  /** #1404 S4f — the sign-in endpoint a connection's `authorityHost` names. */
+  readonly authority: string;
+  /** #1404 S4f — the tenant it signs in to. */
+  readonly tenant: string;
+  /** #1404 S4f — let a service principal with this client ID sign in. */
+  registerClient(clientId: string): void;
+  /** #1404 S4f — how many token requests it has answered. */
+  readonly tokenRequests: number;
+  /** #1404 S4f — the lifetime, in seconds, of the tokens it issues from now on. */
+  tokenLifetime(seconds: number): void;
+  /** #1404 S4f — answer the next token request with this status. */
+  failNextToken(status: number): void;
   close(): Promise<void>;
 }
 
@@ -92,14 +111,21 @@ async function bodyOf(req: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-/** Whether the request carries a Shared Key signature or the SAS this server issued. */
-function authorised(req: IncomingMessage, url: URL): boolean {
+/**
+ * Whether the request carries a Shared Key signature, the SAS this server
+ * issued, or a bearer token its sign-in endpoint issued and has not expired.
+ */
+function authorised(req: IncomingMessage, url: URL, tokens: Map<string, number>): boolean {
   if (url.searchParams.has('sig')) {
     const expected = new URLSearchParams(FAKE_AZURE_BLOB_SAS).get('sig');
     return url.searchParams.get('sig') === expected;
   }
   const authorization = req.headers.authorization;
   if (authorization === undefined) return false;
+  if (authorization.startsWith('Bearer ')) {
+    const expires = tokens.get(authorization.slice('Bearer '.length));
+    return expires !== undefined && expires > Date.now();
+  }
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(req.headers)) {
     if (name.startsWith('x-ms-') || SIGNED_HEADERS.has(name)) {
@@ -186,6 +212,12 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
   const staged = new Map<string, Map<string, Buffer>>();
   const requests: { method: string; path: string; comp: string }[] = [];
   let failure: { status: number; code: string; method: string | undefined } | undefined;
+  /** S4f — issued bearer tokens by their expiry (epoch ms), and the clients that may sign in. */
+  const tokens = new Map<string, number>();
+  const clients = new Set<string>();
+  let tokenRequests = 0;
+  let lifetime = 3600;
+  let tokenFailure: number | undefined;
 
   const server = createServer((req, res) => {
     void serve(req, res).catch((err: unknown) => {
@@ -193,8 +225,62 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
     });
   });
 
+  /** #1404 S4f — Entra ID's client-credentials token endpoint, as it answers. */
+  async function signIn(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    tokenRequests += 1;
+    const form = new URLSearchParams((await bodyOf(req)).toString('utf8'));
+    const refuse = (status: number, error: string, description: string): void => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error,
+          error_description: `${description}\r\nTrace ID: 0000\r\nCorrelation ID: 0000\r\nTimestamp: ${new Date().toISOString()}`,
+          error_codes: [Number(/AADSTS(\d+)/.exec(description)?.[1] ?? 0)],
+        }),
+      );
+    };
+    if (tokenFailure !== undefined) {
+      const status = tokenFailure;
+      tokenFailure = undefined;
+      refuse(status, 'temporarily_unavailable', 'AADSTS90033: A transient error has occurred.');
+      return;
+    }
+    if (
+      req.method !== 'POST' ||
+      !String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded') ||
+      form.get('grant_type') !== 'client_credentials' ||
+      form.get('scope') !== 'https://storage.azure.com/.default'
+    ) {
+      refuse(400, 'invalid_request', 'AADSTS900144: The request body is not as expected.');
+      return;
+    }
+    if (!clients.has(form.get('client_id') ?? '')) {
+      refuse(400, 'unauthorized_client', 'AADSTS700016: Application not found in the directory.');
+      return;
+    }
+    if (form.get('client_secret') !== FAKE_AZURE_CLIENT_SECRET) {
+      refuse(401, 'invalid_client', 'AADSTS7000215: Invalid client secret provided.');
+      return;
+    }
+    const token = `fake-token-${randomUUID()}`;
+    tokens.set(token, Date.now() + lifetime * 1000);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        token_type: 'Bearer',
+        expires_in: lifetime,
+        ext_expires_in: lifetime,
+        access_token: token,
+      }),
+    );
+  }
+
   async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
+    if (url.pathname === `/${FAKE_AZURE_TENANT}/oauth2/v2.0/token`) {
+      await signIn(req, res);
+      return;
+    }
     const comp = url.searchParams.get('comp') ?? '';
     requests.push({ method: req.method ?? 'GET', path: url.pathname, comp });
     if (failure !== undefined && (failure.method === undefined || failure.method === req.method)) {
@@ -203,7 +289,7 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
       xmlError(res, status, code, 'injected by the test');
       return;
     }
-    if (!authorised(req, url)) {
+    if (!authorised(req, url, tokens)) {
       xmlError(
         res,
         403,
@@ -342,6 +428,20 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
       failure = { status, code, method };
     },
     requests,
+    authority: `http://127.0.0.1:${port}`,
+    tenant: FAKE_AZURE_TENANT,
+    registerClient(clientId) {
+      clients.add(clientId);
+    },
+    get tokenRequests() {
+      return tokenRequests;
+    },
+    tokenLifetime(seconds) {
+      lifetime = seconds;
+    },
+    failNextToken(status) {
+      tokenFailure = status;
+    },
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.closeAllConnections();

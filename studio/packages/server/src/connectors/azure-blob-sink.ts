@@ -83,7 +83,7 @@ export async function writeAzureBlobDatasetRows(
   if (write.secret === null || write.secret === '') {
     throw new DatasetIoError(
       'permanent',
-      'the azure_blob sink connection has no secret — bind the account key or the SAS token as the connection secret',
+      'the azure_blob sink connection has no secret — bind the account key, the SAS token or the client secret as the connection secret',
     );
   }
 

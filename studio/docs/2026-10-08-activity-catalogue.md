@@ -565,7 +565,7 @@ Mapping   [Import schemas] [+ New mapping] [Clear] [Reset]                      
 - **What works, and what is refused,** is S3d's list above. The refusals name the stores in the copy.
 - **Azure differences:**
   - An ADLS Gen2 directory is not a file. Named as a source File it does not exist, and a Folder source's listing leaves it out.
-  - A blob is read with the account key or a SAS token, as the connection's Auth says. A 403 or 404 on one blob of a Folder is skipped under Skip forbidden files or Skip missing files, as on S3.
+  - A blob is read with the account key, a SAS token or a service principal's token, as the connection's Auth says. A 403 or 404 on one blob of a Folder is skipped under Skip forbidden files or Skip missing files, as on S3.
   - azure_blob → azure_blob onto its own blob is refused, by endpoint, container and name.
 - `CATALOG_VERSION` 88→89: a pre-S4e build refuses a Files as-is copy bound to an azure_blob connection.
 

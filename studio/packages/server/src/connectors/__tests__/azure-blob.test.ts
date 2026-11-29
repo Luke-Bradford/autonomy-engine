@@ -11,6 +11,7 @@ import {
 import {
   FAKE_AZURE_BLOB_KEY,
   FAKE_AZURE_BLOB_SAS,
+  FAKE_AZURE_CLIENT_SECRET,
   type FakeAzureBlob,
 } from '../../conformance/fake-azure-blob.js';
 import { createHarness, onlyOutputs, type Harness } from '../../conformance/harness.js';
@@ -299,6 +300,105 @@ describe('#1404 OR13 S4a — wildcard paths on Azure Blob', () => {
     await expect(
       azureBlobListFolder(target(), `${prefix}/q/`, { maxEntries: 2, signal: undefined }),
     ).rejects.toMatchObject({ kind: 'permanent' });
+  });
+});
+
+describe('#1404 OR13 S4f — service principal sign-in on Azure Blob', () => {
+  /** A connection that signs in as the fake's service principal, with a client ID of its own. */
+  async function principal(secret = FAKE_AZURE_CLIENT_SECRET) {
+    const clientId = `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`;
+    blob.registerClient(clientId);
+    return connection(secret, {
+      auth: 'service_principal',
+      tenantId: blob.tenant,
+      clientId,
+      authorityHost: blob.authority,
+    });
+  }
+
+  it('passes its probe and copies a CSV, signing in once for both', async () => {
+    const { prefix, config, connectionId } = await principal();
+    blob.put(`${prefix}/people.csv`, CSV);
+    const before = blob.tokenRequests;
+    expect(await azureBlobAdapter.testConnection(config, FAKE_AZURE_CLIENT_SECRET)).toEqual({
+      ok: true,
+      probed: 'liveness',
+    });
+    const { result, readBack } = await copyFrom(connectionId, { path: 'people.csv' });
+    expect(onlyOutputs(result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3 });
+    expect((await readBack()).map((r) => r.name)).toEqual(CANONICAL_ROWS.map((r) => r.name));
+    expect(blob.tokenRequests - before).toBe(1);
+  });
+
+  it('signs in again once a token is within five minutes of expiry', async () => {
+    const { config } = await principal();
+    blob.tokenLifetime(240);
+    try {
+      const before = blob.tokenRequests;
+      await azureBlobAdapter.testConnection(config, FAKE_AZURE_CLIENT_SECRET);
+      await azureBlobAdapter.testConnection(config, FAKE_AZURE_CLIENT_SECRET);
+      expect(blob.tokenRequests - before).toBe(2);
+    } finally {
+      blob.tokenLifetime(3600);
+    }
+  });
+
+  it('fails a wrong client secret as permanent, naming the Entra code and not the secret', async () => {
+    const { config } = await principal();
+    const wrong = 'wrong~client~secret~value';
+    const before = blob.requests.length;
+    const result = await azureBlobAdapter.testConnection(config, wrong);
+    expect(result.ok).toBe(false);
+    const error = (result as { error: string }).error;
+    expect(error).toContain('AADSTS7000215');
+    expect(error).not.toContain(wrong);
+    expect(error).not.toContain('Trace ID');
+    // No Blob request is sent without a token.
+    expect(blob.requests.length).toBe(before);
+
+    const { config: cfg } = await principal();
+    await expect(
+      azureBlobBytes(
+        target({
+          auth: 'service_principal',
+          secret: wrong,
+          tenantId: blob.tenant,
+          clientId: String(cfg['clientId']),
+          authorityHost: blob.authority,
+        }),
+        'x.csv',
+        undefined,
+      ).next(),
+    ).rejects.toMatchObject({ kind: 'permanent' });
+  });
+
+  it('classifies a sign-in service fault as transient', async () => {
+    const { config: cfg } = await principal();
+    blob.failNextToken(503);
+    await expect(
+      azureBlobBytes(
+        target({
+          auth: 'service_principal',
+          secret: FAKE_AZURE_CLIENT_SECRET,
+          tenantId: blob.tenant,
+          clientId: String(cfg['clientId']),
+          authorityHost: blob.authority,
+        }),
+        'x.csv',
+        undefined,
+      ).next(),
+    ).rejects.toMatchObject({ kind: 'transient' });
+  });
+
+  it('refuses a service principal with no tenant, before any request', async () => {
+    const { config } = await principal();
+    const rest: Record<string, unknown> = { ...config };
+    delete rest['tenantId'];
+    const before = blob.tokenRequests;
+    const result = await azureBlobAdapter.testConnection(rest, FAKE_AZURE_CLIENT_SECRET);
+    expect(result).toMatchObject({ ok: false });
+    expect((result as { error: string }).error).toContain('tenant');
+    expect(blob.tokenRequests).toBe(before);
   });
 });
 
