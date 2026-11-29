@@ -34,6 +34,7 @@ import {
   postgresConnectionConfigSchema,
   s3ConnectionConfigSchema,
   azureBlobConnectionConfigSchema,
+  gcsConnectionConfigSchema,
   quotaActivityTypeSchema,
 } from './connection-config.js';
 
@@ -68,6 +69,7 @@ describe('connection config catalog', () => {
       },
       s3: { region: 'us-east-1', bucket: 'landing', accessKeyId: 'example-key-id' },
       azure_blob: { account: 'landingacct', container: 'landing' },
+      gcs: { bucket: 'landing' },
     };
     for (const kind of CONNECTION_KINDS) {
       expect(connectionConfigSchema(kind).safeParse(samples[kind]).success).toBe(true);
@@ -245,6 +247,7 @@ describe('#1119 M4 — the sqlite store connection', () => {
     expect(CONNECTION_KINDS.indexOf('postgres')).toBe(7);
     expect(CONNECTION_KINDS.indexOf('s3')).toBe(8);
     expect(CONNECTION_KINDS.indexOf('azure_blob')).toBe(9);
+    expect(CONNECTION_KINDS.indexOf('gcs')).toBe(10);
   });
 
   it('needs both an allowlist and a path', () => {
@@ -576,5 +579,43 @@ describe('#1404 OR13 S4 — the azure_blob store connection', () => {
       expect(isNonOverridableConnectionConfigKey('azure_blob', key)).toBe(true);
     }
     expect(isNonOverridableConnectionConfigKey('azure_blob', 'timeoutMs')).toBe(false);
+  });
+});
+
+describe('#1404 OR13 S5 — the gcs store connection', () => {
+  const emulator = {
+    bucket: 'landing',
+    prefix: 'team-a/',
+    endpoint: 'http://127.0.0.1:4443',
+  };
+
+  it('accepts an emulator-style config, and a bare bucket', () => {
+    expect(gcsConnectionConfigSchema.safeParse(emulator).success).toBe(true);
+    expect(gcsConnectionConfigSchema.safeParse({ bucket: 'in.2026.example.com' }).success).toBe(
+      true,
+    );
+  });
+
+  it('refuses a config with no bucket, or a bucket Google would not name', () => {
+    expect(gcsConnectionConfigSchema.safeParse({ prefix: 'a/' }).success).toBe(false);
+    for (const bucket of ['', 'ab', 'Upper', '-lead', 'trail_', 'a/b', 'has space']) {
+      expect(gcsConnectionConfigSchema.safeParse({ ...emulator, bucket }).success).toBe(false);
+    }
+  });
+
+  it('refuses a bad endpoint and a prefix that could climb out', () => {
+    for (const endpoint of ['gcs:4443', 'ftp://gcs', 'not a url']) {
+      expect(gcsConnectionConfigSchema.safeParse({ ...emulator, endpoint }).success).toBe(false);
+    }
+    for (const prefix of ['/abs', '../up', 'a/../b', 'a\\b']) {
+      expect(gcsConnectionConfigSchema.safeParse({ ...emulator, prefix }).success).toBe(false);
+    }
+  });
+
+  it('closes every key that names the store or a permission', () => {
+    for (const key of ['bucket', 'prefix', 'endpoint', 'writable']) {
+      expect(isNonOverridableConnectionConfigKey('gcs', key)).toBe(true);
+    }
+    expect(isNonOverridableConnectionConfigKey('gcs', 'timeoutMs')).toBe(false);
   });
 });

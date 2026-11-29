@@ -12,6 +12,7 @@ import { createSupervisor } from '../../workers/process-supervisor.js';
 import {
   CANONICAL_ROWS,
   benchAzureBlob,
+  benchGcs,
   benchS3,
   needsPostgres,
   postgresAvailable,
@@ -198,6 +199,22 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
     'dataset:preview': { dataset: 'preview' },
     'dataset:schema': { dataset: 'schema' },
   },
+  // #1404 S5a — against the in-process fake GCS (`fake-gcs.ts`), which checks
+  // the signed sign-in; `gcs.test.ts` has the live emulator block.
+  gcs: {
+    'probe:draft': { probe: 'draft', probed: 'liveness' },
+    'probe:saved': { probe: 'saved', probed: 'liveness' },
+    'activity:copy': {
+      run: 'copy',
+      check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
+    },
+    'activity:lookup': {
+      run: 'lookup',
+      check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),
+    },
+    'dataset:preview': { dataset: 'preview' },
+    'dataset:schema': { dataset: 'schema' },
+  },
 };
 
 /** `<kind>/<capability>` for every cell in the table. */
@@ -316,7 +333,9 @@ async function savedConfig(
           ? FAKE_S3_CREDENTIALS.secretAccessKey
           : body.kind === 'azure_blob'
             ? FAKE_AZURE_BLOB_KEY
-            : undefined;
+            : body.kind === 'gcs'
+              ? (await benchGcs()).keyFile()
+              : undefined;
   return { config: body.config, ...(secret === undefined ? {} : { secret }) };
 }
 

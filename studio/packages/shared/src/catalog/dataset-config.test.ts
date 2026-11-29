@@ -512,6 +512,7 @@ describe('DATASET_CONNECTION_KINDS (#1145)', () => {
       'postgres',
       's3',
       'azure_blob',
+      'gcs',
     ]);
   });
 
@@ -523,6 +524,11 @@ describe('DATASET_CONNECTION_KINDS (#1145)', () => {
   it('lets a delimited dataset live on an azure_blob store (#1404 S4)', () => {
     expect(DATASET_CONNECTION_KINDS.delimited).toContain('azure_blob');
     expect(datasetConnectionKindAdvisory('delimited', 'azure_blob')).toBeNull();
+  });
+
+  it('lets a delimited dataset live on a gcs store (#1404 S5)', () => {
+    expect(DATASET_CONNECTION_KINDS.delimited).toContain('gcs');
+    expect(datasetConnectionKindAdvisory('delimited', 'gcs')).toBeNull();
   });
 
   it('agrees with the activity catalog about where a dataset kind lives', () => {

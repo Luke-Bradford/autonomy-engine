@@ -767,7 +767,11 @@
 // `service_principal`, with the `tenantId`, `clientId` and `authorityHost`
 // keys. A pre-S4f build refuses that auth value at the connection schema, so
 // such a connection is refused at import rather than half-loaded.
-export const CATALOG_VERSION = 90;
+// BUMP 90→91 for #1404 OR13 S5a: the `gcs` connection kind, and `copy` and
+// `lookup` gain it in `connectionKinds` (their source stores), for `delimited`
+// datasets on it. A pre-S5a build refuses the unknown kind at the connection
+// schema, so such a pipeline is refused at import rather than half-loaded.
+export const CATALOG_VERSION = 91;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

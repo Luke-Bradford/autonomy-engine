@@ -9,6 +9,7 @@ import { DEFAULT_POSTGRES_PORT } from '@autonomy-studio/shared';
 import { liveSuiteMustRun } from '../connectors/__tests__/live-postgres.js';
 import { buildXlsx, type CellSpec as Cell } from '../connectors/__tests__/xlsx-fixtures.js';
 import { FAKE_AZURE_BLOB_KEY, startFakeAzureBlob, type FakeAzureBlob } from './fake-azure-blob.js';
+import { startFakeGcs, type FakeGcs } from './fake-gcs.js';
 import { FAKE_S3_CREDENTIALS, FAKE_S3_REGION, startFakeS3, type FakeS3 } from './fake-s3.js';
 import type { Harness } from './harness.js';
 
@@ -414,6 +415,41 @@ export async function azureBlobStore(h: Harness): Promise<SinkStore> {
 }
 
 // ---------------------------------------------------------------------------
+// gcs — a fake GCS in this process (`fake-gcs.ts`), one per worker
+
+let fakeGcs: Promise<FakeGcs> | undefined;
+
+/** The worker's fake GCS, started on first use. */
+export function benchGcs(): Promise<FakeGcs> {
+  fakeGcs ??= startFakeGcs();
+  return fakeGcs;
+}
+
+/** A `gcs` connection config for the fake, confined under `prefix`. */
+export function benchGcsConfig(gcs: FakeGcs, prefix: string): Record<string, unknown> {
+  return { bucket: gcs.bucket, prefix, endpoint: gcs.endpoint };
+}
+
+/** A delimited source store on the fake GCS, under a prefix of its own (#1404 S5a). */
+export async function gcsStore(h: Harness): Promise<EndpointStore> {
+  const gcs = await benchGcs();
+  const prefix = unique('gcs');
+  const connectionId = await h.createConnection({
+    kind: 'gcs',
+    config: benchGcsConfig(gcs, prefix),
+    secret: gcs.keyFile(),
+  });
+  return {
+    connectionId,
+    async plant(fixture) {
+      const path = `${unique('src')}.csv`;
+      gcs.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
+      return { kind: 'delimited', config: fileConfig('delimited', path) };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // sqlite
 
 export async function sqliteStore(h: Harness): Promise<SinkStore> {
@@ -613,6 +649,7 @@ export const ENDPOINT_STORES: Record<string, (h: Harness) => Promise<EndpointSto
     asQuery(await postgresStore(h), (c) => `"${String(c['schema'])}"."${String(c['table'])}"`),
   's3:delimited': (h) => s3Store(h),
   'azure_blob:delimited': (h) => azureBlobStore(h),
+  'gcs:delimited': (h) => gcsStore(h),
 };
 
 /** Whether an endpoint needs the live postgres. */

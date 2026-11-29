@@ -47,6 +47,7 @@ const INVALID_CONFIGS: Record<ConnectionKind, unknown> = {
   s3: { region: 'us-east-1', bucket: '', accessKeyId: 'example-key-id' },
   // An EMPTY container, for the same reason.
   azure_blob: { account: 'landingacct', container: '' },
+  gcs: { bucket: '' },
 };
 
 /** The field each fixture above is refused ON — the issue's `path`. */
@@ -61,6 +62,7 @@ const FAULTED_FIELD: Record<ConnectionKind, string> = {
   postgres: 'host',
   s3: 'bucket',
   azure_blob: 'container',
+  gcs: 'bucket',
 };
 
 /**
@@ -81,6 +83,7 @@ const REFUSAL_PREFIX: Record<ConnectionKind, string> = {
   postgres: 'invalid postgres connection config: ',
   s3: 'invalid s3 connection config: ',
   azure_blob: 'invalid azure_blob connection config: ',
+  gcs: 'invalid gcs connection config: ',
 };
 
 const KINDS = Object.keys(CONNECTION_CONFIG_SCHEMAS) as ConnectionKind[];

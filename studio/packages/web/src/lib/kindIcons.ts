@@ -63,6 +63,8 @@ export const CONNECTION_KIND_ICONS: Record<ConnectionKind, FluentIcon> = {
   s3: CloudRegular,
   // #1404 S4 — the same: another cloud file store.
   azure_blob: CloudRegular,
+  // #1404 S5 — and a third.
+  gcs: CloudRegular,
 };
 
 export const DATASET_KIND_ICONS: Record<DatasetKind, FluentIcon> = {

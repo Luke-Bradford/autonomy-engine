@@ -11,6 +11,7 @@ import { sqliteAdapter } from './sqlite.js';
 import { postgresAdapter } from './postgres.js';
 import { s3Adapter } from './s3.js';
 import { azureBlobAdapter } from './azure-blob.js';
+import { gcsAdapter } from './gcs.js';
 
 /** A lookup of connector adapters by Connection kind. */
 export type ConnectorRegistry = ReadonlyMap<ConnectionKind, ConnectorAdapter>;
@@ -42,6 +43,7 @@ export function createConnectorRegistry(deps: ConnectorRegistryDeps): ConnectorR
     postgresAdapter,
     s3Adapter,
     azureBlobAdapter,
+    gcsAdapter,
   ];
   return new Map<ConnectionKind, ConnectorAdapter>(adapters.map((a) => [a.kind, a]));
 }

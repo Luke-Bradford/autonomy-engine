@@ -83,6 +83,13 @@ export function connectionLocation(c: {
       const at = `azure://${account}/${container}`;
       return prefix === undefined ? at : `${at}/${prefix}`;
     }
+    case 'gcs': {
+      // The bucket and the folder, as s3's line is.
+      const bucket = text('bucket');
+      if (bucket === undefined) return undefined;
+      const prefix = text('prefix');
+      return prefix === undefined ? `gs://${bucket}` : `gs://${bucket}/${prefix}`;
+    }
     case 'agent_cli':
       // The executable alone: its arguments are a separate field (`args`).
       return text('command');
