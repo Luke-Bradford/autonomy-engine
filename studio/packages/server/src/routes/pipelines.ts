@@ -14,16 +14,13 @@ import {
   PipelineVersionStatesResponseSchema,
   PublishPipelineBodySchema,
   PublishPipelineResultSchema,
-  ParamResolveError,
   canonicalStringify,
   PipelineBundleExportBodySchema,
-  resolveRunParams,
   rollupFromAggregates,
   type ActivePipelineVersion,
   type DebugRunResult,
   type FireResult,
   type PipelineDependentsResponse,
-  type PipelineVersion,
 } from '@autonomy-studio/shared';
 import { deleteUnrunDebugVersion } from '../repo/debug-versions.js';
 import { pipelineDependents } from '../repo/pipeline-dependents.js';
@@ -51,7 +48,10 @@ import {
 } from '../repo/index.js';
 import { listTriggerNextFires } from '../scheduler/next-fire.js';
 import { BadRequestError, NotFoundError, PublishRefusedError, StaleWriteError } from '../errors.js';
-import { GlobalStartError, resolveRunGlobals } from '../run/globals.js';
+import {
+  refuseUnresolvableGlobals as refuseGlobalsFor,
+  refuseUnresolvableParams,
+} from '../run/start-checks.js';
 import { ArchivedPipelineError } from '../run/launcher.js';
 import { pageArgsFromQuery, requireOwned } from './util.js';
 import { exportPipeline, exportPipelineBundle } from '../portability/index.js';
@@ -114,32 +114,10 @@ const ListVersionsQuerystringSchema = z.object({
 export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
   const { db } = fastify;
 
-  // #1395 — the two pre-start checks the editor's Run and Debug share, each a
-  // 400 naming what is wrong before any run row exists. `resolveRunParams` is
-  // pure and never echoes a secret's value.
-  const refuseUnresolvableParams = (
-    doc: Pick<PipelineVersion, 'params'>,
-    params: Record<string, unknown>,
-  ): void => {
-    try {
-      resolveRunParams(doc, params);
-    } catch (err) {
-      if (err instanceof ParamResolveError) {
-        throw new BadRequestError(`the run cannot start: ${err.message}`);
-      }
-      throw err;
-    }
-  };
-  const refuseUnresolvableGlobals = (ownerId: string, pipelineVersionId: string): void => {
-    try {
-      resolveRunGlobals(db, { ownerId, pipelineVersionId });
-    } catch (err) {
-      if (err instanceof GlobalStartError) {
-        throw new BadRequestError(`the run cannot start: ${err.message}`);
-      }
-      throw err;
-    }
-  };
+  // #1395 — the two pre-start checks the editor's Run and Debug share
+  // (`run/start-checks.ts`, which the Monitor's Rerun shares too).
+  const refuseUnresolvableGlobals = (ownerId: string, pipelineVersionId: string): void =>
+    refuseGlobalsFor(db, ownerId, pipelineVersionId);
 
   fastify.post('/api/pipelines', async (request, reply) => {
     const body = PipelineWriteBodySchema.parse(request.body);

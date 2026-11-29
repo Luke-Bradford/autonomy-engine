@@ -19,6 +19,8 @@ import {
   RunStatusSchema,
   type CompleteExternalWaitBody,
   type PendingExternalWait,
+  RerunRequestSchema,
+  type FireResult,
   type RerunAccepted,
   type RunCancelAccepted,
   type ApiErrorBody,
@@ -32,6 +34,7 @@ import {
 } from '@autonomy-studio/shared';
 import {
   getPipeline,
+  getPipelineVersion,
   getRun,
   getRunSummaryNames,
   getWorkspaceSettings,
@@ -59,7 +62,9 @@ import {
   type ProjectedActivityRuns,
 } from '../run/activity-runs.js';
 import { loadEngineLog, RunLogUnparseableError } from '../run/events.js';
-import { BadRequestError, BusyError, NotFoundError } from '../errors.js';
+import { BadRequestError, BusyError, ConflictError, NotFoundError } from '../errors.js';
+import { ArchivedPipelineError } from '../run/launcher.js';
+import { refuseUnresolvableGlobals, refuseUnresolvableParams } from '../run/start-checks.js';
 import {
   ExternalWaitPayloadError,
   ExternalWaitSettledError,
@@ -910,6 +915,62 @@ export const runsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(202).send({ runId } satisfies RerunAccepted);
     },
   );
+
+  /**
+   * #1484 OR35 M4 — `POST /api/runs/:id/rerun`, the plain Rerun (the rerun
+   * spec's F11): a fresh, full run of the version that ran, with the params it
+   * ran with and `body.params` over them. It copies nothing, so unlike a rerun
+   * from failed it may take new params, and it may rerun a run that succeeded.
+   *
+   * Checks, in order, each before a run row exists:
+   *  - the run is the caller's (`requireOwned`; another owner's and a missing
+   *    run are both 404). Authentication is not authorisation: the principal
+   *    proves who asks, `requireOwned` that they may;
+   *  - the run has ended (409): a rerun of a live run would race it;
+   *  - the pipeline is not archived (409), ahead of the params, as the editor's
+   *    Run orders it;
+   *  - the merged params and the version's globals resolve (400, naming what);
+   *  - the launcher's gates (`runNow`): the pipeline's cap answers `skipped`.
+   *
+   * `202` with a `FireResult`, as the editor's Run answers. The run drives in
+   * the background with a live globals snapshot, and the source's trigger
+   * context is replayed into its log (`RunNowInput.rerunOf`).
+   */
+  fastify.post<{ Params: { id: string } }>('/api/runs/:id/rerun', async (request, reply) => {
+    const source = requireOwned(
+      getRun(db, request.params.id),
+      request.principal,
+      'run',
+      request.params.id,
+    );
+    const body = RerunRequestSchema.parse(request.body ?? {});
+    if (!TERMINAL_RUN_ROW_STATUS.has(source.status)) {
+      throw new ConflictError(
+        `run '${source.id}' has not ended (${source.status}), so it cannot be rerun yet`,
+      );
+    }
+    const pipelineId = getPipelineIdForVersion(db, source.pipelineVersionId);
+    const pipeline = pipelineId === null ? null : getPipeline(db, pipelineId);
+    if (pipeline?.archived === true) {
+      throw new ArchivedPipelineError(null, pipeline.id);
+    }
+    const version = getPipelineVersion(db, source.pipelineVersionId);
+    if (version === null) {
+      throw new ConflictError(
+        `the version run '${source.id}' ran no longer exists, so it cannot be rerun`,
+      );
+    }
+    const params = { ...source.params, ...(body.params ?? {}) };
+    refuseUnresolvableParams(version, params);
+    refuseUnresolvableGlobals(db, request.principal.ownerId, version.id);
+    const result: FireResult = fastify.runLauncher.runNow({
+      ownerId: request.principal.ownerId,
+      pipelineVersionId: version.id,
+      params,
+      rerunOf: { runId: source.id, triggerContext: source.triggerContext },
+    });
+    return reply.status(202).send(result);
+  });
 
   /**
    * CX2 (#1320) — `POST /api/runs/:id/cancel`: stop a run (spec D5/D6). No body:

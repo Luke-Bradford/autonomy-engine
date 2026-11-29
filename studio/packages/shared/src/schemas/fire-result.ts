@@ -90,6 +90,22 @@ export const ManualRunRequestSchema = z
 export type ManualRunRequest = z.infer<typeof ManualRunRequestSchema>;
 
 /**
+ * #1484 OR35 M4 — `POST /api/runs/:id/rerun`, the plain Rerun. No version: a
+ * rerun always runs the version that ran. `params` names only the params to
+ * CHANGE; the rest are the source run's. Checked against the version before a
+ * run row exists, as the editor's Run is. Answered with a `FireResult`.
+ */
+export const RerunRequestSchema = z
+  .object({
+    params: z.record(z.string(), z.unknown()).optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.params === undefined) return;
+    addParamsReplaySafetyIssues(body.params, ctx);
+  });
+export type RerunRequest = z.infer<typeof RerunRequestSchema>;
+
+/**
  * #1395 OR4 — `POST /api/pipelines/:id/debug-runs`: run the editor's UNSAVED
  * draft. `version` is the same doc body a save sends (minus the save's CAS
  * basis: a Debug overwrites nothing, so it has nothing to be stale against).

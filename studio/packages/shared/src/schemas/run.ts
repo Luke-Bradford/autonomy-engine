@@ -62,6 +62,15 @@ export const TERMINAL_RUN_ROW_STATUS: ReadonlySet<RunStatus> = new Set<RunStatus
 );
 
 /**
+ * #1484 OR35 M4 — the two reruns (the rerun spec's RS2 and F11):
+ * - `from_failed`: resumes from the failure, copying what had succeeded;
+ * - `full`: the plain Rerun, a fresh run of the same version that copies nothing.
+ */
+export const RERUN_KINDS = ['from_failed', 'full'] as const;
+export const RerunKindSchema = z.enum(RERUN_KINDS);
+export type RerunKind = z.infer<typeof RerunKindSchema>;
+
+/**
  * One execution of a specific, immutable `PipelineVersion`. `leaseUntil` is the
  * execution LEASE: #5 S4 has a `running` run HOLD it (`now + LEASE_TTL_MS`,
  * projected from status by `syncRunLifecycle`) and a parked/terminal run RELEASE
@@ -126,6 +135,16 @@ export const RunSchema = z.object({
    * (`null` = a normal run) — the same RS1 convention as the reducer fold.
    */
   rerunOf: z.string().min(1).nullable(),
+  /**
+   * #1484 OR35 M4 — WHICH rerun of `rerunOf` this run is (`RERUN_KINDS`); `null`
+   * on an original run. `rerunOf` says whose rerun it is, this says how: only a
+   * `from_failed` run carries `run.started.rerunOf` and a reseed in its log. A
+   * `full` rerun's lineage is on the row alone, like `parentRunId`.
+   *
+   * Optional so a reader of an older response still parses; the server always
+   * sends it.
+   */
+  rerunKind: RerunKindSchema.nullable().optional(),
   startedAt: z.number().int(),
   finishedAt: z.number().int().nullable(),
 });
@@ -149,9 +168,9 @@ export function runStartIsReal(run: Pick<Run, 'status'>): boolean {
  * then:
  * - `editor`: the editor's Run, a saved version with no trigger;
  * - `debug`: the editor's Debug, a draft version;
- * - `rerun`: a rerun from failed (RS). F11's plain rerun, when it lands, needs
- *   its own discriminator rather than reusing `rerunOf`, or it will read as
- *   this kind;
+ * - `rerun`: a rerun from failed (RS), `rerunKind: 'from_failed'`. Kept as
+ *   `rerun` because shared `?kind=` links already say it;
+ * - `rerun_full`: the plain Rerun (F11), `rerunKind: 'full'`;
  * - `call`: a child run an Execute pipeline node spawned.
  */
 export const RUN_TRIGGERED_BY_KINDS = [
@@ -159,6 +178,7 @@ export const RUN_TRIGGERED_BY_KINDS = [
   'editor',
   'debug',
   'rerun',
+  'rerun_full',
   'call',
 ] as const;
 export const RunTriggeredByKindSchema = z.enum(RUN_TRIGGERED_BY_KINDS);
@@ -174,6 +194,7 @@ export const RUN_TRIGGERED_BY_LABELS: Record<RunTriggeredByKind, string> = {
   editor: 'Editor run',
   debug: 'Debug',
   rerun: 'Rerun from failed',
+  rerun_full: 'Rerun',
   call: 'Execute pipeline',
 };
 
@@ -380,6 +401,7 @@ export const NewRunSchema = RunSchema.omit({
   queuedAt: true,
   triggerContext: true,
   rerunOf: true,
+  rerunKind: true,
   startedAt: true,
   finishedAt: true,
 }).extend({
@@ -393,6 +415,8 @@ export const NewRunSchema = RunSchema.omit({
   // RS6 — defaults `null`, so every existing `createRun` caller keeps compiling
   // and passing nothing; only the rerun-from-failed producer sets it (RS2).
   rerunOf: z.string().min(1).nullable().default(null),
+  // #1484 OR35 M4 — set with `rerunOf`, by the producer of each rerun.
+  rerunKind: RerunKindSchema.nullable().default(null),
 });
 // z.input, not z.infer/z.output — see the note on NewConnection in
 // connection.ts for why every insert type in this package uses it (here it

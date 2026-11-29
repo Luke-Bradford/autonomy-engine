@@ -93,5 +93,6 @@ export const RUN_TRIGGERED_BY_ICONS: Record<RunTriggeredByKind, FluentIcon> = {
   editor: EditRegular,
   debug: BugRegular,
   rerun: ArrowClockwiseRegular,
+  rerun_full: ArrowRepeatAllRegular,
   call: FlowchartRegular,
 };

@@ -214,6 +214,7 @@ export function createReseedService(deps: DriveDeps): ReseedService {
           // the SAME tx as the `run.started{rerunOf}` event appended below, so
           // the row projection and the event log can never disagree.
           rerunOf: sourceRunId,
+          rerunKind: 'from_failed',
         });
         const tctx: [] | [EngineEvent] =
           sourceTctx !== undefined && sourceTctx.type === 'run.triggerContext'

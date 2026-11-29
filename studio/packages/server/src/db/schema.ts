@@ -14,6 +14,7 @@ import {
   ExternalAgentOutcomeSchema,
   ExternalWaitStatusSchema,
   GlobalParamTypeSchema,
+  RerunKindSchema,
   RunStatusSchema,
   SecretStatusSchema,
   TriggerModeSchema,
@@ -392,6 +393,9 @@ export const runs = sqliteTable(
     rerunOf: text('rerun_of').references((): AnySQLiteColumn => runs.id, {
       onDelete: 'set null',
     }),
+    // #1484 OR35 M4 — WHICH rerun of `rerunOf` this is (`RERUN_KINDS`), `null`
+    // on an original run. See `RunSchema.rerunKind`.
+    rerunKind: text('rerun_kind', { enum: asEnumTuple(RerunKindSchema.options) }),
     startedAt: integer('started_at').notNull(),
     finishedAt: integer('finished_at'),
   },

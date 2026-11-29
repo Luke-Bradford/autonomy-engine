@@ -45,6 +45,7 @@ vi.mock('../../api/runs', async (importActual) => ({
   getRun: vi.fn(),
   getRunEvents: vi.fn().mockResolvedValue([]),
   rerunFromFailed: vi.fn(),
+  rerunRun: vi.fn(),
   cancelRun: vi.fn(),
   /* Defaulted to `[]` rather than a bare `vi.fn()`, and listed HERE rather than
      left to fall through to the real module. An un-mocked member of this module
@@ -96,6 +97,7 @@ const NAMES = {
   parentActivityId: null,
 } as const;
 const rerunFromFailedMock = vi.mocked(runsApi.rerunFromFailed);
+const rerunRunMock = vi.mocked(runsApi.rerunRun);
 const cancelRunMock = vi.mocked(runsApi.cancelRun);
 const listExternalWaitsMock = vi.mocked(runsApi.listExternalWaits);
 const completeExternalWaitMock = vi.mocked(runsApi.completeExternalWait);
@@ -2299,6 +2301,62 @@ describe('RunDetailPage — the rerun-from-failed action (RS2)', () => {
   it('shows no lineage row on an original run', async () => {
     await mountWithStatus('failure');
     expect(screen.queryByText('Rerun of')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * #1484 OR35 M4 — the plain Rerun: a fresh run of the version that ran, with
+ * its params, offered on every run that has ended (`POST /api/runs/:id/rerun`).
+ */
+describe('RunDetailPage — the plain Rerun (OR35 M4)', () => {
+  const ACTION = 'Rerun';
+
+  async function mountWithStatus(status: Run['status']) {
+    getRunDetailMock.mockResolvedValue({
+      ...NAMES,
+      run: run({ status, finishedAt: 1_700_000_001_000 }),
+      pipelineVersion: version(),
+    });
+    renderWithRouter(<RunDetailPage runId="run_1" />);
+    await screen.findByRole('heading', { level: 1, name: /^Test pipeline / });
+  }
+
+  beforeEach(() => {
+    rerunRunMock.mockResolvedValue({ outcome: 'started', runId: 'run_2' });
+  });
+
+  it.each(['success', 'failure', 'cancelled'] as const)('offers Rerun on a %s run', async (s) => {
+    await mountWithStatus(s);
+    expect(screen.getByRole('button', { name: ACTION })).toBeInTheDocument();
+  });
+
+  it.each(['running', 'waiting'] as const)('withholds Rerun on a %s run', async (s) => {
+    await mountWithStatus(s);
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it('asks the server to rerun THIS run when clicked', async () => {
+    await mountWithStatus('success');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    expect(rerunRunMock).toHaveBeenCalledWith('run_1');
+  });
+
+  it('says why when the server starts nothing, and gives the button back', async () => {
+    rerunRunMock.mockResolvedValue({
+      outcome: 'skipped',
+      reason: 'the pipeline is already running its maximum of 1 at once',
+    });
+    await mountWithStatus('success');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('its maximum of 1 at once');
+    expect(screen.getByRole('button', { name: ACTION })).toBeEnabled();
+  });
+
+  it('says why the server refused', async () => {
+    rerunRunMock.mockRejectedValue(new ApiError(409, 'pipeline is archived'));
+    await mountWithStatus('failure');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('pipeline is archived');
   });
 });
 
