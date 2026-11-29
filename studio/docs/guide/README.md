@@ -36,7 +36,6 @@ output it has. The settings and outputs are generated from Studio's own
 activity catalog, so they match the version you run.
 
 <!-- generated:start (do not edit; see user-guide.test.ts) -->
-
 ### General
 
 - [Web](activities/web.md): Call a URL over an HTTP connection and read its response.
@@ -70,5 +69,4 @@ activity catalog, so they match the version you run.
 - [Execute pipeline](activities/execute_pipeline.md): Run another pipeline as a step of this one.
 - [Append variable](activities/append_variable.md) (not in the toolbox): Add a value to the end of an array variable.
 - [Webhook (external wait)](activities/webhook.md) (not in the toolbox): Pause until another system calls back over HTTP, or fail when the timeout passes.
-
 <!-- generated:end -->
