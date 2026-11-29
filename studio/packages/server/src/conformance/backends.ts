@@ -249,16 +249,18 @@ function writeSourceFile(kind: FileKind, path: string, rows: Record<string, unkn
   }
 }
 
+/** A CSV document with a header row, in canonical form. */
+function csvRows(text: string): CanonicalRow[] {
+  const [header, ...body] = parseCsv(text);
+  return byId(
+    body.map((cells) => canonical(Object.fromEntries((header ?? []).map((h, i) => [h, cells[i]])))),
+  );
+}
+
 async function readSinkFile(kind: FileKind, path: string): Promise<CanonicalRow[]> {
   switch (kind) {
-    case 'delimited': {
-      const [header, ...body] = parseCsv(readFileSync(path, 'utf8'));
-      return byId(
-        body.map((cells) =>
-          canonical(Object.fromEntries((header ?? []).map((h, i) => [h, cells[i]]))),
-        ),
-      );
-    }
+    case 'delimited':
+      return csvRows(readFileSync(path, 'utf8'));
     case 'json':
       return byId(
         (JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>[]).map(canonical),
@@ -331,21 +333,31 @@ export function benchS3Config(s3: FakeS3, prefix: string): Record<string, unknow
   };
 }
 
-/** A delimited source store on the fake S3, under a prefix of its own. Read-only: S3 is not a sink yet. */
-export async function s3Store(h: Harness): Promise<EndpointStore> {
+/** A delimited store on the fake S3, under a prefix of its own, writable (#1404 S3a). */
+export async function s3Store(h: Harness): Promise<SinkStore> {
   const s3 = await benchS3();
   const prefix = unique('s3');
   const connectionId = await h.createConnection({
     kind: 's3',
-    config: benchS3Config(s3, prefix),
+    config: { ...benchS3Config(s3, prefix), writable: true },
     secret: FAKE_S3_CREDENTIALS.secretAccessKey,
   });
   return {
     connectionId,
+    perItemParam: 'path',
     async plant(fixture) {
       const path = `${unique('src')}.csv`;
       s3.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
       return { kind: 'delimited', config: fileConfig('delimited', path) };
+    },
+    async sinkAddress() {
+      return { kind: 'delimited', config: fileConfig('delimited', `${unique('sink')}.csv`) };
+    },
+    async readBack(address) {
+      const key = `${prefix}/${String(address.config['path'])}`;
+      const body = s3.get(key);
+      if (body === undefined) throw new Error(`the fake S3 holds no object at ${key}`);
+      return csvRows(body.toString('utf8'));
     },
   };
 }

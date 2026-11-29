@@ -194,8 +194,11 @@ function textEncoder(format: FileFormat): FileEncoder {
   };
 }
 
-/** The encoder for each file kind a copy can write into, and whether to gzip it. */
-function encoderFor(write: FileSinkWrite): {
+/**
+ * The encoder for each file kind a copy can write into, and whether to gzip it.
+ * #1404 OR13 S3a — `s3-sink.ts` writes an object with the same encoders.
+ */
+export function encoderFor(write: FileSinkWrite): {
   readonly encoder: FileEncoder;
   readonly compression: FileCompression;
 } {
@@ -264,16 +267,10 @@ function encode(text: string, encoding: DelimitedEncoding): Buffer {
 const BYTE_ORDER_MARK = '﻿';
 
 /**
- * Write `batches` into the dataset's file, atomically. Resolves with the rows
- * written; throws a `DatasetIoError` carrying a real failure kind otherwise.
+ * The refusals every file sink makes, whatever store holds the file: Upsert
+ * (no keys), a Pre-copy script (no SQL), and no mapped columns.
  */
-export async function writeFileDatasetRows(
-  write: FileSinkWrite,
-  batches: AsyncIterable<readonly Record<string, SinkValue>[]>,
-): Promise<{ readonly rowsWritten: number }> {
-  const { encoder, compression } = encoderFor(write);
-  const sink = writableFs(write.connectionConfig, 'sink');
-  if (!sink.ok) throw new DatasetIoError('permanent', sink.error);
+export function refuseFileSinkWrite(write: FileSinkWrite): void {
   if (write.mode === 'upsert') {
     throw new DatasetIoError(
       'permanent',
@@ -289,6 +286,28 @@ export async function writeFileDatasetRows(
   if (write.columns.length === 0) {
     throw new DatasetIoError('permanent', 'a copy sink needs at least one mapped column');
   }
+}
+
+/** Append's refusal when a file is already at the path it names. */
+export function appendExistsRefusal(requested: string): DatasetIoError {
+  return new DatasetIoError(
+    'permanent',
+    `'${requested}' already exists, and Append writes a new file rather than replace one; give the path a per-run name with \${} in the dataset's parameters, or set Write behaviour to Overwrite`,
+  );
+}
+
+/**
+ * Write `batches` into the dataset's file, atomically. Resolves with the rows
+ * written; throws a `DatasetIoError` carrying a real failure kind otherwise.
+ */
+export async function writeFileDatasetRows(
+  write: FileSinkWrite,
+  batches: AsyncIterable<readonly Record<string, SinkValue>[]>,
+): Promise<{ readonly rowsWritten: number }> {
+  const { encoder, compression } = encoderFor(write);
+  const sink = writableFs(write.connectionConfig, 'sink');
+  if (!sink.ok) throw new DatasetIoError('permanent', sink.error);
+  refuseFileSinkWrite(write);
   const { signal } = write;
   if (signal?.aborted) throw new DatasetIoError('cancelled', 'dataset write aborted');
 
@@ -338,12 +357,7 @@ export async function writeFileDatasetRows(
         await link(tmpPath, finalPath);
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
-        if (code === 'EEXIST') {
-          throw new DatasetIoError(
-            'permanent',
-            `'${requested}' already exists, and Append writes a new file rather than replace one; give the path a per-run name with \${} in the dataset's parameters, or set Write behaviour to Overwrite`,
-          );
-        }
+        if (code === 'EEXIST') throw appendExistsRefusal(requested);
         if (code !== undefined && LINK_UNSUPPORTED.has(code)) {
           throw new DatasetIoError(
             'permanent',

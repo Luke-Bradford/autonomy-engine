@@ -7,6 +7,7 @@ import {
 } from '@autonomy-studio/shared';
 import { DatasetIoError } from './dataset-io-error.js';
 import { writeFileDatasetRows } from './file-sink.js';
+import { writeS3DatasetRows } from './s3-sink.js';
 import type { AutoCreateColumn } from './auto-create-table.js';
 import type { PreCopyScript } from './pre-copy-script.js';
 import { writePostgresDatasetRows } from './postgres-sink.js';
@@ -201,6 +202,26 @@ export async function writeRowsToSink(
     return writeFileDatasetRows(
       {
         connectionConfig: connection.connectionConfig,
+        datasetKind: dataset.kind,
+        datasetConfig: dataset.config,
+        columns,
+        columnTypes,
+        mode,
+        preCopyScript,
+        verifyBeforeCommit,
+        onBatch,
+        ...(signal === undefined ? {} : { signal }),
+      },
+      batches,
+    );
+  }
+  if (connection.kind === 's3') {
+    // #1404 OR13 S3a — an S3 object, written by the file sink's encoders. Its
+    // writer parses the connection itself, for the `fs` arm's reason.
+    return writeS3DatasetRows(
+      {
+        connectionConfig: connection.connectionConfig,
+        secret: request.sinkSecret,
         datasetKind: dataset.kind,
         datasetConfig: dataset.config,
         columns,

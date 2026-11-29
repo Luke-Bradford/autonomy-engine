@@ -246,15 +246,15 @@ describe('activity catalog', () => {
     // join the sink kinds and `fs` the sink stores. `excel` and `query` stay
     // off: neither has a writer.
     //
-    // #1404 (OR13 S1) widened SOURCE stores only: `s3` has a delimited reader
-    // and no writer yet, so it is not a sink store.
+    // #1404 (OR13 S1) widened SOURCE stores: `s3` has a delimited reader. S3a
+    // gave it the delimited writer, so it is a sink store too.
     const copy = catalog.get('copy');
     expect(copy?.datasetKinds).toEqual({
       source: ['table', 'query', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
       sink: ['table', 'delimited', 'json', 'jsonl', 'parquet'],
     });
     expect(copy?.connectionKinds).toEqual(['sqlite', 'fs', 'postgres', 's3']);
-    expect(copy?.sinkConnectionKinds).toEqual(['sqlite', 'postgres', 'fs']);
+    expect(copy?.sinkConnectionKinds).toEqual(['sqlite', 'postgres', 'fs', 's3']);
   });
 
   it('every source dataset kind `copy` accepts can live in a source connection it accepts', () => {

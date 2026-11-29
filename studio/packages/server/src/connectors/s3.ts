@@ -23,6 +23,7 @@ import { byName, noWildcardMatch, wildcardPathOf } from './file-wildcard.js';
 import { wildcardMatcher } from './fs-select.js';
 import { runLookupActivity } from './lookup.js';
 import {
+  S3_DATASET_KINDS,
   s3ObjectBytes,
   s3ListFolder,
   s3ObjectKey,
@@ -48,13 +49,15 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * every object directly in that folder the name matches, in key order, as one
  * source (`file-wildcard.ts`).
  *
- * Not yet, and refused rather than half-done: writing (S3 is not a sink store;
- * `writable` is stored and not yet read), the file activities, and the other
- * file formats.
+ * S3a (#1404): S3 is also a SINK store — a rows Copy from any source writes a
+ * delimited object here (`s3-sink.ts`, through `copy-sink.ts`), when the
+ * connection's `writable` allows it.
+ *
+ * Not yet, and refused rather than half-done: the file activities, and the
+ * other file formats.
  */
 
-/** The dataset kinds an `s3` connection reads in this slice. */
-export const S3_DATASET_KINDS: readonly DatasetKind[] = ['delimited'];
+export { S3_DATASET_KINDS };
 
 function parseConfig(config: Record<string, unknown>): S3ConnectionConfig {
   const cfg = s3ConnectionConfigSchema.safeParse(config);
@@ -156,8 +159,8 @@ export const s3Adapter: ConnectorAdapter = {
   configSchema: s3ConnectionConfigSchema,
 
   // Where the dataset is, for the run record and the self-copy gate. No request
-  // is sent: S3 has no inode, and the bucket plus key is the identity. S3 is
-  // not a sink in this slice, so the gate never compares two S3 ends yet.
+  // is sent: S3 has no inode, and the endpoint, bucket and key are the
+  // identity, so an s3 → s3 copy onto its own object is refused.
   async resolveDatasetAddress({ connectionConfig, dataset }): Promise<DatasetAddress> {
     const config = parseConfig(connectionConfig);
     const object = objectOf(config, dataset);

@@ -404,10 +404,10 @@ export const s3ConnectionConfigSchema = z.object({
     title: 'Access key ID',
     description: 'The secret access key is the connection secret.',
   }),
-  /** Whether a later slice's writers may write here. Absent = read-only. */
+  /** Whether a Copy may write objects here (S3a). Absent = read-only. */
   writable: presented(z.boolean().optional(), {
     title: 'Allow writes',
-    description: 'Not used yet: an s3 connection only reads.',
+    description: 'Lets a Copy write files here. Unticked, it only reads.',
   }),
   /** The wait for each response's headers. */
   timeoutMs: presented(timeoutMsSchema(), {

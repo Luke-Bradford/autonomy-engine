@@ -5,7 +5,8 @@ import { signV4, type S3Credentials } from '../connectors/s3-client.js';
 /**
  * #1404 OR13 S1 — a small S3-compatible server for tests: path-style, one
  * in-memory bucket, GET and PUT object and ListObjectsV2 (S2: with a
- * delimiter and continuation tokens). It CHECKS every request's
+ * delimiter and continuation tokens; S3a: HEAD object, multipart uploads and
+ * `If-None-Match: *` conditional writes). It CHECKS every request's
  * SigV4 signature against the one credential it holds, so a request signed
  * with the wrong secret is refused as S3 refuses it (403
  * `SignatureDoesNotMatch`).
@@ -28,6 +29,10 @@ export interface FakeS3 {
   readonly bucket: string;
   /** Store an object, as an upload would. */
   put(key: string, body: Buffer | string): void;
+  /** An object's bytes, or `undefined` when there is none. */
+  get(key: string): Buffer | undefined;
+  /** Multipart uploads begun and neither completed nor aborted. */
+  pendingUploads(): number;
   /** Answer the next request with this status and S3 error code instead. */
   failNext(status: number, code: string): void;
   /** Every request's method and URL path, in order. */
@@ -141,6 +146,8 @@ function listXml(
 
 export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
   const objects = new Map<string, Buffer>();
+  const uploads = new Map<string, { key: string; parts: Map<number, Buffer> }>();
+  let uploadSeq = 0;
   const requests: { method: string; path: string }[] = [];
   let failure: { status: number; code: string } | undefined;
 
@@ -191,17 +198,101 @@ export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
       res.end(body);
       return;
     }
+    if (req.method === 'HEAD' && key !== '') {
+      const body = objects.get(key);
+      res.writeHead(body === undefined ? 404 : 200, {
+        'content-length': body?.length ?? 0,
+      });
+      res.end();
+      return;
+    }
+    // A conditional write (`If-None-Match: *`) is refused when the key is taken.
+    const taken = (): boolean => req.headers['if-none-match'] === '*' && objects.has(key);
+    const uploadId = url.searchParams.get('uploadId');
+    if (req.method === 'POST' && key !== '' && url.searchParams.has('uploads')) {
+      const id = `upload-${++uploadSeq}`;
+      uploads.set(id, { key, parts: new Map() });
+      res.writeHead(200, { 'content-type': 'application/xml' });
+      res.end(
+        `<?xml version="1.0" encoding="UTF-8"?><InitiateMultipartUploadResult><Bucket>${xmlText(bucket)}</Bucket>` +
+          `<Key>${xmlText(key)}</Key><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`,
+      );
+      return;
+    }
+    if (uploadId !== null) {
+      const upload = uploads.get(uploadId);
+      if (upload === undefined || upload.key !== key) {
+        xmlError(res, 404, 'NoSuchUpload', 'The specified upload does not exist.');
+        return;
+      }
+      if (req.method === 'DELETE') {
+        uploads.delete(uploadId);
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks);
+        if (req.method === 'PUT') {
+          const partNumber = Number(url.searchParams.get('partNumber'));
+          upload.parts.set(partNumber, body);
+          res.writeHead(200, { etag: `"etag-${uploadId}-${partNumber}"` });
+          res.end();
+          return;
+        }
+        if (req.method === 'POST') {
+          if (taken()) {
+            xmlError(res, 412, 'PreconditionFailed', 'At least one of the preconditions failed');
+            return;
+          }
+          const named = [
+            ...body
+              .toString('utf8')
+              .matchAll(/<PartNumber>(\d+)<\/PartNumber>\s*<ETag>([^<]*)<\/ETag>/g),
+          ];
+          const ordered: Buffer[] = [];
+          for (const [, n, etag] of named) {
+            const part = upload.parts.get(Number(n));
+            if (part === undefined || etag !== `"etag-${uploadId}-${n}"`) {
+              xmlError(
+                res,
+                400,
+                'InvalidPart',
+                'One or more of the specified parts could not be found.',
+              );
+              return;
+            }
+            ordered.push(part);
+          }
+          objects.set(key, Buffer.concat(ordered));
+          uploads.delete(uploadId);
+          res.writeHead(200, { 'content-type': 'application/xml' });
+          res.end(
+            `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUploadResult><Key>${xmlText(key)}</Key></CompleteMultipartUploadResult>`,
+          );
+          return;
+        }
+        xmlError(res, 405, 'MethodNotAllowed', 'Not a multipart request');
+      });
+      return;
+    }
     if (req.method === 'PUT' && key !== '') {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
+        if (taken()) {
+          xmlError(res, 412, 'PreconditionFailed', 'At least one of the preconditions failed');
+          return;
+        }
         objects.set(key, Buffer.concat(chunks));
         res.writeHead(200);
         res.end();
       });
       return;
     }
-    xmlError(res, 405, 'MethodNotAllowed', 'The fake S3 serves GET and PUT only');
+    xmlError(res, 405, 'MethodNotAllowed', 'The fake S3 does not serve this request');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   // A suite that forgets `close()` must not hold its worker open.
@@ -214,6 +305,8 @@ export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
     put(key, body) {
       objects.set(key, Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'));
     },
+    get: (key) => objects.get(key),
+    pendingUploads: () => uploads.size,
     failNext(status, code) {
       failure = { status, code };
     },
