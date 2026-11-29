@@ -22,7 +22,9 @@ import {
  * alike, and to an ADLS Gen2 account through its Blob endpoint. It does only
  * what the readers need: GET a blob as a byte stream, and list a folder (the
  * connection probe and a wildcard's folder); and what the copy sink needs
- * (#1404 S4b): whether a blob exists, and an upload that places it whole.
+ * (#1404 S4b): whether a blob exists, and an upload that places it whole;
+ * and what Delete needs (#1404 S4c): a listing with each blob's size and
+ * modified time, a blob's properties, and Delete Blob.
  *
  * Two ways to authorise, as the connection's `auth` says:
  * - `shared_key` (the default): the secret is the storage account key, and
@@ -211,7 +213,7 @@ function azureErrorText(status: number, body: string, code: string | null): stri
 export async function azureBlobSend(
   target: AzureBlobTarget,
   request: {
-    readonly method: 'GET' | 'HEAD' | 'PUT';
+    readonly method: 'GET' | 'HEAD' | 'PUT' | 'DELETE';
     readonly blob?: string;
     readonly query?: Readonly<Record<string, string>>;
     /** A PUT's body (#1404 S4b); signed by its length. */
@@ -346,6 +348,13 @@ export async function azureBlobProbe(
 /** The most blobs one List Blobs page asks for: Azure's own ceiling. */
 const LIST_PAGE_BLOBS = 5000;
 
+/** One listed blob: its name, its size in bytes and its last-modified time (epoch ms). */
+export interface AzureBlobListed {
+  readonly key: string;
+  readonly size: number;
+  readonly lastModified: number;
+}
+
 /**
  * The names of the blobs directly in `folder` (`''`, or a name prefix ending
  * in `/`), in Azure's name order, across as many pages as it takes. A
@@ -363,7 +372,28 @@ export async function azureBlobListFolder(
     readonly pageSize?: number;
   },
 ): Promise<string[]> {
-  const names: string[] = [];
+  const listed = await azureBlobListObjects(target, folder, { ...options, recursive: false });
+  return listed.map((o) => o.key);
+}
+
+/**
+ * #1404 OR13 S4c — the blobs in `folder`, with their size and modified time,
+ * in Azure's name order: directly in it, or (`recursive`) at every depth below
+ * it. An ADLS Gen2 directory's own entry is not a file and is left out. The
+ * entry limit is {@link azureBlobListFolder}'s.
+ */
+export async function azureBlobListObjects(
+  target: AzureBlobTarget,
+  folder: string,
+  options: {
+    readonly recursive: boolean;
+    readonly maxEntries: number;
+    readonly signal: AbortSignal | undefined;
+    /** Blobs per page; only a test sets it. */
+    readonly pageSize?: number;
+  },
+): Promise<AzureBlobListed[]> {
+  const listed: AzureBlobListed[] = [];
   const label = azureBlobLabel(target, folder);
   let entries = 0;
   let marker: string | undefined;
@@ -373,7 +403,7 @@ export async function azureBlobListFolder(
       query: {
         restype: 'container',
         comp: 'list',
-        delimiter: '/',
+        ...(options.recursive ? {} : { delimiter: '/' }),
         maxresults: String(options.pageSize ?? LIST_PAGE_BLOBS),
         ...(folder === '' ? {} : { prefix: folder }),
         ...(marker === undefined ? {} : { marker }),
@@ -394,7 +424,15 @@ export async function azureBlobListFolder(
     const blobs = [...body.matchAll(/<Blob>([\s\S]*?)<\/Blob>/g)]
       .map((m) => m[1]!)
       .filter((item) => !/<ResourceType>directory<\/ResourceType>/.test(item))
-      .map((item) => xmlUnescape(/<Name[^>]*>([^<]*)<\/Name>/.exec(item)?.[1] ?? ''));
+      .map((item) => {
+        const size = /<Content-Length>(\d+)<\/Content-Length>/.exec(item)?.[1];
+        const modified = /<Last-Modified>([^<]*)<\/Last-Modified>/.exec(item)?.[1];
+        return {
+          key: xmlUnescape(/<Name[^>]*>([^<]*)<\/Name>/.exec(item)?.[1] ?? ''),
+          size: size === undefined ? 0 : Number(size),
+          lastModified: modified === undefined ? Number.NaN : Date.parse(modified),
+        };
+      });
     const prefixes = [...body.matchAll(/<BlobPrefix>/g)].length;
     entries += blobs.length + prefixes;
     if (entries > options.maxEntries) {
@@ -403,11 +441,57 @@ export async function azureBlobListFolder(
         `${label} has more than the ${options.maxEntries}-entry list limit`,
       );
     }
-    names.push(...blobs);
+    listed.push(...blobs);
     const next = /<NextMarker>([^<]+)<\/NextMarker>/.exec(body)?.[1];
     marker = next === undefined ? undefined : xmlUnescape(next);
   } while (marker !== undefined);
-  return names;
+  return listed;
+}
+
+/**
+ * #1404 OR13 S4c — a blob's size and modified time, by Get Blob Properties (a
+ * HEAD), or `null` when no blob is at `blob`.
+ */
+export async function azureBlobProperties(
+  target: AzureBlobTarget,
+  blob: string,
+  signal: AbortSignal | undefined,
+): Promise<AzureBlobListed | null> {
+  const response = await azureBlobSend(target, {
+    method: 'HEAD',
+    blob,
+    signal,
+    what: `checking ${azureBlobLabel(target, blob)}`,
+    accept: [404],
+  });
+  if (response.status === 404) return null;
+  const modified = response.headers.get('last-modified');
+  return {
+    key: blob,
+    size: Number(response.headers.get('content-length') ?? '0'),
+    lastModified: modified === null ? Number.NaN : Date.parse(modified),
+  };
+}
+
+/**
+ * #1404 OR13 S4c — Delete Blob. A blob already gone (404) is not an error, as
+ * S3 answers a DELETE the same either way. A blob with snapshots is refused by
+ * Azure (409 `SnapshotsPresent`) and the refusal is thrown: deleting the
+ * snapshots too is not asked for.
+ */
+export async function azureBlobDelete(
+  target: AzureBlobTarget,
+  blob: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const response = await azureBlobSend(target, {
+    method: 'DELETE',
+    blob,
+    signal,
+    what: `deleting ${azureBlobLabel(target, blob)}`,
+    accept: [404],
+  });
+  await response.body?.cancel().catch(() => undefined);
 }
 
 /** Whether a blob is at `blob`, by Get Blob Properties (a HEAD). */

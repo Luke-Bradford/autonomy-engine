@@ -238,9 +238,11 @@ export const BASE_NODES: Record<
     };
   },
   delete: async (b, kind) => {
-    // #1404 S3b — on s3, the object a planted dataset holds.
+    // #1404 S3b, S4c — on s3 and azure_blob, the object a planted dataset holds.
+    const store =
+      kind === 's3' ? b.stores.s3 : kind === 'azure_blob' ? b.stores.azureBlob : undefined;
     const path =
-      kind === 's3' ? String((await b.stores.s3.plant('canonical')).config['path']) : benchFile(b);
+      store === undefined ? benchFile(b) : String((await store.plant('canonical')).config['path']);
     return {
       id: 'n',
       type: 'delete',

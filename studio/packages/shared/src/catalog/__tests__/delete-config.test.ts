@@ -88,10 +88,13 @@ describe('delete config (#1600 OR41 C9a)', () => {
     expect(activityNodeErrors(literal)).toHaveLength(1);
   });
 
-  it('is a non-idempotent fs and s3 activity whose outputs keep file_delete’s path', () => {
+  it('is a non-idempotent fs, s3 and azure_blob activity whose outputs keep file_delete’s path', () => {
     const entry = getActivity(DELETE_ACTIVITY_TYPE)!;
-    // #1404 OR13 S3b — `s3` joins `fs`.
-    expect(entry).toMatchObject({ idempotent: false, connectionKinds: ['fs', 's3'] });
+    // #1404 OR13 S3b — `s3` joins `fs`; S4c — `azure_blob` joins them.
+    expect(entry).toMatchObject({
+      idempotent: false,
+      connectionKinds: ['fs', 's3', 'azure_blob'],
+    });
     expect(entry.outputs.map((o) => [o.name, o.type])).toEqual([
       ['path', 'string'],
       ['filesDeleted', 'number'],
