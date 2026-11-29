@@ -26,6 +26,8 @@ import {
   FAILURE_CODES,
   findLlmMessagesRowIndex,
   LLM_CALL_ACTIVITY_TYPE,
+  LLM_TOKENS_OUTPUT,
+  type LlmTokenProgress,
   LOOKUP_ACTIVITY_TYPE,
   COPY_ACTIVITY_TYPE,
   COPY_FILES_ACTIVITY_TYPE,
@@ -1409,11 +1411,25 @@ export function createExecutor(deps: ExecutorDeps): Executor {
           });
         }
       }
+      // OR9 — this attempt's token totals so far, streamed after each response.
+      let tokens: LlmTokenProgress = { responses: 0, inputTokens: 0, outputTokens: 0 };
       for await (const ev of adapter.runActivity(ctx, secret, secretFields, sinkSecret)) {
         if (ev.type === 'output') {
           emit({ type: 'node.output', runId, nodeId, name: ev.name, value: ev.value });
         } else if (ev.type === 'metered') {
           emit(meteredEvent(ev.usage));
+          // A tool loop or structured repair makes several responses, so the
+          // Logs tab sees the count climb while the node runs. A fact with no
+          // counts (a CLI agent's spend) adds nothing to show.
+          const { inputTokens, outputTokens } = ev.usage;
+          tokens = {
+            responses: tokens.responses + 1,
+            inputTokens: tokens.inputTokens + (inputTokens ?? 0),
+            outputTokens: tokens.outputTokens + (outputTokens ?? 0),
+          };
+          if (inputTokens !== undefined || outputTokens !== undefined) {
+            emit({ type: 'node.output', runId, nodeId, name: LLM_TOKENS_OUTPUT, value: tokens });
+          }
         } else if (ev.type === 'captured') {
           // #2 L9a — a per-response prompt/completion CAPTURE fact (non-terminal,
           // like `metered`): stamp the shape + latency into the durable log as
