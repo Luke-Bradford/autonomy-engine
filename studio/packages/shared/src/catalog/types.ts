@@ -178,6 +178,17 @@ export const ACTIVITY_CATEGORY_LABELS: Record<ActivityCategory, string> = {
 };
 
 /**
+ * #1573 S4 — where Microsoft Learn keeps the Azure Data Factory pages. No
+ * locale segment, so Learn serves the reader's own language.
+ */
+export const ADF_DOCS_BASE = 'https://learn.microsoft.com/azure/data-factory/';
+
+/** The Learn page for an ADF activity, by its page slug (`control-flow-wait-activity`). */
+export function adfDocsUrl(slug: string): string {
+  return `${ADF_DOCS_BASE}${slug}`;
+}
+
+/**
  * The `Node.type` of the `llm_call` execution activity (#2 L-series). A named
  * constant, not a magic string, because — like the control types below — it is a
  * TYPED identifier read structurally in agreeing places: the catalog entry
@@ -577,6 +588,16 @@ export interface ActivityCatalogEntry {
    * a pipeline version, so it never bumps `CATALOG_VERSION`.
    */
   description: string;
+  /**
+   * #1573 S4 — the Microsoft Learn page for this activity's Azure Data Factory
+   * counterpart (`adfDocsUrl`), linked from the panel's `?`. `null` declares a
+   * studio-only activity with no ADF page. Optional only so test fixtures need
+   * not name it: `docs-url.test.ts` holds every catalog entry to a declaration.
+   * Where studio's property set differs from ADF's, the activity catalogue spec
+   * (`studio/docs/2026-10-08-activity-catalogue.md` §4) says so. Display-only,
+   * like `description`.
+   */
+  docsUrl?: string | null;
   /**
    * Connector-dispatched vs engine-evaluated. See `ActivityKind` — the field
    * #1 D6 makes the framework's SSOT for which dispatch path an activity takes,

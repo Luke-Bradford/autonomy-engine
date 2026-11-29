@@ -4,6 +4,7 @@ import { midSentence } from '../../lib/words';
 import {
   catalog,
   getActivity,
+  LLM_CALL_ACTIVITY_TYPE,
   isStructuralCallActivity,
   type Node,
   type Param,
@@ -302,8 +303,21 @@ describe('NodePanel says what the activity does (#1413)', () => {
     expect(summary.textContent).toBe('?');
     // Behind the `?`: the note is there to read once opened, and it is closed now.
     expect(help?.open).toBe(false);
+    const note = within(row).getByRole('note');
+    expect(note.textContent).toBe(
+      `${getActivity('http_request')!.description} Azure Data Factory docs (opens in a new tab)`,
+    );
+    // #1573 S4 — and the ADF page for the same activity, read off the catalog.
+    expect(within(note).getByRole('link').getAttribute('href')).toBe(
+      getActivity('http_request')!.docsUrl,
+    );
+  });
+
+  it('links no ADF page for a studio-only activity (#1573 S4)', () => {
+    const { row } = about(LLM_CALL_ACTIVITY_TYPE);
+    expect(getActivity(LLM_CALL_ACTIVITY_TYPE)!.docsUrl).toBeNull();
     expect(within(row).getByRole('note').textContent).toBe(
-      getActivity('http_request')!.description,
+      getActivity(LLM_CALL_ACTIVITY_TYPE)!.description,
     );
   });
 

@@ -87,6 +87,17 @@ describe('ContainerPanel says what the container does (#1413)', () => {
       expect(description).toMatch(/^[^.!?]+\.$/);
     },
   );
+
+  // #1573 S4 — ADF's For Each and Until have Learn pages; a stage is studio's own.
+  it.each([
+    ['foreach', 'https://learn.microsoft.com/azure/data-factory/control-flow-for-each-activity'],
+    ['loop', 'https://learn.microsoft.com/azure/data-factory/control-flow-until-activity'],
+    ['stage', null],
+  ] as const)('a %s box links its ADF page from the `?`', (kind, url) => {
+    mount({ ...LOOP, kind } as Container);
+    const link = screen.queryByRole('link', { name: /Azure Data Factory docs/ });
+    expect(link?.getAttribute('href') ?? null).toBe(url);
+  });
 });
 
 describe('ContainerPanel — which fields it offers', () => {
