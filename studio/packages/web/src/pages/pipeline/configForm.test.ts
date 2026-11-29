@@ -24,6 +24,7 @@ import {
   deriveConfigFields,
   deriveFieldsWithCarried,
   describeNumberRule,
+  dynamicState,
   fieldSpan,
   formatFieldValue,
   numberKeypad,
@@ -871,6 +872,7 @@ describe('llm_call messages as rows (#852 item 3)', () => {
         title: 'History',
         description:
           "A whole ${} expression giving earlier turns, e.g. another step's messages output.",
+        dynamic: true,
       },
     });
   });
@@ -1975,5 +1977,59 @@ describe('#1600 C12b — a literal row cell', () => {
     const cells: readonly ConfigField[] = returnKeys.elementFields ?? [];
     expect(cells.find((c) => c.name === 'key')?.literal).toBe(true);
     expect(cells.find((c) => c.name === 'content')?.literal).toBeUndefined();
+  });
+});
+
+// #1573 S3 — ADF's "Add dynamic content": a typed field the catalog declares
+// dynamic holds `${}` text in place of its literal, and a literal-only one
+// does not.
+describe('dynamic content on typed fields (#1573 S3)', () => {
+  const copyFields = deriveConfigFields(getActivity('copy')!.configSchema)!;
+  const mode = copyFields.find((f) => f.name === 'mode')!;
+  const load = copyFields.find((f) => f.name === 'load')!;
+  const batch = copyFields.find((f) => f.name === 'writeBatchSize')!;
+  const skip = copyFields.find((f) => f.name === 'skipIncompatibleRows')!;
+
+  it('reads the catalog declaration', () => {
+    expect(dynamicState(mode)).toEqual({ dynamic: true });
+    expect(dynamicState(load)).toEqual({
+      dynamic: false,
+      reason: 'It decides which fields apply.',
+    });
+    // A text field already takes `${}` through its picker: no toggle.
+    const url = deriveConfigFields(getActivity('web')!.configSchema)!.find(
+      (f) => f.name === 'url',
+    )!;
+    expect(dynamicState(url)).toBeNull();
+  });
+
+  it.each([
+    ['an enum', mode, '${params.mode}'],
+    ['a number', batch, '${add(1, 2)}'],
+    ['a boolean', skip, '${params.skip}'],
+  ] as const)('shows and reads back %s held as an expression', (_kind, field, text) => {
+    expect(formatFieldValue(field, text)).toEqual({ ok: true, value: text });
+    expect(parseFieldInput(field, text)).toEqual({ ok: true, omit: false, value: text });
+    expect(unrepresentableFields([field], { [field.name]: text })).toEqual([]);
+  });
+
+  it('still reads a literal typed into a dynamic boolean as its value', () => {
+    expect(parseFieldInput(skip, 'true')).toEqual({ ok: true, omit: false, value: true });
+    expect(parseFieldInput(skip, 'yes')).toEqual({
+      ok: false,
+      message: 'must be true, false or a ${} expression',
+    });
+  });
+
+  it('keeps a literal-only field to its literals', () => {
+    expect(formatFieldValue(load, '${params.l}').ok).toBe(false);
+    expect(parseFieldInput(load, '${params.l}').ok).toBe(false);
+  });
+
+  it('keeps an expression on a typed field away from the schema pre-check', () => {
+    expect(
+      schemaPrecheckCandidate({ mode: '${params.mode}', writeBatchSize: 5 }, copyFields),
+    ).toEqual({ writeBatchSize: 5 });
+    expect(schemaPrecheckCandidate({ mode: 'append' }, copyFields)).toEqual({ mode: 'append' });
   });
 });

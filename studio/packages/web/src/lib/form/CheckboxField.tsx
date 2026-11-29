@@ -22,6 +22,7 @@ export function CheckboxField({
   about,
   noteId,
   describedBy,
+  after,
 }: {
   /** What the box's label shows; `name` when it is not plain text. */
   label: ReactNode;
@@ -33,6 +34,8 @@ export function CheckboxField({
   about?: ReactNode;
   noteId?: string;
   describedBy?: string;
+  /** #1573 S3 — drawn after the `?`: a config field's ƒx toggle. */
+  after?: ReactNode;
 }) {
   const ownId = useId();
   const id = noteId ?? ownId;
@@ -47,13 +50,16 @@ export function CheckboxField({
       {label}
     </label>
   );
-  if (about === undefined) return box;
+  if (about === undefined && after === undefined) return box;
   return (
     <div className="help-row">
       {box}
-      <AboutHelp name={name} noteId={id}>
-        {about}
-      </AboutHelp>
+      {about !== undefined && (
+        <AboutHelp name={name} noteId={id}>
+          {about}
+        </AboutHelp>
+      )}
+      {after}
     </div>
   );
 }
