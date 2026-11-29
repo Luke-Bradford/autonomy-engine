@@ -213,7 +213,7 @@ test.describe('#1115 Manage → Datasets', () => {
     // advisory and #1120's two independent facts rather than one: this is a
     // `sqlite` store and `delimited` lives on `fs`.
     await expect(form(page).getByText(/Kind and store disagree/)).toContainText(
-      'dataset kind “Delimited text (CSV)” lives in a store of kind “File system” or “Amazon S3” or “Azure Blob Storage”',
+      'dataset kind “Delimited text (CSV)” lives in a store of kind “File system” or “Amazon S3” or “Azure Blob storage”',
     );
 
     // `excel` used to hold the reader gate open, and M11 slice 2 (#1215) closed

@@ -64,7 +64,7 @@ export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = {
   sqlite: 'SQLite',
   postgres: 'PostgreSQL',
   s3: 'Amazon S3',
-  azure_blob: 'Azure Blob Storage',
+  azure_blob: 'Azure Blob storage',
 };
 
 /**

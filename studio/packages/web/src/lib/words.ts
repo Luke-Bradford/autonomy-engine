@@ -21,6 +21,8 @@ export const ACRONYMS: readonly string[] = [
 export const PROPER_NAMES: readonly string[] = [
   'Anthropic',
   'Autonomy',
+  'Azure',
+  'Blob',
   'Excel',
   'ForEach',
   'Ollama',
