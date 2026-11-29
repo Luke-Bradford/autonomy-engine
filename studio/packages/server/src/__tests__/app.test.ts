@@ -12,6 +12,9 @@ import {
   resolveGitFetchMaxAgeMs,
   DEFAULT_GIT_FETCH_MAX_AGE_MS,
   resolveRetentionMs,
+  DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE,
+  DEFAULT_RUN_RETENTION_MS,
+  resolveRetentionKeepPerPipeline,
 } from '../index.js';
 import { RETENTION_BATCH, RETENTION_MAX_BATCHES_PER_SWEEP } from '../repo/retention.js';
 import { eq } from 'drizzle-orm';
@@ -71,6 +74,24 @@ describe('resolveRetentionMs (#464/#421)', () => {
     expect(resolveRetentionMs(undefined, webhook)).toBe(DEFAULT_WEBHOOK_RETENTION_MS);
     expect(DEFAULT_WEBHOOK_RETENTION_MS).toBe(30 * MS_PER_DAY);
     expect(() => resolveRetentionMs('nope', webhook)).toThrow(/Invalid WEBHOOK_RETENTION_DAYS/);
+  });
+});
+
+describe('resolveRetentionKeepPerPipeline (#1409)', () => {
+  it('run retention is OFF by default: runs are kept forever', () => {
+    expect(DEFAULT_RUN_RETENTION_MS).toBe(0);
+  });
+  it('defaults to 0 (age alone decides) and reads a count', () => {
+    expect(DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE).toBe(0);
+    expect(resolveRetentionKeepPerPipeline(undefined)).toBe(0);
+    expect(resolveRetentionKeepPerPipeline('25')).toBe(25);
+  });
+  it('throws on a non-integer or negative value', () => {
+    for (const raw of ['x', '-1', '2.5']) {
+      expect(() => resolveRetentionKeepPerPipeline(raw)).toThrow(
+        /Invalid RUN_RETENTION_KEEP_PER_PIPELINE/,
+      );
+    }
   });
 });
 

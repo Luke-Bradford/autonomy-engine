@@ -50,6 +50,7 @@ import {
   listRunSummariesPage,
 } from '../repo/index.js';
 import { getExternalWaitByAttempt, listPendingExternalWaitsByRun } from '../repo/external-waits.js';
+import { drainRuns, MS_PER_DAY } from '../repo/run-retention.js';
 import {
   deriveExternalWaitToken,
   externalWaitCallbackPath,
@@ -84,6 +85,11 @@ import { KeyedSlots } from '../util/keyed-slots.js';
  * they reach the repo layer, same discipline every request-body route
  * already applies via a Zod schema.
  */
+/** #1409 — `POST /api/runs/purge`'s body: an optional whole-day window override. */
+const RunPurgeBodySchema = z.object({
+  olderThanDays: z.number().int().min(1).optional(),
+});
+
 const ListRunsQuerystringSchema = z.object({
   pipelineVersionId: z.string().min(1).optional(),
   triggerId: z.string().min(1).optional(),
@@ -416,6 +422,37 @@ export const runsRoutes: FastifyPluginAsync = async (fastify) => {
    * many replay their runs' logs at once. The slot is held until the walk ends,
    * even if the browser has gone, because the walk is the work being bounded.
    */
+  /**
+   * #1409 OR18 — the manual purge: apply the run-retention rules NOW, to the
+   * caller's own runs (`repo/run-retention.ts`: finished, past the window,
+   * outside each pipeline's newest N, never a pipeline's last failure). The
+   * window is the configured `RUN_RETENTION_DAYS` unless the body names
+   * `olderThanDays`; with retention off (`0`) it must. A full drain in one
+   * request — the operator asked for it and is waiting on the answer.
+   *
+   * SECURITY — `ownerId` comes from the principal, so a purge never reaches
+   * another owner's runs; the body is validated here, at the boundary.
+   */
+  // Reader: studio/README.md#Configuration (the RUN_RETENTION_DAYS row names this
+  // route as the manual purge; no web caller yet).
+  fastify.post('/api/runs/purge', async (request): Promise<{ deleted: number }> => {
+    const body = RunPurgeBodySchema.parse(request.body ?? {});
+    const { retentionMs, keepPerPipeline } = fastify.runRetention;
+    const windowMs =
+      body.olderThanDays !== undefined ? body.olderThanDays * MS_PER_DAY : retentionMs;
+    if (windowMs === 0) {
+      throw new BadRequestError(
+        'run retention is off (RUN_RETENTION_DAYS=0) — name olderThanDays to purge',
+      );
+    }
+    const deleted = drainRuns(db, {
+      before: Date.now() - windowMs,
+      keepPerPipeline,
+      ownerId: request.principal.ownerId,
+    });
+    return { deleted };
+  });
+
   fastify.get('/api/runs/export.csv', async (request, reply) => {
     const query = ListRunsQuerystringSchema.parse(request.query);
     const sort = resolveRunSort(query.sort, query.dir);

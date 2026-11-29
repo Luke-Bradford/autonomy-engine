@@ -42,6 +42,9 @@ declare module 'fastify' {
     /** #1395 — the resolved `DEBUG_RETENTION_DAYS` window in days (`null` =
      * kept forever), reported by the debug route so the editor can say it. */
     debugRetentionDays: number | null;
+    /** #1409 — the resolved run-retention rules (`retentionMs` 0 = kept
+     * forever), applied on demand by `POST /api/runs/purge`. */
+    runRetention: { retentionMs: number; keepPerPipeline: number };
     /** #4 A13 — completes a parked `webhook` node from an inbound callback (the
      * `POST /api/external-wait/:token` route). Per-app, sharing this instance's
      * driver boundary so the completion append + downstream drive run under the same
