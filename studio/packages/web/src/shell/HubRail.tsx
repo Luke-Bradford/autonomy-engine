@@ -1,5 +1,10 @@
 import { Tooltip } from '@fluentui/react-components';
-import { SettingsFilled, SettingsRegular } from '@fluentui/react-icons';
+import {
+  QuestionCircleFilled,
+  QuestionCircleRegular,
+  SettingsFilled,
+  SettingsRegular,
+} from '@fluentui/react-icons';
 import { NavLink } from 'react-router';
 import { HUBS } from './hubs';
 import { ThemeToggle } from '../theme/ThemeToggle';
@@ -90,6 +95,23 @@ export function HubRail({ store }: HubRailProps) {
           >
             {({ isActive }) => {
               const Glyph = isActive ? SettingsFilled : SettingsRegular;
+              return <Glyph aria-hidden="true" />;
+            }}
+          </NavLink>
+        </Tooltip>
+        {/* #1414 OR23 S3 — the user guide, at the foot beside Settings for the
+            same reason: it is about the whole product, not one hub. Lit on
+            every page of the guide, since `NavLink` matches `/help/...` too. */}
+        <Tooltip content="Help" relationship="label" positioning="after">
+          <NavLink
+            to="/help"
+            aria-label="Help"
+            className={({ isActive }) =>
+              `hub-rail__link${isActive ? ' hub-rail__link--active' : ''}`
+            }
+          >
+            {({ isActive }) => {
+              const Glyph = isActive ? QuestionCircleFilled : QuestionCircleRegular;
               return <Glyph aria-hidden="true" />;
             }}
           </NavLink>

@@ -21,6 +21,7 @@ import { AuditPage } from './pages/monitor/AuditPage';
 import { RunDetailRoute } from './pages/runs/RunDetailRoute';
 import { LegacyRunRedirect } from './pages/runs/LegacyRunRedirect';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { HelpPage } from './pages/help/HelpPage';
 import { shortId } from './lib/ids';
 
 /**
@@ -244,6 +245,16 @@ export const ROUTES: RouteObject[] = [
         path: 'settings',
         element: <SettingsPage />,
         handle: { crumb: 'Settings' } satisfies ShellRouteHandle,
+      },
+
+      /* #1414 OR23 S3 — the user guide (`studio/docs/guide/`), a sibling of the
+         hubs like Settings: it is about the whole product, not one hub. One
+         splat route serves `/help` (the guide's contents) and every page under
+         it; the page publishes its own title as the crumb. */
+      {
+        path: 'help/*',
+        element: <HelpPage />,
+        handle: { crumb: 'Help' } satisfies ShellRouteHandle,
       },
 
       /* U3r compatibility layer. `replace` throughout: a legacy path that

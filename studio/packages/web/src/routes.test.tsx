@@ -617,6 +617,43 @@ describe('route tree', () => {
 
   /* #1392 — an unknown path used to redirect to Home, silently showing a page
      the operator had not asked for. It now stays put and says so. */
+  // #1414 OR23 S3 — the user guide, in the app.
+  it('renders the user guide at /help, with its contents linking each page', async () => {
+    renderAt('/help');
+    expect(
+      await page().findByRole('heading', { level: 1, name: 'Autonomy Studio user guide' }),
+    ).toBeInTheDocument();
+    expect(page().getByRole('link', { name: 'Getting started' })).toHaveAttribute(
+      'href',
+      '/help/getting-started',
+    );
+    await waitFor(() =>
+      expect(document.title).toBe('Autonomy Studio user guide — Autonomy studio'),
+    );
+  });
+
+  it('renders a guide page at /help/<page>, its tables and its links', async () => {
+    renderAt('/help/activities/copy');
+    expect(await page().findByRole('heading', { level: 1, name: 'Copy data' })).toBeInTheDocument();
+    expect(page().getByRole('columnheader', { name: 'Setting' })).toBeInTheDocument();
+    expect(page().getByRole('cell', { name: 'Write behaviour' })).toBeInTheDocument();
+    expect(page().getByRole('link', { name: 'Copy data (files)' })).toHaveAttribute(
+      'href',
+      '/help/activities/copy_files',
+    );
+  });
+
+  it('says so for a guide page that does not exist', async () => {
+    renderAt('/help/nope');
+    expect(
+      await page().findByRole('heading', { name: 'Guide page not found' }),
+    ).toBeInTheDocument();
+    expect(page().getByRole('link', { name: 'Go to the guide’s contents' })).toHaveAttribute(
+      'href',
+      '/help',
+    );
+  });
+
   it('renders a not-found page for an unknown path, and stays on it', async () => {
     const { router } = renderAt('/nope/not/a/route');
     expect(await page().findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();

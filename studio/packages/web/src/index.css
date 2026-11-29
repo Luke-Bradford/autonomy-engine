@@ -7541,3 +7541,34 @@ textarea[data-grow='edit'],
 .connection-form .form-select--fit {
   align-self: flex-start;
 }
+
+/* #1414 OR23 S3 — the user guide at `#/help` (`pages/help/`): prose at a
+   reading width, its reference tables and code blocks allowed wider. A table's
+   cells hold sentences, so they wrap at the top of the row and keep the one
+   table style's borders. A wide table or code block scrolls in its own box. */
+.guide > :is(p, ul, ol, h2, h3, h4) {
+  max-width: 80ch;
+}
+
+.guide li + li {
+  margin-top: var(--space-1);
+}
+
+.guide__table {
+  overflow-x: auto;
+  max-width: 120ch;
+}
+
+.guide__table :is(th, td) {
+  vertical-align: top;
+  padding: var(--space-1) var(--space-2);
+}
+
+.guide__code {
+  overflow-x: auto;
+  max-width: 120ch;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--panel);
+}

@@ -21,6 +21,8 @@ RUN pnpm install --frozen-lockfile
 COPY tsconfig.base.json ./
 COPY packages ./packages
 COPY scripts ./scripts
+# #1414 — the web build bundles the user guide for its in-app Help page.
+COPY docs/guide ./docs/guide
 
 RUN pnpm --filter @autonomy-studio/shared build \
  && pnpm --filter @autonomy-studio/server build \
