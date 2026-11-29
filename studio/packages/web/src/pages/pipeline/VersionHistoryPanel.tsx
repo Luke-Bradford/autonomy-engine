@@ -16,7 +16,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { DismissRegular } from '@fluentui/react-icons';
 import type { Pipeline } from '@autonomy-studio/shared';
-import type { VersionEntry } from './versionHistory';
+import { defaultCompareWith, type VersionEntry } from './versionHistory';
 import { messageOf } from '../../api/client';
 import { copyName } from '../../api/pipelines';
 import { When } from '../../lib/When';
@@ -50,6 +50,13 @@ interface VersionHistoryProps {
    * the editor holds.
    */
   onClone: (version: number, name: string) => Promise<Pipeline>;
+  /**
+   * #1573 OR38 S2 — "Compare with…": show `version` and `other` side by side
+   * as JSON. `returnFocus` puts focus back on the row's ⋯ when that view
+   * closes. Not gated on `locked`, for `onClone`'s reason: it only reads
+   * stored, immutable versions.
+   */
+  onCompare: (version: number, other: number, returnFocus: () => void) => void;
   /** Close the column — the same act as the ⋯ menu's "Hide version history". */
   onClose: () => void;
 }
@@ -81,6 +88,7 @@ export function VersionHistoryPanel({
   onPreview,
   pipelineName,
   onClone,
+  onCompare,
   onClose,
 }: VersionHistoryProps) {
   /* #1475 OR27 — a column beside the editor, so it carries its own name and
@@ -119,6 +127,7 @@ export function VersionHistoryPanel({
           onPreview={onPreview}
           pipelineName={pipelineName}
           onClone={onClone}
+          onCompare={onCompare}
         />
       )}
     </section>
@@ -129,6 +138,13 @@ export function VersionHistoryPanel({
 interface CloneDraft {
   version: number;
   name: string;
+  menu: RowMenuOrigin;
+}
+
+/** The comparison being picked: which version, the one chosen to set it beside, and the ⋯. */
+interface CompareDraft {
+  version: number;
+  other: number;
   menu: RowMenuOrigin;
 }
 
@@ -144,8 +160,10 @@ function VersionList({
   onPreview,
   pipelineName,
   onClone,
+  onCompare,
 }: Omit<VersionHistoryProps, 'onClose'>) {
   const [draft, setDraft] = useState<CloneDraft | null>(null);
+  const [comparing, setComparing] = useState<CompareDraft | null>(null);
   const [cloning, setCloning] = useState(false);
   const [outcome, setOutcome] = useState<CloneOutcome | null>(null);
   /* The in-flight guard a second click can read before React re-renders: a
@@ -221,10 +239,24 @@ function VersionList({
               label={`Actions for v${String(e.version)}`}
               actions={[
                 {
+                  label: 'Compare with…',
+                  // One version has nothing to be compared with.
+                  disabled: entries.length < 2,
+                  onSelect: (menu) => {
+                    setDraft(null);
+                    setComparing({
+                      version: e.version,
+                      other: defaultCompareWith(entries, e.version),
+                      menu,
+                    });
+                  },
+                },
+                {
                   label: `Clone v${String(e.version)} as new pipeline…`,
                   disabled: cloning,
                   onSelect: (menu) => {
                     setOutcome(null);
+                    setComparing(null);
                     setDraft({
                       version: e.version,
                       name: copyName(pipelineName, e.version),
@@ -235,6 +267,22 @@ function VersionList({
               ]}
             />
           </div>
+          {comparing?.version === e.version && (
+            <CompareForm
+              draft={comparing}
+              entries={entries}
+              onChange={(other) => setComparing({ ...comparing, other })}
+              onSubmit={() => {
+                const { version, other, menu } = comparing;
+                setComparing(null);
+                onCompare(version, other, () => menu.find()?.focus());
+              }}
+              onCancel={() => {
+                comparing.menu.find()?.focus();
+                setComparing(null);
+              }}
+            />
+          )}
           {draft?.version === e.version && (
             <InlineNameForm
               className="version-history-clone"
@@ -264,6 +312,65 @@ function VersionList({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** "Compare vN with [vM ▾]": the other version picked in place, as Clone's name is typed. */
+function CompareForm({
+  draft,
+  entries,
+  onChange,
+  onSubmit,
+  onCancel,
+}: {
+  draft: CompareDraft;
+  entries: readonly VersionEntry[];
+  onChange: (other: number) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+}) {
+  const id = `compare-with-v${String(draft.version)}`;
+  return (
+    <form
+      className="inline-name-form version-history-clone"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        onSubmit();
+      }}
+    >
+      <label htmlFor={id}>Compare v{draft.version} with</label>
+      <select
+        id={id}
+        value={draft.other}
+        // The row exists because the operator just asked to compare; focus
+        // follows that ask, as it does into Clone's name.
+        // eslint-disable-next-line jsx-a11y/no-autofocus
+        autoFocus
+        onChange={(ev) => onChange(Number(ev.target.value))}
+        onKeyDown={(ev) => {
+          /* Escape cancels, as in Clone's name, and goes no further: the
+             column around it is not closed by the same key. */
+          if (ev.key === 'Escape') {
+            ev.stopPropagation();
+            onCancel();
+          }
+        }}
+      >
+        {entries
+          .filter((e) => e.version !== draft.version)
+          .map((e) => (
+            <option key={e.id} value={e.version}>
+              v{e.version}
+            </option>
+          ))}
+      </select>
+      <button type="submit" className="primary">
+        Compare
+      </button>
+      <button type="button" onClick={onCancel}>
+        Cancel
+      </button>
+    </form>
   );
 }
 

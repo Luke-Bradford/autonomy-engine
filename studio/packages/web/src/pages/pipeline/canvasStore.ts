@@ -31,6 +31,7 @@ import {
   type PipelineVersion,
   type Position,
   canonicalStringify,
+  lowerCodeSource,
   type PipelineCodeSource,
 } from '@autonomy-studio/shared';
 import { newLocalId } from '../../lib/ids';
@@ -3013,11 +3014,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
         // canvas's own document is already in that shape, which is what makes
         // an unchanged Apply compare equal below. Compared canonically (keys sorted):
         // the parse hands objects back in schema key order, not the text's.
-        const lowered = lowerRetiredTypes(structuredClone(doc));
-        const next: PipelineCodeSource = {
-          ...lowered,
-          nodes: lowerPipelineNodes(refreshFormerOutputs(lowered.nodes)),
-        };
+        const next = lowerCodeSource(doc);
         const s = get();
         const current: PipelineCodeSource = {
           description: s.description,

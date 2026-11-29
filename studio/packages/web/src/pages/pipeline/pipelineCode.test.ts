@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   IF_ACTIVITY_TYPE,
   PipelineVersionSchema,
+  codeDiffCounts,
+  diffCodeLines,
   parsePipelineCode,
   pipelineCodeText,
   type PipelineVersion,
 } from '@autonomy-studio/shared';
 import { createCanvasStore } from './canvasStore';
 import { STARTER_TEMPLATES } from './starterTemplates';
-import { codeSourceOf, codeViewIssues } from './pipelineCode';
+import { codeSourceOf, codeViewIssues, versionCodeText } from './pipelineCode';
 
 function version(): PipelineVersion {
   return PipelineVersionSchema.parse({
@@ -105,6 +107,42 @@ describe('the Code view and the canvas draft (#1573)', () => {
       pipelineCodeText({ ...src, nodes: src.nodes.filter((n) => n.id !== 'n_b'), edges: [] }),
     );
     expect(s.getState().selected).toEqual([]);
+  });
+});
+
+describe('Changes since vN (#1573 S2)', () => {
+  it('an untouched draft has no changes since the version it opened, though the canvas lowered it', () => {
+    const v = version();
+    const s = createCanvasStore();
+    s.getState().loadVersion(v);
+    const draft = pipelineCodeText(codeSourceOf(s.getState()));
+    // The stored llm_call has no output contract; the canvas seeds one. Printed
+    // raw, the version would differ from its own untouched draft.
+    expect(pipelineCodeText(v)).not.toBe(draft);
+    expect(versionCodeText(v)).toBe(draft);
+    expect(codeDiffCounts(diffCodeLines(versionCodeText(v), draft))).toEqual({
+      removed: 0,
+      added: 0,
+    });
+  });
+
+  it('an edit made on the canvas is the one changed line', () => {
+    const v = version();
+    const s = createCanvasStore();
+    s.getState().loadVersion(v);
+    const ifConfig = s.getState().nodes.find((n) => n.id === 'n_if')!.config;
+    s.getState().updateNodeConfig('n_if', {
+      ...ifConfig,
+      condition: "${equals(pipeline.params.mode, 'slow')}",
+    });
+    const rows = diffCodeLines(versionCodeText(v), pipelineCodeText(codeSourceOf(s.getState())));
+    const changed = rows.filter((r) => r.kind !== 'same');
+    expect(changed).toHaveLength(1);
+    expect(changed[0]).toMatchObject({
+      kind: 'changed',
+      left: { text: expect.stringContaining("'fast'") as unknown },
+      right: { text: expect.stringContaining("'slow'") as unknown },
+    });
   });
 });
 

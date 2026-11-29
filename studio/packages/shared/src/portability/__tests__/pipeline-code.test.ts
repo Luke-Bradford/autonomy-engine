@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   lineOf,
+  lowerCodeSource,
   parsePipelineCode,
   pipelineCodeText,
   scanJson,
   type PipelineCodeSource,
 } from '../pipeline-code.js';
-import { IF_ACTIVITY_TYPE, WAIT_ACTIVITY_TYPE } from '../../catalog/types.js';
+import {
+  COPY_FILES_ACTIVITY_TYPE,
+  FILE_COPY_ACTIVITY_TYPE,
+  IF_ACTIVITY_TYPE,
+  WAIT_ACTIVITY_TYPE,
+} from '../../catalog/types.js';
 
 /** A small draft with every part of the document in use. */
 function draft(): PipelineCodeSource {
@@ -152,5 +158,30 @@ describe('scanJson (#1573)', () => {
     for (const text of ['0', '-1.5e3', '"\\u00e9\\n"', 'null', '{"":[]}', ' [ {} , [ ] ] ']) {
       expect(scanJson(text).ok).toBe(true);
     }
+  });
+});
+
+describe('lowerCodeSource (#1573 S2)', () => {
+  it('prints a saved version in the shape the canvas opens it in, leaving the version alone', () => {
+    const saved: PipelineCodeSource = {
+      ...draft(),
+      nodes: [
+        {
+          id: 'copy',
+          type: FILE_COPY_ACTIVITY_TYPE,
+          config: { source: 'in/a.csv', dest: 'out/a.csv' },
+          position: { x: 0, y: 0 },
+        },
+      ],
+      edges: [],
+    };
+    const before = structuredClone(saved);
+    const lowered = lowerCodeSource(saved);
+    expect(lowered.nodes[0]?.type).toBe(COPY_FILES_ACTIVITY_TYPE);
+    expect(lowered.nodes[0]?.position).toEqual({ x: 0, y: 0 });
+    expect(saved).toEqual(before);
+    // Lowering what is already lowered changes nothing, so a draft opened from
+    // a version diffs against that version as unchanged.
+    expect(pipelineCodeText(lowerCodeSource(lowered))).toBe(pipelineCodeText(lowered));
   });
 });

@@ -99,6 +99,7 @@ import {
 } from '../../api/pipelines';
 import { downloadPipelineExport } from '../../api/pipelineExport';
 import { PipelineCodeColumn } from './PipelineCodeColumn';
+import { PipelineCompareColumn } from './PipelineCompareColumn';
 import { listConnections } from '../../api/connections';
 import { listDatasets } from '../../api/datasets';
 import { listGlobalParams, toGlobalReads } from '../../api/globalParams';
@@ -507,6 +508,12 @@ export function PipelineCanvas({
   // layout preference, so not remembered.
   const [codeOpen, setCodeOpen] = useState(false);
   const codeButtonRef = useRef<HTMLButtonElement>(null);
+  /** #1573 OR38 S2 — two versions compared from the history, and where focus goes back to. */
+  const [compare, setCompare] = useState<{
+    older: number;
+    newer: number;
+    returnFocus: () => void;
+  } | null>(null);
   /**
    * #1476 OR28 — the Triggers column: `null` closed, else open, with
    * `newRequest` bumped by each Trigger ▾ → New trigger… (0 = opened on the
@@ -1589,6 +1596,20 @@ export function PipelineCanvas({
    * awaited and never rejects, so a clone that landed is never reported as a
    * failure — which would invite a retry into a second copy.
    */
+  const compareOlder = compare && versions.find((v) => v.version === compare.older);
+  const compareNewer = compare && versions.find((v) => v.version === compare.newer);
+  const compareColumn =
+    compare !== null && compareOlder && compareNewer ? (
+      <PipelineCompareColumn
+        older={compareOlder}
+        newer={compareNewer}
+        onClose={() => {
+          setCompare(null);
+          compare.returnFocus();
+        }}
+      />
+    ) : null;
+
   const onClone = useCallback(
     async (version: number, name: string) => {
       const from = versions.find((v) => v.version === version);
@@ -2744,6 +2765,13 @@ export function PipelineCanvas({
             }}
             pipelineName={pipelineName}
             onClone={onClone}
+            onCompare={(version, other, returnFocus) => {
+              setCompare({
+                older: Math.min(version, other),
+                newer: Math.max(version, other),
+                returnFocus,
+              });
+            }}
             onClose={() => {
               closeHistory();
               // The button that had focus is gone with the column; hand focus to
@@ -2752,6 +2780,7 @@ export function PipelineCanvas({
             }}
           />
         )}
+        {compareColumn}
         {codeOpen && ready && previewed === null && (
           <PipelineCodeColumn
             store={store}
