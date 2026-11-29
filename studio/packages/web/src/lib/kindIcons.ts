@@ -1,6 +1,7 @@
 import {
   ArrowClockwiseRegular,
   ArrowRepeatAllRegular,
+  ArrowStepInRightRegular,
   BotRegular,
   BracesRegular,
   BugRegular,
@@ -94,5 +95,6 @@ export const RUN_TRIGGERED_BY_ICONS: Record<RunTriggeredByKind, FluentIcon> = {
   debug: BugRegular,
   rerun: ArrowClockwiseRegular,
   rerun_full: ArrowRepeatAllRegular,
+  rerun_activity: ArrowStepInRightRegular,
   call: FlowchartRegular,
 };

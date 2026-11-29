@@ -179,7 +179,7 @@ export interface Engine {
    * The manifest RS1's `run.reseeded` fold consumes verbatim: {@link ReseedFrontier}.
    * See {@link ReseedFrontier} for the inclusion rule and the RS3/RS4/RS5 boundary.
    */
-  reseedFrontier(sourceState: RunState): ReseedFrontier;
+  reseedFrontier(sourceState: RunState, options?: ReseedFrontierOptions): ReseedFrontier;
   /**
    * #1 F4 — PURE: the event as it may be PERSISTED. A secure node's (policy
    * `secureOutput`/`secureInput`) values, failure prose and content hashes are
@@ -189,6 +189,19 @@ export interface Engine {
    * `engine/secure.ts`.
    */
   redact(event: EngineEvent): EngineEvent;
+}
+
+/**
+ * #1484 OR35 M4 — what a rerun from a chosen activity adds to the frontier rule.
+ * `from` names an activity of the version that ran (a top-level node, a
+ * container, or a container's child, which stands for its container). It, and
+ * every top-level entity reachable from it over a forward edge of ANY kind, is
+ * left out of the frontier and runs again. Structural reachability, not the
+ * edges satisfied in the source run: the chosen activity may end differently
+ * this time, so a path it did not take before may be taken now.
+ */
+export interface ReseedFrontierOptions {
+  from?: string;
 }
 
 /**
@@ -6071,7 +6084,10 @@ export function createEngine(doc: EngineDoc): Engine {
    * engine's `topIncoming` (the `partitionReadiness` predecessor SSOT) and
    * `edgeState` so the frontier and the reducer's readiness walk cannot drift.
    */
-  function reseedFrontier(sourceState: RunState): ReseedFrontier {
+  function reseedFrontier(
+    sourceState: RunState,
+    options: ReseedFrontierOptions = {},
+  ): ReseedFrontier {
     // A node that belongs to any BARE back-edge loop body is conservatively
     // EXCLUDED — a copied loop member can be UNSOUND (its `soft`/`default(${x})`
     // ref may read a forward-descendant reachable only over the back-edge, i.e.
@@ -6094,8 +6110,9 @@ export function createEngine(doc: EngineDoc): Engine {
     const isSuccessContainer = (id: string): boolean =>
       sourceState.containers[id]?.status === 'success' &&
       !containerById.get(id)!.children.some((c) => hasSecureOutput(nodeById.get(c))); // RS5
+    const rerunFrom = rerunFromSet(options.from);
     const eligible = (id: string): boolean =>
-      containerById.has(id) ? isSuccessContainer(id) : isSuccessNode(id);
+      !rerunFrom.has(id) && (containerById.has(id) ? isSuccessContainer(id) : isSuccessNode(id));
 
     // Fixpoint over the top-level entities (`topEntities` = top nodes + containers).
     // Monotone and finite: an entity, once included, stays; the forward top graph is
@@ -6153,6 +6170,33 @@ export function createEngine(doc: EngineDoc): Engine {
       return n !== undefined && isInactive(n);
     });
     return { frontier, copiedOutputs, copiedContainers, childLinks, copiedInactive };
+  }
+
+  /**
+   * #1484 OR35 M4 — the top-level entities a rerun from `from` must run again:
+   * `from` (a child stands for its container) and everything reachable from it
+   * over `topIncoming`'s forward edges, whatever their `on`. Empty when `from`
+   * is absent. An id the doc does not have reaches nothing; the producer
+   * refuses one before it gets here.
+   */
+  function rerunFromSet(from: string | undefined): Set<string> {
+    const out = new Set<string>();
+    if (from === undefined) return out;
+    const start = childToContainer.get(from) ?? from;
+    if (!topEntities.includes(start)) return out;
+    out.add(start);
+    const ownerOf = (id: string): string => childToContainer.get(id) ?? id;
+    for (;;) {
+      let changed = false;
+      for (const id of topEntities) {
+        if (out.has(id)) continue;
+        if ((topIncoming.get(id) ?? []).some((e) => out.has(ownerOf(e.from)))) {
+          out.add(id);
+          changed = true;
+        }
+      }
+      if (!changed) return out;
+    }
   }
 
   return {

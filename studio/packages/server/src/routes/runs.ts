@@ -19,6 +19,7 @@ import {
   RunStatusSchema,
   type CompleteExternalWaitBody,
   type PendingExternalWait,
+  RerunFromActivityRequestSchema,
   RerunRequestSchema,
   type FireResult,
   type RerunAccepted,
@@ -912,6 +913,37 @@ export const runsRoutes: FastifyPluginAsync = async (fastify) => {
       // ends of this contract drift into a typecheck failure rather than a runtime
       // Zod error in the browser (the `FireResultSchema` arrangement on the sibling
       // fire route).
+      return reply.status(202).send({ runId } satisfies RerunAccepted);
+    },
+  );
+
+  /**
+   * #1484 OR35 M4 — `POST /api/runs/:id/rerun-from-activity`, body
+   * `{ activityId }`: a rerun from failed with a starting point. The chosen
+   * activity and everything downstream of it run again; the successful work
+   * upstream of it is reused. It takes the rerun-from-failed route's checks
+   * whole: owner-scoped through the source run (`requireOwned`, 404 alike for a
+   * missing or another owner's run), the producer's one-live-rerun guard and
+   * eligibility (`RerunNotEligibleError` → 409; it also refuses an activity the
+   * version that ran does not have), and no params (the reused upstream work ran
+   * under the source's). Unlike that route it accepts a source that succeeded.
+   * `202 { runId }`; the rerun drives in the background.
+   */
+  fastify.post<{ Params: { id: string } }>(
+    '/api/runs/:id/rerun-from-activity',
+    async (request, reply) => {
+      const run = requireOwned(
+        getRun(db, request.params.id),
+        request.principal,
+        'run',
+        request.params.id,
+      );
+      const body = RerunFromActivityRequestSchema.parse(request.body ?? {});
+      const { runId, drive } = await fastify.reseedService.rerunFromActivity(
+        run.id,
+        body.activityId,
+      );
+      void drive;
       return reply.status(202).send({ runId } satisfies RerunAccepted);
     },
   );

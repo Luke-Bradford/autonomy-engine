@@ -311,6 +311,7 @@ describe('#1484 — the runs grid sort ranks', () => {
       'Execute pipeline',
       'Fire now',
       'Rerun',
+      'Rerun from activity',
       'Rerun from failed',
       'Schedule',
       'Tumbling window',

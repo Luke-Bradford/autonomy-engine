@@ -7,6 +7,7 @@ import {
   PendingExternalWaitListSchema,
   FireResultSchema,
   RerunAcceptedSchema,
+  RerunFromActivityRequestSchema,
   RerunRequestSchema,
   RunAnnotationsResponseSchema,
   RunCancelAcceptedSchema,
@@ -381,6 +382,26 @@ export function completeExternalWait(
 export function rerunFromFailed(id: string, signal?: AbortSignal): Promise<RerunAccepted> {
   return apiFetch(`/api/runs/${encodeURIComponent(id)}/rerun-from-failed`, {
     method: 'POST',
+    schema: RerunAcceptedSchema,
+    signal,
+  });
+}
+
+/**
+ * #1484 OR35 M4 — rerun `id` from `activityId`
+ * (`POST /api/runs/:id/rerun-from-activity`): that activity and everything
+ * after it run again, on the work the run did before it. Same params and
+ * version, like a rerun from failed, and the same `202 { runId }` and `409`
+ * refusals, plus one for an activity the version that ran does not have.
+ */
+export function rerunFromActivity(
+  id: string,
+  activityId: string,
+  signal?: AbortSignal,
+): Promise<RerunAccepted> {
+  return apiFetch(`/api/runs/${encodeURIComponent(id)}/rerun-from-activity`, {
+    method: 'POST',
+    body: RerunFromActivityRequestSchema.parse({ activityId }),
     schema: RerunAcceptedSchema,
     signal,
   });
