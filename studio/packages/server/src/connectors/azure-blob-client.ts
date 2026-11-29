@@ -21,7 +21,8 @@ import {
  * nothing from the Azure SDK. It speaks to Azure and to the Azurite emulator
  * alike, and to an ADLS Gen2 account through its Blob endpoint. It does only
  * what the readers need: GET a blob as a byte stream, and list a folder (the
- * connection probe and a wildcard's folder).
+ * connection probe and a wildcard's folder); and what the copy sink needs
+ * (#1404 S4b): whether a blob exists, and an upload that places it whole.
  *
  * Two ways to authorise, as the connection's `auth` says:
  * - `shared_key` (the default): the secret is the storage account key, and
@@ -210,9 +211,13 @@ function azureErrorText(status: number, body: string, code: string | null): stri
 export async function azureBlobSend(
   target: AzureBlobTarget,
   request: {
-    readonly method: 'GET' | 'HEAD';
+    readonly method: 'GET' | 'HEAD' | 'PUT';
     readonly blob?: string;
     readonly query?: Readonly<Record<string, string>>;
+    /** A PUT's body (#1404 S4b); signed by its length. */
+    readonly body?: Buffer;
+    /** More headers to send and sign, lower-case (`x-ms-blob-type`, `if-none-match`). */
+    readonly headers?: Readonly<Record<string, string>>;
     readonly signal: AbortSignal | undefined;
     readonly what: string;
     /** Non-2xx statuses returned to the caller rather than thrown. */
@@ -220,6 +225,7 @@ export async function azureBlobSend(
   },
 ): Promise<Response> {
   const headers: Record<string, string> = {
+    ...request.headers,
     'x-ms-date': new Date().toUTCString(),
     'x-ms-version': AZURE_BLOB_API_VERSION,
   };
@@ -229,8 +235,13 @@ export async function azureBlobSend(
     if (target.auth === 'sas') {
       for (const [name, value] of sasQuery(target.secret)) url.searchParams.append(name, value);
     } else {
+      // `fetch` sets a body's Content-Length itself; it is signed, not sent, here.
+      const signed =
+        request.body === undefined
+          ? headers
+          : { ...headers, 'content-length': String(request.body.length) };
       headers['authorization'] = sharedKeyAuthorization(
-        { method: request.method, url, headers, account: target.account },
+        { method: request.method, url, headers: signed, account: target.account },
         target.secret,
       );
     }
@@ -248,7 +259,12 @@ export async function azureBlobSend(
     request.signal === undefined ? timer.signal : AbortSignal.any([request.signal, timer.signal]);
   let response: Response;
   try {
-    response = await fetch(url, { method: request.method, headers, signal });
+    response = await fetch(url, {
+      method: request.method,
+      headers,
+      signal,
+      ...(request.body === undefined ? {} : { body: request.body }),
+    });
   } catch (err) {
     if (request.signal?.aborted === true) {
       throw new DatasetIoError('cancelled', `${request.what} aborted`);
@@ -392,4 +408,173 @@ export async function azureBlobListFolder(
     marker = next === undefined ? undefined : xmlUnescape(next);
   } while (marker !== undefined);
   return names;
+}
+
+/** Whether a blob is at `blob`, by Get Blob Properties (a HEAD). */
+export async function azureBlobExists(
+  target: AzureBlobTarget,
+  blob: string,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  const response = await azureBlobSend(target, {
+    method: 'HEAD',
+    blob,
+    signal,
+    what: `checking ${azureBlobLabel(target, blob)}`,
+    accept: [404],
+  });
+  return response.status !== 404;
+}
+
+/** {@link azureBlobUpload}'s answer when a conditional write found a blob already there. */
+export const AZURE_BLOB_EXISTS = Symbol('azure-blob-exists');
+
+/**
+ * The size of each block of a large upload, and the most one Put Blob sends.
+ * Azure allows far more of both; this bounds what one upload holds in memory.
+ */
+export const AZURE_BLOB_BLOCK_BYTES = 8 * 1024 * 1024;
+
+/** Azure's limit on the committed blocks of one blob. */
+const MAX_BLOCKS = 50_000;
+
+/** `If-None-Match: *`: write only where no blob is. */
+const IF_NONE_MATCH = { 'if-none-match': '*' } as const;
+
+/**
+ * Whether a conditional write's answer says a blob was already there: Azure
+ * answers Put Blob with 409 `BlobAlreadyExists`, and a precondition with 412.
+ * Any other 409 (a lease, say) is a real failure and throws.
+ */
+async function alreadyThere(
+  target: AzureBlobTarget,
+  response: Response,
+  what: string,
+): Promise<boolean> {
+  if (response.status !== 409 && response.status !== 412) return false;
+  const code = response.headers.get('x-ms-error-code');
+  const body = await boundedText(response);
+  if (
+    response.status === 412 ||
+    (code ?? /<Code>([^<]*)<\/Code>/.exec(body)?.[1]) === 'BlobAlreadyExists'
+  ) {
+    return true;
+  }
+  throw new DatasetIoError(
+    statusKind(response.status),
+    `${what} failed: ${redact(target, azureErrorText(response.status, body, code))}`,
+  );
+}
+
+/** A block's id: the same length for every block of a blob, as Azure requires. */
+const blockId = (index: number): string =>
+  Buffer.from(`block-${String(index).padStart(6, '0')}`).toString('base64');
+
+/**
+ * #1404 OR13 S4b — upload `chunks` as the block blob at `blob`, holding at
+ * most one block in memory. A body that fits in one block is one Put Blob; a
+ * larger one is staged as blocks (Put Block) and committed by one Put Block
+ * List, which is when Azure shows it. Either way the blob appears whole or not
+ * at all: a body that fails, an abort, or a `beforeCommit` that throws leaves
+ * the blob as it was. Staged blocks that are never committed are Azure's to
+ * discard (it drops them after a week); there is no call to abort them.
+ *
+ * `beforeCommit` runs after the last chunk and before the blob is placed: a
+ * copy's verify check. With `ifNoneMatch`, the placing write is conditional
+ * (`If-None-Match: *`), and a blob already at the name answers
+ * {@link AZURE_BLOB_EXISTS} and is left alone.
+ */
+export async function azureBlobUpload(
+  target: AzureBlobTarget,
+  blob: string,
+  chunks: AsyncIterable<Buffer>,
+  options: {
+    readonly ifNoneMatch: boolean;
+    readonly signal: AbortSignal | undefined;
+    readonly beforeCommit?: () => void;
+    /** The block size; only a test sets it. */
+    readonly blockBytes?: number;
+  },
+): Promise<'written' | typeof AZURE_BLOB_EXISTS> {
+  const { signal } = options;
+  const blockBytes = options.blockBytes ?? AZURE_BLOB_BLOCK_BYTES;
+  const where = azureBlobLabel(target, blob);
+  const conditional = options.ifNoneMatch ? { accept: [409, 412] } : {};
+  const condition = options.ifNoneMatch ? IF_NONE_MATCH : {};
+  let held: Buffer[] = [];
+  let heldBytes = 0;
+  const ids: string[] = [];
+
+  const take = (bytes: number): Buffer => {
+    const all = Buffer.concat(held);
+    held = bytes < all.length ? [all.subarray(bytes)] : [];
+    heldBytes = all.length - Math.min(bytes, all.length);
+    return all.subarray(0, bytes);
+  };
+  const sendBlock = async (body: Buffer): Promise<void> => {
+    if (ids.length >= MAX_BLOCKS) {
+      throw new DatasetIoError(
+        'permanent',
+        `writing ${where} failed: the blob is larger than ${MAX_BLOCKS} blocks of ${blockBytes} bytes`,
+      );
+    }
+    const id = blockId(ids.length);
+    const response = await azureBlobSend(target, {
+      method: 'PUT',
+      blob,
+      query: { comp: 'block', blockid: id },
+      body,
+      signal,
+      what: `writing block ${ids.length + 1} of ${where}`,
+    });
+    await response.body?.cancel().catch(() => undefined);
+    ids.push(id);
+  };
+
+  for await (const chunk of chunks) {
+    if (aborted(signal)) throw new DatasetIoError('cancelled', 'dataset write aborted');
+    held.push(chunk);
+    heldBytes += chunk.length;
+    // A block is sent only once MORE than a block is held, so the last block
+    // is never empty and a body of exactly one block is still one Put Blob.
+    while (heldBytes > blockBytes) await sendBlock(take(blockBytes));
+  }
+  options.beforeCommit?.();
+  if (aborted(signal)) throw new DatasetIoError('cancelled', 'dataset write aborted');
+
+  let what: string;
+  let response: Response;
+  if (ids.length === 0) {
+    what = `writing ${where}`;
+    response = await azureBlobSend(target, {
+      method: 'PUT',
+      blob,
+      body: take(heldBytes),
+      headers: { 'x-ms-blob-type': 'BlockBlob', ...condition },
+      signal,
+      what,
+      ...conditional,
+    });
+  } else {
+    await sendBlock(take(heldBytes));
+    what = `committing the blocks of ${where}`;
+    response = await azureBlobSend(target, {
+      method: 'PUT',
+      blob,
+      query: { comp: 'blocklist' },
+      body: Buffer.from(
+        '<?xml version="1.0" encoding="utf-8"?><BlockList>' +
+          ids.map((id) => `<Latest>${id}</Latest>`).join('') +
+          '</BlockList>',
+        'utf8',
+      ),
+      headers: condition,
+      signal,
+      what,
+      ...conditional,
+    });
+  }
+  if (await alreadyThere(target, response, what)) return AZURE_BLOB_EXISTS;
+  await response.body?.cancel().catch(() => undefined);
+  return 'written';
 }

@@ -1273,7 +1273,10 @@ const ENTRIES: ActivityCatalogEntry[] = [
     //
     // #1404 (OR13 S3a) — `s3` joins it, with its writer (`connectors/s3-sink.ts`):
     // a delimited object, like the reader. `CATALOG_VERSION` 80 -> 81.
-    sinkConnectionKinds: ['sqlite', 'postgres', 'fs', 's3'],
+    //
+    // #1404 (OR13 S4b) — `azure_blob` joins it, with its writer
+    // (`connectors/azure-blob-sink.ts`): a delimited blob. `CATALOG_VERSION` 85 -> 86.
+    sinkConnectionKinds: ['sqlite', 'postgres', 'fs', 's3', 'azure_blob'],
     // #1215 (M11 slice 2) — `excel` joins the SOURCE list, in the same commit as
     // `connectors/excel-io.ts`, exactly as `delimited` did at #1167 and
     // `postgres` did at #1190. `connectionKinds` needs no matching widening this

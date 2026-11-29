@@ -173,6 +173,8 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
       run: 'copy',
       check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
     },
+    // #1404 S4b — a rows Copy writes a delimited blob.
+    'sink:copy': { sink: 'copy' },
     'activity:lookup': {
       run: 'lookup',
       check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),
@@ -337,9 +339,11 @@ async function runSinkCell(kind: ConnectionKind, activity: 'copy' | 'copy_files'
       ? bench.stores.fsDelimited
       : kind === 's3'
         ? bench.stores.s3
-        : kind === 'sqlite'
-          ? bench.stores.sqlite
-          : bench.stores.postgres!;
+        : kind === 'azure_blob'
+          ? bench.stores.azureBlob
+          : kind === 'sqlite'
+            ? bench.stores.sqlite
+            : bench.stores.postgres!;
   const address = await sink.sinkAddress!();
   const sinkDatasetId = await h.createDataset({
     connectionId: sink.connectionId,

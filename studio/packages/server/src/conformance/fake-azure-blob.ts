@@ -6,7 +6,9 @@ import { sharedKeyAuthorization } from '../connectors/azure-blob-client.js';
  * #1404 OR13 S4a — a small Azure Blob service for tests, addressed as Azurite
  * is (`<endpoint>/<container>/<blob>`, the account in the endpoint's path):
  * one in-memory container, Get Blob, and List Blobs with a delimiter and
- * markers. It CHECKS every request's authorisation — a Shared Key signature
+ * markers; and, for the sink (#1404 S4b), Get Blob Properties (HEAD), Put
+ * Blob, Put Block and Put Block List, with `If-None-Match: *` refused as Azure
+ * refuses it (409 `BlobAlreadyExists`). It CHECKS every request's authorisation — a Shared Key signature
  * against the one account key it holds, or a SAS token's `sig` against the one
  * token it issued — so a wrong secret is refused as Azure refuses it (403
  * `AuthenticationFailed`).
@@ -33,10 +35,14 @@ export interface FakeAzureBlob {
   readonly container: string;
   /** Store a blob, last modified now. */
   put(name: string, body: Buffer | string): void;
+  /** A committed blob's bytes, or undefined. */
+  get(name: string): Buffer | undefined;
+  /** How many staged blocks wait, uncommitted, for `name`. */
+  uncommittedBlocks(name: string): number;
   /** Answer the next request with this status and Azure error code instead. */
   failNext(status: number, code: string): void;
-  /** Every request's method and URL path, in order. */
-  readonly requests: { readonly method: string; readonly path: string }[];
+  /** Every request's method, URL path and `comp` query value (`''` for none), in order. */
+  readonly requests: { readonly method: string; readonly path: string; readonly comp: string }[];
   close(): Promise<void>;
 }
 
@@ -58,6 +64,27 @@ function xmlText(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
+/** The standard headers Shared Key signs, as the client sends them. */
+const SIGNED_HEADERS = new Set([
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-md5',
+  'content-type',
+  'if-modified-since',
+  'if-match',
+  'if-none-match',
+  'if-unmodified-since',
+  'range',
+]);
+
+/** A request's whole body. */
+async function bodyOf(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
 /** Whether the request carries a Shared Key signature or the SAS this server issued. */
 function authorised(req: IncomingMessage, url: URL): boolean {
   if (url.searchParams.has('sig')) {
@@ -68,7 +95,7 @@ function authorised(req: IncomingMessage, url: URL): boolean {
   if (authorization === undefined) return false;
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(req.headers)) {
-    if (name.startsWith('x-ms-') || name === 'content-length' || name === 'content-type') {
+    if (name.startsWith('x-ms-') || SIGNED_HEADERS.has(name)) {
       headers[name] = String(value);
     }
   }
@@ -126,12 +153,21 @@ function listXml(
 
 export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzureBlob> {
   const blobs = new Map<string, Buffer>();
-  const requests: { method: string; path: string }[] = [];
+  /** Staged blocks by blob name, then by block id. */
+  const staged = new Map<string, Map<string, Buffer>>();
+  const requests: { method: string; path: string; comp: string }[] = [];
   let failure: { status: number; code: string } | undefined;
 
   const server = createServer((req, res) => {
+    void serve(req, res).catch((err: unknown) => {
+      xmlError(res, 500, 'InternalError', err instanceof Error ? err.message : String(err));
+    });
+  });
+
+  async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
-    requests.push({ method: req.method ?? 'GET', path: url.pathname });
+    const comp = url.searchParams.get('comp') ?? '';
+    requests.push({ method: req.method ?? 'GET', path: url.pathname, comp });
     if (failure !== undefined) {
       const { status, code } = failure;
       failure = undefined;
@@ -180,8 +216,58 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
       res.end(body);
       return;
     }
+    if (req.method === 'HEAD' && name !== '') {
+      const body = blobs.get(name);
+      res.writeHead(body === undefined ? 404 : 200, {
+        'content-length': body?.length ?? 0,
+        ...(body === undefined ? { 'x-ms-error-code': 'BlobNotFound' } : {}),
+      });
+      res.end();
+      return;
+    }
+    if (req.method === 'PUT' && name !== '') {
+      const body = await bodyOf(req);
+      const exists = (): boolean => {
+        if (req.headers['if-none-match'] !== '*' || !blobs.has(name)) return false;
+        xmlError(res, 409, 'BlobAlreadyExists', 'The specified blob already exists.');
+        return true;
+      };
+      if (comp === 'block') {
+        const id = url.searchParams.get('blockid') ?? '';
+        const blocks = staged.get(name) ?? new Map<string, Buffer>();
+        blocks.set(id, body);
+        staged.set(name, blocks);
+        res.writeHead(201);
+        res.end();
+        return;
+      }
+      if (comp === 'blocklist') {
+        if (exists()) return;
+        const blocks = staged.get(name) ?? new Map<string, Buffer>();
+        const ids = [...body.toString('utf8').matchAll(/<Latest>([^<]*)<\/Latest>/g)].map(
+          (m) => m[1]!,
+        );
+        if (ids.some((id) => !blocks.has(id))) {
+          xmlError(res, 400, 'InvalidBlockList', 'The specified block list is invalid.');
+          return;
+        }
+        blobs.set(name, Buffer.concat(ids.map((id) => blocks.get(id)!)));
+        staged.delete(name);
+        res.writeHead(201);
+        res.end();
+        return;
+      }
+      if (comp === '' && req.headers['x-ms-blob-type'] === 'BlockBlob') {
+        if (exists()) return;
+        staged.delete(name);
+        blobs.set(name, body);
+        res.writeHead(201);
+        res.end();
+        return;
+      }
+    }
     xmlError(res, 405, 'UnsupportedHttpVerb', 'The fake Blob service does not serve this request');
-  });
+  }
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   // A suite that forgets `close()` must not hold its worker open.
   server.unref();
@@ -194,6 +280,8 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
     put(name, body) {
       blobs.set(name, Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'));
     },
+    get: (name) => blobs.get(name),
+    uncommittedBlocks: (name) => staged.get(name)?.size ?? 0,
     failNext(status, code) {
       failure = { status, code };
     },

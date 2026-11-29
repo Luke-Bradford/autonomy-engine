@@ -475,10 +475,10 @@ export const azureBlobConnectionConfigSchema = z.object({
       sas: 'SAS token',
     }),
   }),
-  /** Whether a later slice's writers may write here. Absent = read-only. */
+  /** Whether a Copy may write blobs here (S4b). Absent = read-only. */
   writable: presented(z.boolean().optional(), {
     title: 'Allow writes',
-    description: 'Not used yet: an azure_blob connection only reads.',
+    description: 'Lets a Copy write files here. Unticked, it only reads.',
   }),
   /** The wait for each response's headers. */
   timeoutMs: presented(timeoutMsSchema(), {

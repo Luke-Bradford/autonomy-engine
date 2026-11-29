@@ -6,6 +6,7 @@ import {
   type DataType,
 } from '@autonomy-studio/shared';
 import { DatasetIoError } from './dataset-io-error.js';
+import { writeAzureBlobDatasetRows } from './azure-blob-sink.js';
 import { writeFileDatasetRows } from './file-sink.js';
 import { writeS3DatasetRows } from './s3-sink.js';
 import type { AutoCreateColumn } from './auto-create-table.js';
@@ -219,6 +220,26 @@ export async function writeRowsToSink(
     // #1404 OR13 S3a — an S3 object, written by the file sink's encoders. Its
     // writer parses the connection itself, for the `fs` arm's reason.
     return writeS3DatasetRows(
+      {
+        connectionConfig: connection.connectionConfig,
+        secret: request.sinkSecret,
+        datasetKind: dataset.kind,
+        datasetConfig: dataset.config,
+        columns,
+        columnTypes,
+        mode,
+        preCopyScript,
+        verifyBeforeCommit,
+        onBatch,
+        ...(signal === undefined ? {} : { signal }),
+      },
+      batches,
+    );
+  }
+  if (connection.kind === 'azure_blob') {
+    // #1404 OR13 S4b — an Azure blob, written by the file sink's encoders, as
+    // the s3 arm is. Its writer parses the connection itself, for the `fs` arm's reason.
+    return writeAzureBlobDatasetRows(
       {
         connectionConfig: connection.connectionConfig,
         secret: request.sinkSecret,
