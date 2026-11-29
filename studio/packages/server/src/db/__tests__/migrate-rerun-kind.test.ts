@@ -2,6 +2,7 @@ import { copyFileSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { RERUN_KINDS } from '@autonomy-studio/shared';
 import { describe, expect, it } from 'vitest';
 import { MIGRATIONS_DIR, runMigrations } from '../migrate.js';
 
@@ -60,6 +61,15 @@ describe('0053 migration: runs.rerun_kind on an upgrading DB', () => {
     expect(applied).toEqual([MIGRATION]);
     expect(kindOf(sqlite, 'run_rerun')).toBe('from_failed');
     expect(kindOf(sqlite, 'run_source')).toBeNull();
+  });
+
+  it('accepts every kind in RERUN_KINDS', () => {
+    const sqlite = upgradingDb();
+    runMigrations(sqlite);
+    for (const kind of RERUN_KINDS) {
+      sqlite.prepare(`UPDATE runs SET rerun_kind = ? WHERE id = 'run_rerun'`).run(kind);
+      expect(kindOf(sqlite, 'run_rerun')).toBe(kind);
+    }
   });
 
   it('refuses a kind outside the set', () => {

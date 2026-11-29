@@ -62,11 +62,14 @@ export const TERMINAL_RUN_ROW_STATUS: ReadonlySet<RunStatus> = new Set<RunStatus
 );
 
 /**
- * #1484 OR35 M4 — the two reruns (the rerun spec's RS2 and F11):
+ * #1484 OR35 M4 — the three reruns (the rerun spec's RS2, its chosen-activity
+ * variant, and F11):
  * - `from_failed`: resumes from the failure, copying what had succeeded;
+ * - `from_activity`: reruns a chosen activity and everything downstream of it,
+ *   copying the successful work upstream of it (M4 slice 2);
  * - `full`: the plain Rerun, a fresh run of the same version that copies nothing.
  */
-export const RERUN_KINDS = ['from_failed', 'full'] as const;
+export const RERUN_KINDS = ['from_failed', 'from_activity', 'full'] as const;
 export const RerunKindSchema = z.enum(RERUN_KINDS);
 export type RerunKind = z.infer<typeof RerunKindSchema>;
 
