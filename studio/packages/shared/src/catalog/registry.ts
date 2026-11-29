@@ -1023,11 +1023,13 @@ const ENTRIES: ActivityCatalogEntry[] = [
     //
     // #1404 OR13 S3b — on an `s3` connection too (`connectors/s3-delete.ts`),
     // where Delete empty folders and a log folder are refused. 81 -> 82.
+    // #1404 OR13 S4c — and on `azure_blob` (`connectors/azure-blob-delete.ts`),
+    // by the same rules. 86 -> 87.
     type: DELETE_ACTIVITY_TYPE,
     title: 'Delete',
     docsUrl: adfDocsUrl('delete-activity'),
     description:
-      'Delete a file, or the files in a folder that match a wildcard, on a file system or S3 connection.',
+      'Delete a file, or the files in a folder that match a wildcard, on a file system, S3 or Azure Blob connection.',
     kind: 'execution',
     category: 'general',
     tabs: [
@@ -1057,7 +1059,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
       logFolder: [{ field: 'logTo', in: ['folder'] }],
     },
     idempotent: false,
-    connectionKinds: ['fs', 's3'],
+    connectionKinds: ['fs', 's3', 'azure_blob'],
     outputs: [
       out('path', 'string'),
       out('filesDeleted', 'number'),

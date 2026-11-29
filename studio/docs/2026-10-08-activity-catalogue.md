@@ -1124,7 +1124,7 @@ The **capture level** (workspace setting, overridable per pipeline and per activ
 | Copy, files as-is | ✓ copy/move (single file); **T** folder, wildcard, list, delete-after; ✓ inline content as a file (C2a) | — | — | T (download to file) | OR13 | — |
 | Lookup | ✓ | ✓ | ✓ | (use Web) | ✓ S3: delimited (OR13 S1); Blob/SFTP OR13 | OR15 |
 | Get metadata | ✓ full field list (C8a), a file dataset's structure and column count (C8c-2); **T** wait | ✓ exists, structure, columns, rows (C8c-1) | ✓ same | — | ✓ S3: an object's or folder's fields, child items, Wait until, a delimited dataset's columns; Created is null (OR13 S3c); Blob/SFTP OR13 | OR15 |
-| Delete | ✓ one file, wildcard, subfolders, dates, empty folders (C9a); session log (C9c) | — (Script) | — (Script) | — | ✓ S3: one object, wildcard, subfolders, dates, run-log session log (OR13 S3b); Blob/SFTP OR13 | — |
+| Delete | ✓ one file, wildcard, subfolders, dates, empty folders (C9a); session log (C9c) | — (Script) | — (Script) | — | ✓ S3: one object, wildcard, subfolders, dates, run-log session log (OR13 S3b); ✓ Azure Blob: the same (OR13 S4c); SFTP OR13 | — |
 | Script | — | ✓ (C10a) | ✓ (C10b-1, C10b-2a Out parameters, C10b-2b messages and block timeout) | — | — | OR15 |
 | Web | — | — | — | ✓ fail-on-error, cap, parse, Retry-After (C11a); ✓ callback, with or without a URL (C11c) | — | — |
 | Test connection | ✓ roots | ✓ `select 1` | ✓ `select 1` | ✓ HEAD | ✓ S3: list one key under the prefix (OR13 S1); Blob/SFTP OR13 | OR15 |

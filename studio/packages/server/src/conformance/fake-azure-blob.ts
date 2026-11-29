@@ -8,7 +8,8 @@ import { sharedKeyAuthorization } from '../connectors/azure-blob-client.js';
  * one in-memory container, Get Blob, and List Blobs with a delimiter and
  * markers; and, for the sink (#1404 S4b), Get Blob Properties (HEAD), Put
  * Blob, Put Block and Put Block List, with `If-None-Match: *` refused as Azure
- * refuses it (409 `BlobAlreadyExists`). It CHECKS every request's authorisation — a Shared Key signature
+ * refuses it (409 `BlobAlreadyExists`); and, for Delete (#1404 S4c), Delete
+ * Blob, each blob's `Last-Modified`, and ADLS Gen2 directory entries. It CHECKS every request's authorisation — a Shared Key signature
  * against the one account key it holds, or a SAS token's `sig` against the one
  * token it issued — so a wrong secret is refused as Azure refuses it (403
  * `AuthenticationFailed`).
@@ -33,14 +34,18 @@ export interface FakeAzureBlob {
   readonly endpoint: string;
   readonly account: string;
   readonly container: string;
-  /** Store a blob, last modified now. */
-  put(name: string, body: Buffer | string): void;
+  /** Store a blob, last modified now or at `modified`. */
+  put(name: string, body: Buffer | string, modified?: Date): void;
+  /** Add an ADLS Gen2 directory entry at `name`, as a hierarchical namespace lists it. */
+  putDirectory(name: string): void;
+  /** Every blob and directory name under `prefix`, sorted. */
+  names(prefix?: string): string[];
   /** A committed blob's bytes, or undefined. */
   get(name: string): Buffer | undefined;
   /** How many staged blocks wait, uncommitted, for `name`. */
   uncommittedBlocks(name: string): number;
-  /** Answer the next request with this status and Azure error code instead. */
-  failNext(status: number, code: string): void;
+  /** Answer the next request (the next with `method`, when named) with this status and Azure error code instead. */
+  failNext(status: number, code: string, method?: string): void;
   /** Every request's method, URL path and `comp` query value (`''` for none), in order. */
   readonly requests: { readonly method: string; readonly path: string; readonly comp: string }[];
   close(): Promise<void>;
@@ -113,7 +118,11 @@ function authorised(req: IncomingMessage, url: URL): boolean {
  */
 function listXml(
   names: readonly string[],
-  sizeOf: (name: string) => number,
+  facts: (name: string) => {
+    readonly size: number;
+    readonly modified: Date;
+    readonly directory: boolean;
+  },
   query: { prefix: string; delimiter: string; marker: string; maxResults: number },
 ): string {
   const entries: { name?: string; folder?: string; first: string }[] = [];
@@ -141,8 +150,10 @@ function listXml(
       .map((e) =>
         e.name !== undefined
           ? `<Blob><Name>${xmlText(e.name)}</Name><Properties>` +
-            `<Last-Modified>${new Date().toUTCString()}</Last-Modified>` +
-            `<Content-Length>${sizeOf(e.name)}</Content-Length></Properties></Blob>`
+            `<Last-Modified>${facts(e.name).modified.toUTCString()}</Last-Modified>` +
+            `<Content-Length>${facts(e.name).size}</Content-Length>` +
+            (facts(e.name).directory ? '<ResourceType>directory</ResourceType>' : '') +
+            `</Properties></Blob>`
           : `<BlobPrefix><Name>${xmlText(e.folder!)}</Name></BlobPrefix>`,
       )
       .join('') +
@@ -153,10 +164,22 @@ function listXml(
 
 export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzureBlob> {
   const blobs = new Map<string, Buffer>();
+  const modified = new Map<string, Date>();
+  const directories = new Set<string>();
+  const store = (name: string, body: Buffer, at = new Date()): void => {
+    blobs.set(name, body);
+    // Azure keeps whole seconds.
+    modified.set(name, new Date(Math.floor(at.getTime() / 1000) * 1000));
+  };
+  const facts = (name: string) => ({
+    size: blobs.get(name)?.length ?? 0,
+    modified: modified.get(name) ?? new Date(0),
+    directory: directories.has(name),
+  });
   /** Staged blocks by blob name, then by block id. */
   const staged = new Map<string, Map<string, Buffer>>();
   const requests: { method: string; path: string; comp: string }[] = [];
-  let failure: { status: number; code: string } | undefined;
+  let failure: { status: number; code: string; method: string | undefined } | undefined;
 
   const server = createServer((req, res) => {
     void serve(req, res).catch((err: unknown) => {
@@ -168,7 +191,7 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
     const comp = url.searchParams.get('comp') ?? '';
     requests.push({ method: req.method ?? 'GET', path: url.pathname, comp });
-    if (failure !== undefined) {
+    if (failure !== undefined && (failure.method === undefined || failure.method === req.method)) {
       const { status, code } = failure;
       failure = undefined;
       xmlError(res, status, code, 'injected by the test');
@@ -197,7 +220,7 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
     ) {
       res.writeHead(200, { 'content-type': 'application/xml' });
       res.end(
-        listXml([...blobs.keys()].sort(), (n) => blobs.get(n)?.length ?? 0, {
+        listXml([...blobs.keys()].sort(), facts, {
           prefix: url.searchParams.get('prefix') ?? '',
           delimiter: url.searchParams.get('delimiter') ?? '',
           marker: url.searchParams.get('marker') ?? '',
@@ -220,8 +243,22 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
       const body = blobs.get(name);
       res.writeHead(body === undefined ? 404 : 200, {
         'content-length': body?.length ?? 0,
-        ...(body === undefined ? { 'x-ms-error-code': 'BlobNotFound' } : {}),
+        ...(body === undefined
+          ? { 'x-ms-error-code': 'BlobNotFound' }
+          : { 'last-modified': facts(name).modified.toUTCString() }),
       });
+      res.end();
+      return;
+    }
+    if (req.method === 'DELETE' && name !== '') {
+      if (!blobs.has(name)) {
+        xmlError(res, 404, 'BlobNotFound', 'The specified blob does not exist.');
+        return;
+      }
+      blobs.delete(name);
+      modified.delete(name);
+      directories.delete(name);
+      res.writeHead(202);
       res.end();
       return;
     }
@@ -251,7 +288,7 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
           xmlError(res, 400, 'InvalidBlockList', 'The specified block list is invalid.');
           return;
         }
-        blobs.set(name, Buffer.concat(ids.map((id) => blocks.get(id)!)));
+        store(name, Buffer.concat(ids.map((id) => blocks.get(id)!)));
         staged.delete(name);
         res.writeHead(201);
         res.end();
@@ -260,7 +297,7 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
       if (comp === '' && req.headers['x-ms-blob-type'] === 'BlockBlob') {
         if (exists()) return;
         staged.delete(name);
-        blobs.set(name, body);
+        store(name, body);
         res.writeHead(201);
         res.end();
         return;
@@ -277,13 +314,18 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
     endpoint: `http://127.0.0.1:${port}/${FAKE_AZURE_BLOB_ACCOUNT}`,
     account: FAKE_AZURE_BLOB_ACCOUNT,
     container,
-    put(name, body) {
-      blobs.set(name, Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'));
+    put(name, body, at) {
+      store(name, Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'), at);
     },
+    putDirectory(name) {
+      store(name, Buffer.alloc(0));
+      directories.add(name);
+    },
+    names: (prefix = '') => [...blobs.keys()].filter((n) => n.startsWith(prefix)).sort(),
     get: (name) => blobs.get(name),
     uncommittedBlocks: (name) => staged.get(name)?.size ?? 0,
-    failNext(status, code) {
-      failure = { status, code };
+    failNext(status, code, method) {
+      failure = { status, code, method };
     },
     requests,
     close: () =>

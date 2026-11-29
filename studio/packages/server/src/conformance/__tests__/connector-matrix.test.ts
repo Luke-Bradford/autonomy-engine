@@ -175,6 +175,8 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
     },
     // #1404 S4b — a rows Copy writes a delimited blob.
     'sink:copy': { sink: 'copy' },
+    // #1404 S4c — Delete removes a blob.
+    'activity:delete': { run: 'delete', check: (o) => expect(o['filesDeleted']).toBe(1) },
     'activity:lookup': {
       run: 'lookup',
       check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),

@@ -1,8 +1,10 @@
 import {
   COPY_ACTIVITY_TYPE,
   DEFAULT_MAX_LIST_ENTRIES,
+  DELETE_ACTIVITY_TYPE,
   LOOKUP_ACTIVITY_TYPE,
   azureBlobConnectionConfigSchema,
+  deleteConfigSchema,
   formatZodIssues,
   type DatasetAddress,
   type DatasetKind,
@@ -19,6 +21,7 @@ import {
   type AzureBlobConnectionConfig,
   type AzureBlobTarget,
 } from './azure-blob-client.js';
+import { runAzureBlobDelete } from './azure-blob-delete.js';
 import { refuseForeignSink, writeRowsToSink } from './copy-sink.js';
 import { runCopyActivity } from './copy.js';
 import { DatasetIoError } from './dataset-io-error.js';
@@ -52,7 +55,10 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * delimited blob here (`azure-blob-sink.ts`, through `copy-sink.ts`), when the
  * connection's `writable` allows it.
  *
- * Not yet, and refused rather than half-done: Delete, Get metadata, Copy ·
+ * S4c (#1404): Delete removes one blob, or a folder's matches
+ * (`azure-blob-delete.ts`).
+ *
+ * Not yet, and refused rather than half-done: Get metadata, Copy ·
  * Files as-is, service-principal sign-in and the other file formats. Each is a
  * later slice of #1404.
  */
@@ -216,9 +222,22 @@ export const azureBlobAdapter: ConnectorAdapter = {
       return;
     }
 
+    if (ctx.activityType === DELETE_ACTIVITY_TYPE) {
+      const input = deleteConfigSchema.safeParse(ctx.input);
+      if (!input.success) {
+        yield failed(
+          'permanent',
+          `invalid delete activity config: ${formatZodIssues(input.error.issues)}`,
+        );
+        return;
+      }
+      yield* runAzureBlobDelete(config, target, input.data, ctx.signal);
+      return;
+    }
+
     yield failed(
       'permanent',
-      `an azure_blob connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup`,
+      `an azure_blob connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Delete`,
     );
   },
 };

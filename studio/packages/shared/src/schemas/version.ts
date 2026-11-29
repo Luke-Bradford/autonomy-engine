@@ -749,7 +749,11 @@
 // so a Copy can write a delimited blob to Azure. A pre-S4b build refuses a Copy
 // whose sink is an azure_blob connection at the catalog's sink-kind check (bump
 // 81's precedent), so it is refused at import rather than half-loaded.
-export const CATALOG_VERSION = 86;
+// BUMP 86→87 for #1404 OR13 S4c: `azure_blob` joins `delete.connectionKinds`,
+// so a Delete can remove blobs on Azure. A pre-S4c build refuses a Delete bound
+// to an azure_blob connection at the catalog's connection-kind check, so it is
+// refused at import rather than half-loaded.
+export const CATALOG_VERSION = 87;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
