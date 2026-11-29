@@ -1497,8 +1497,10 @@ const ENTRIES: ActivityCatalogEntry[] = [
       logMode: [{ field: 'logTo', in: ['folder'] }],
     },
     idempotent: false,
-    connectionKinds: ['fs'],
-    sinkConnectionKinds: ['fs'],
+    // #1404 OR13 S3d — `s3` at either end: fs → s3, s3 → fs and s3 → s3
+    // (`s3-files-copy.ts`). fs → fs stays `fs-files-copy.ts`'s.
+    connectionKinds: ['fs', 's3'],
+    sinkConnectionKinds: ['fs', 's3'],
     // C6c-1a — the session log's own connection (ADF's `logLocationSettings`).
     logConnectionKinds: ['fs'],
     outputs: [

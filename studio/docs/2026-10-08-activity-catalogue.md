@@ -548,6 +548,18 @@ Mapping   [Import schemas] [+ New mapping] [Clear] [Reset]                      
   - Best effort flushes by size only, not also "within a period of time", so a slow copy's lines can wait until 64 KiB or the end.
 - `CATALOG_VERSION` 66→67: a pre-C6c-2 build strips `logMode` and fails (or rolls back) a copy Best effort finishes, which is an outcome. A node saved before C6c-2 keeps its outcome, but its log is now written after each file or batch, in more and smaller writes.
 
+**Built (#1404 OR13 S3d, 2026-11-29):** Copy · Files as-is with an **s3** connection at either end: fs → s3, s3 → fs and s3 → s3 (`s3-files-copy.ts`). fs → fs is unchanged (`fs-files-copy.ts`).
+
+- **What works:** File and Folder (Wildcard, Include subfolders, Modified between), Preserve hierarchy and Flatten, If file exists, Keep or Delete source, Skip missing files and Skip forbidden files, Degree of copy parallelism, and the session log to the run log. The outputs are fs → fs's.
+- **Paths:** an s3 Source path and Sink folder are keys under the connection's prefix, refused if they leave it. No Sink folder means the prefix itself. The fs end keeps its own confinement, since it goes through `fs-files-copy.ts`'s selection and atomic write.
+- **Refused before anything is read** (not built on s3 yet): File list, Inline content, Merge, Move source to, Load Incremental, Verify copied files and a log folder.
+- **Differences from fs → fs:**
+  - S3 cannot tell a missing folder from an empty one, so a Folder source with no objects copies nothing and succeeds.
+  - Under If file exists Skip, a skipped file's source is always kept. fs → fs also removes a source whose target holds its exact bytes, so a retry finishes the job; that comparison is not built across stores.
+  - Delete source removes an s3 object only if it still has the size and Last-Modified it was listed with. That delete is not conditional, so an object replaced in the moment between the check and the delete is deleted (S3b's residual).
+  - s3 → s3 onto its own object is refused, by endpoint, bucket and key.
+- `CATALOG_VERSION` 83→84: a pre-S3d build refuses a Files as-is copy bound to an s3 connection.
+
 ### 4.2 Lookup
 Source: [Lookup](https://learn.microsoft.com/azure/data-factory/control-flow-lookup-activity).
 

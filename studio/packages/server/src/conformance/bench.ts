@@ -267,12 +267,15 @@ export const BASE_NODES: Record<
   copy_files: async (b, kind) => {
     const sinkFolder = join(b.fsRoot, `out${++fileSeq}`);
     mkdirSync(sinkFolder);
+    // #1404 S3d — on s3, the object a planted dataset holds.
+    const sourcePath =
+      kind === 's3' ? String((await b.stores.s3.plant('canonical')).config['path']) : benchFile(b);
     return {
       id: 'n',
       type: 'copy_files',
       position: at,
       connectionIds: { source: connectionOf(b, kind), sink: connectionOf(b, 'fs') },
-      config: { pathType: 'file', sourcePath: benchFile(b), sinkFolder },
+      config: { pathType: 'file', sourcePath, sinkFolder },
     };
   },
   lookup: async (b, kind) => {

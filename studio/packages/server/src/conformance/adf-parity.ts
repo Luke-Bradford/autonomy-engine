@@ -192,7 +192,13 @@ export const ADF_PARITY: readonly ParityActivity[] = [
         property: 'source and sink file paths, wildcard, recursive',
         status: 'supported',
         studio: 'Source path, Wildcard, Recursive, Sink folder',
-        cells: ['fs/activity:copy_files', 'fs/sink:copy_files', 'dynamic/copy_files.wildcard'],
+        cells: [
+          'fs/activity:copy_files',
+          'fs/sink:copy_files',
+          's3/activity:copy_files',
+          's3/sink:copy_files',
+          'dynamic/copy_files.wildcard',
+        ],
       },
       {
         property: 'deleteFilesAfterCompletion',
