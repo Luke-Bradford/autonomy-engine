@@ -13,6 +13,7 @@ import {
   DEFAULT_GIT_FETCH_MAX_AGE_MS,
   resolveRetentionMs,
   DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE,
+  DEFAULT_RUN_RETENTION_MS,
   resolveRetentionKeepPerPipeline,
 } from '../index.js';
 import { RETENTION_BATCH, RETENTION_MAX_BATCHES_PER_SWEEP } from '../repo/retention.js';
@@ -77,11 +78,13 @@ describe('resolveRetentionMs (#464/#421)', () => {
 });
 
 describe('resolveRetentionKeepPerPipeline (#1409)', () => {
-  it('defaults to 100, reads a count, and accepts 0 (age alone decides)', () => {
-    expect(DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE).toBe(100);
-    expect(resolveRetentionKeepPerPipeline(undefined)).toBe(100);
+  it('run retention is OFF by default: runs are kept forever', () => {
+    expect(DEFAULT_RUN_RETENTION_MS).toBe(0);
+  });
+  it('defaults to 0 (age alone decides) and reads a count', () => {
+    expect(DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE).toBe(0);
+    expect(resolveRetentionKeepPerPipeline(undefined)).toBe(0);
     expect(resolveRetentionKeepPerPipeline('25')).toBe(25);
-    expect(resolveRetentionKeepPerPipeline('0')).toBe(0);
   });
   it('throws on a non-integer or negative value', () => {
     for (const raw of ['x', '-1', '2.5']) {

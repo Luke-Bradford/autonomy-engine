@@ -167,14 +167,15 @@ export const DEFAULT_DEBUG_RETENTION_MS = 7 * MS_PER_DAY;
 
 /**
  * #1409 OR18 — how long a finished SAVED run (and its event log) is kept before
- * the run sweep may delete it. `RUN_RETENTION_DAYS` overrides it; `0` keeps runs
- * forever. Age alone never takes a pipeline's newest runs or its last failure —
- * see `repo/run-retention.ts`.
+ * the run sweep may delete it. OFF by default (`0` = kept forever): runs are
+ * audit history and stay "never swept" unless the operator opts in with
+ * `RUN_RETENTION_DAYS` (FLIGHT, 2026-11-29). Age alone never takes a pipeline's
+ * newest runs or its last failure — see `repo/run-retention.ts`.
  */
-export const DEFAULT_RUN_RETENTION_MS = 90 * MS_PER_DAY;
+export const DEFAULT_RUN_RETENTION_MS = 0;
 
-/** #1409 OR18 — each pipeline's newest N runs survive the run sweep whatever their age. `RUN_RETENTION_KEEP_PER_PIPELINE` overrides it; `0` = age alone decides. */
-export const DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE = 100;
+/** #1409 OR18 — each pipeline's newest N runs survive the run sweep whatever their age. `RUN_RETENTION_KEEP_PER_PIPELINE` overrides it; `0` (the default) = age alone decides. */
+export const DEFAULT_RUN_RETENTION_KEEP_PER_PIPELINE = 0;
 
 /*
  * #988's default retention floor is NOT restated here. It is derived from
@@ -340,9 +341,9 @@ export interface BuildAppOptions {
   externalActivityRetentionMs?: number;
   /** #1395 — overrides `DEBUG_RETENTION_DAYS`/the 7-day default (ms). `0` keeps debug versions and their runs forever. Call-time only, for test isolation + operator override. */
   debugRetentionMs?: number;
-  /** #1409 — overrides `RUN_RETENTION_DAYS`/the 90-day default (ms). `0` keeps finished runs forever. Call-time only, for test isolation + operator override. */
+  /** #1409 — overrides `RUN_RETENTION_DAYS`/the default of `0` (ms). `0` keeps finished runs forever. Call-time only, for test isolation + operator override. */
   runRetentionMs?: number;
-  /** #1409 — overrides `RUN_RETENTION_KEEP_PER_PIPELINE`/the default of 100: each pipeline's newest N runs are never swept. `0` = age alone decides. */
+  /** #1409 — overrides `RUN_RETENTION_KEEP_PER_PIPELINE`/the default of 0: each pipeline's newest N runs are never swept. `0` = age alone decides. */
   runRetentionKeepPerPipeline?: number;
   /** #464/#421 — overrides the retention sweep interval (ms) for EVERY sweep; defaults to `RETENTION_SWEEP_MS`. Tests set it small (or disable a sweep via its `*RetentionMs: 0`) to avoid a real hour-long timer. */
   retentionSweepMs?: number;

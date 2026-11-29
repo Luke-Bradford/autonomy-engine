@@ -16,7 +16,11 @@ describe('POST /api/runs/purge (#1409)', () => {
   });
 
   async function setup(opts: { runRetentionMs?: number } = {}) {
-    ({ app } = await buildTestAppWithContext({ runRetentionKeepPerPipeline: 0, ...opts }));
+    ({ app } = await buildTestAppWithContext({
+      runRetentionMs: 90 * DAY,
+      runRetentionKeepPerPipeline: 0,
+      ...opts,
+    }));
     const pipeline = createPipeline(app.db, { ownerId: 'local', name: 'P' });
     const version = createPipelineVersion(app.db, {
       pipelineId: pipeline.id,
@@ -86,7 +90,7 @@ describe('POST /api/runs/purge (#1409)', () => {
     expect(getRun(app.db, old)).not.toBeNull();
   });
 
-  it('with retention off, needs olderThanDays', async () => {
+  it('with retention off (the default), needs olderThanDays', async () => {
     const { runAt } = await setup({ runRetentionMs: 0 });
     const old = runAt(120);
     expect((await purge()).statusCode).toBe(400);
