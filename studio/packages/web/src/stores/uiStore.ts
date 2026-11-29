@@ -278,9 +278,11 @@ export const PIPELINE_GRID_COLUMNS = [
   'name',
   'description',
   'lastRun',
+  'recent',
   'successRate',
   'runs',
   'duration',
+  'cost',
   'nextRun',
   'triggers',
   'live',
@@ -297,8 +299,11 @@ export const PIPELINE_GRID_REQUIRED_COLUMNS: readonly PipelineGridColumnId[] = [
 /** The issue's default columns are the rest; these are in the picker. */
 export const PIPELINE_GRID_DEFAULT_HIDDEN: readonly PipelineGridColumnId[] = [
   'description',
+  // #1400 — in the picker: the default set already fills the 1083px grid.
+  'recent',
   'runs',
   'duration',
+  'cost',
   'activities',
   'annotations',
   'concurrency',
@@ -317,9 +322,12 @@ export const PIPELINE_GRID_COLUMN_WIDTHS: Record<
   // #1594 OR40 S6e — 8px from Last run (whose cell's pill ellipsizes, with its
   // tooltip) to Success, whose header label must not be cut.
   lastRun: { min: 110, default: 160 },
+  // #1400 — ten 4px marks with 4px gaps (76px), plus the cell's padding.
+  recent: { min: 96, default: 104 },
   successRate: { min: 80, default: 120 },
   runs: { min: 56, default: 88 },
   duration: { min: 88, default: 128 },
+  cost: { min: 72, default: 104 },
   nextRun: { min: 96, default: 128 },
   triggers: { min: 80, default: 104 },
   live: { min: 110, default: 150 },

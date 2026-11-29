@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Pipeline, PipelineSummary, PipelineVersion } from '@autonomy-studio/shared';
+import {
+  computeRunCost,
+  type Pipeline,
+  type PipelineSummary,
+  type PipelineVersion,
+} from '@autonomy-studio/shared';
 import { PipelinesPage } from './PipelinesPage';
 import { ApiError } from '../api/client';
 import { createPipelinesStore } from '../stores/pipelinesStore';
+import { createUiStore } from '../stores/uiStore';
 import { renderWithDataRouter, renderWithRouter } from '../testing/renderWithRouter';
 import { chooseRowAction, closeRowMenu } from '../testing/rowActions';
 import { answerConfirm, pressInConfirm, setConfirmName } from '../testing/confirmDialog';
@@ -173,7 +179,9 @@ describe('PipelinesPage', () => {
         successRate: null,
         p50Ms: null,
         p95Ms: null,
+        cost: computeRunCost([]),
       },
+      recent: [],
       triggers: { total: 0, enabled: 0, items: [] },
       nextFireAt: null,
       activities: null,
@@ -201,6 +209,7 @@ describe('PipelinesPage', () => {
             successRate: 0.75,
             p50Ms: 1,
             p95Ms: 2,
+            cost: computeRunCost([]),
           },
           triggers: {
             total: 2,
@@ -226,6 +235,67 @@ describe('PipelinesPage', () => {
       );
       const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
       expect(headers.some((h) => /version/i.test(h ?? ''))).toBe(false);
+    });
+
+    /** #1400 OR9 S3 — the last outcomes as a sparkline, and the window's cost. */
+    it('draws the recent outcomes as a sparkline and the window cost', async () => {
+      listMock.mockResolvedValue([pipeline({ name: 'Nightly' })]);
+      summariesMock.mockResolvedValue([
+        summary('pl_1', {
+          recent: [
+            { runId: 'r1', status: 'success' },
+            { runId: 'r2', status: 'failure' },
+            { runId: 'r3', status: 'cancelled' },
+            { runId: 'r4', status: 'success' },
+          ],
+          window: {
+            ...summary('pl_1').window,
+            cost: {
+              ...computeRunCost([]),
+              totalCostEstimate: 1.5,
+              responseCount: 3,
+              pricedResponseCount: 3,
+            },
+          },
+        }),
+      ]);
+      // Both are in the column picker, not the default set: this viewer shows
+      // every column, on a store of its own.
+      const ui = createUiStore(undefined);
+      ui.getState().setPipelinesGridHidden([]);
+      renderWithDataRouter(
+        <PipelinesPage store={createPipelinesStore()} ui={ui} />,
+        '/author/pipelines',
+      );
+      const row = await screen.findByRole('row', { name: /Nightly/ });
+      const spark = await within(row).findByRole('img', { name: /Last 4 finished runs/ });
+      expect(spark).toHaveAccessibleName(
+        'Last 4 finished runs, oldest first: success, failure, cancelled, success',
+      );
+      // A shape per outcome, not colour alone: up, down, or a dot.
+      expect(
+        Array.from(spark.querySelectorAll('[data-outcome]')).map((m) =>
+          m.getAttribute('data-outcome'),
+        ),
+      ).toEqual(['up', 'down', 'neutral', 'up']);
+      expect(within(row).getByText('$1.50')).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: /Cost \(7d\)/ })).toBeInTheDocument();
+    });
+
+    it('a pipeline with no finished run and no spend reads as a dash, not a zero', async () => {
+      listMock.mockResolvedValue([pipeline({ name: 'Fresh' })]);
+      summariesMock.mockResolvedValue([summary('pl_1')]);
+      renderWithDataRouter(
+        <PipelinesPage store={createPipelinesStore()} />,
+        '/author/pipelines?sort=cost',
+      );
+      const row = await screen.findByRole('row', { name: /Fresh/ });
+      await waitFor(() =>
+        expect(within(row).getByTitle('No billed exchange in the last 7 days')).toHaveTextContent(
+          '—',
+        ),
+      );
+      expect(within(row).queryByRole('img', { name: /finished runs/ })).toBeNull();
     });
 
     it('sorts by a header, newest last run first, never-run rows last', async () => {

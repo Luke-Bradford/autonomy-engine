@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Pipeline, PipelineSummary } from '@autonomy-studio/shared';
+import { computeRunCost, type Pipeline, type PipelineSummary } from '@autonomy-studio/shared';
 import {
   nextPipelineSort,
   pipelineSortParams,
@@ -147,5 +147,38 @@ describe('pipelines grid sort (#1569 OR37)', () => {
     expect(ids('runs')).toEqual(['b', 'c', 'a', 'd']);
     expect(ids('duration')).toEqual(['c', 'b', 'd', 'a']);
     expect(ids('activities')).toEqual(['b', 'a', 'd', 'c']);
+  });
+
+  it('sorts by window cost, most first; spend nobody could price is no value (#1400)', () => {
+    const list = [pipe('a', 'a'), pipe('b', 'b'), pipe('c', 'c'), pipe('d', 'd')];
+    const win = summary('x').window;
+    const cost = (over: Partial<PipelineSummary['window']['cost']>) => ({
+      ...computeRunCost([]),
+      ...over,
+    });
+    const summaries = new Map([
+      ['a', summary('a', { window: { ...win, cost: cost({}) } })],
+      [
+        'b',
+        summary('b', {
+          window: {
+            ...win,
+            cost: cost({ totalCostEstimate: 2, responseCount: 1, pricedResponseCount: 1 }),
+          },
+        }),
+      ],
+      [
+        'c',
+        summary('c', {
+          window: {
+            ...win,
+            cost: cost({ responseCount: 1, costUnknownResponseCount: 1, complete: false }),
+          },
+        }),
+      ],
+    ]);
+    const ids = sortPipelines(list, summaries, readPipelineSort(new URLSearchParams('sort=cost')));
+    // Nothing billed is a $0 value; unknown spend and no summary sort last.
+    expect(ids.map((p) => p.id)).toEqual(['b', 'a', 'c', 'd']);
   });
 });

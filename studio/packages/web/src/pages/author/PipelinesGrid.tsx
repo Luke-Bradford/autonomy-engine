@@ -2,11 +2,15 @@ import type { ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { Link } from 'react-router';
 import {
+  PIPELINE_SUMMARY_RECENT_RUNS,
   PIPELINE_SUMMARY_WINDOW_DAYS,
   runStartIsReal,
   TRIGGER_MODE_LABELS,
+  SUMMARY_FAILED_STATUSES,
+  SUMMARY_SUCCEEDED_STATUSES,
   type Pipeline,
   type PipelineSummary,
+  type RunStatus,
 } from '@autonomy-studio/shared';
 import { When } from '../../lib/When';
 import { formatTimestamp, type DisplayTimeZone } from '../../lib/displayTime';
@@ -16,6 +20,7 @@ import { useGridColumnWidths } from '../../lib/useGridColumnWidths';
 import { useRowOpen } from '../../lib/useRowOpen';
 import { visibleGridColumns } from '../../stores/gridColumns';
 import { PIPELINE_GRID_SPEC, type PipelineGridColumnId, type UiStore } from '../../stores/uiStore';
+import { costFigure, costHeadline, costSentence } from '../runs/costReading';
 import { formatElapsed } from '../runs/format';
 import { runDetailPath } from '../runs/runPath';
 import { runStatusLabel } from '../runs/runStatus';
@@ -44,6 +49,10 @@ const PIPELINE_GRID_COLUMN_DEFS: Record<PipelineGridColumnId, Column> = {
   name: { label: 'Name', sort: 'name' },
   description: { label: 'Description' },
   lastRun: { label: 'Last run', sort: 'lastRun' },
+  recent: {
+    label: 'Recent',
+    title: `How the last ${String(PIPELINE_SUMMARY_RECENT_RUNS)} finished runs ended, oldest first, at any age: up succeeded, down failed or was interrupted, a dot was cancelled or skipped. Debug runs are not included.`,
+  },
   successRate: {
     // #1594 OR40 S6e — no `%`: the cells carry it, and with it the label was cut.
     label: `Success (${DAYS}d)`,
@@ -62,6 +71,12 @@ const PIPELINE_GRID_COLUMN_DEFS: Record<PipelineGridColumnId, Column> = {
     sort: 'duration',
     numeric: true,
     title: `Median and 95th-percentile duration of the runs that succeeded or failed in the last ${DAYS} days. Sorts by the median.`,
+  },
+  cost: {
+    label: `Cost (${DAYS}d)`,
+    sort: 'cost',
+    numeric: true,
+    title: `What the runs started in the last ${DAYS} days spent on billed model calls. Spend a called sub-pipeline made is counted on its own row. Debug runs are not included.`,
   },
   nextRun: { label: 'Next run', sort: 'nextRun' },
   triggers: { label: 'Triggers', sort: 'triggers' },
@@ -142,6 +157,78 @@ function durationCell(s: PipelineSummary | undefined): ReactNode {
   const w = s?.window;
   if (w === undefined || w.p50Ms === null || w.p95Ms === null) return '—';
   return `${formatElapsed(w.p50Ms)} / ${formatElapsed(w.p95Ms)}`;
+}
+
+/**
+ * #1400 OR9 — the sparkline's mark for an outcome: a shape, so it reads
+ * without its colour. Failed and interrupted count as failures, as the success
+ * rate does; cancelled and skipped are neither.
+ */
+function outcomeMark(status: RunStatus): 'up' | 'down' | 'neutral' {
+  if ((SUMMARY_SUCCEEDED_STATUSES as readonly RunStatus[]).includes(status)) return 'up';
+  if ((SUMMARY_FAILED_STATUSES as readonly RunStatus[]).includes(status)) return 'down';
+  return 'neutral';
+}
+
+/** The last finished outcomes, oldest first; an em-dash when none finished. */
+function recentCell(s: PipelineSummary | undefined): ReactNode {
+  if (s === undefined || s.recent.length === 0) return '—';
+  const label = `Last ${String(s.recent.length)} finished runs, oldest first: ${s.recent
+    .map((r) => runStatusLabel(r.status))
+    .join(', ')}`;
+  return (
+    <span className="pipelines-grid__spark" role="img" aria-label={label} title={label}>
+      {s.recent.map((r) => {
+        const mark = outcomeMark(r.status);
+        return (
+          <span
+            key={r.runId}
+            data-outcome={mark}
+            className={`pipelines-grid__mark pipelines-grid__mark--${mark}`}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * The window's spend, in the run list's words (`costReading`). Nothing billed
+ * reads as an em-dash with the reason on hover: a column of "No billed
+ * exchange" would bury the rows that did spend.
+ */
+function costTd(s: PipelineSummary | undefined): ReactNode {
+  if (s === undefined) {
+    return (
+      <td key="cost" className="num">
+        —
+      </td>
+    );
+  }
+  const cost = s.window.cost;
+  const headline = costHeadline(cost);
+  if (headline.kind === 'none') {
+    return (
+      <td key="cost" className="num" title={`No billed exchange in the last ${DAYS} days`}>
+        —
+      </td>
+    );
+  }
+  const figure = costFigure(headline);
+  const reading = costSentence(
+    {
+      ...headline,
+      exchangeCount: cost.responseCount,
+      unknownCount: cost.costUnknownResponseCount,
+      coveredCount: cost.unpricedResponseCount,
+    },
+    'pipeline',
+  );
+  return (
+    <td key="cost" className="num" title={`${figure} over the last ${DAYS} days\n${reading}`}>
+      {figure}
+    </td>
+  );
 }
 
 /** One line with the full text on hover; newlines fold under `nowrap`. */
@@ -225,6 +312,10 @@ export function PipelinesGrid({
         );
       case 'lastRun':
         return <td key={id}>{lastRunCell(s, loadedAt, zone)}</td>;
+      case 'recent':
+        return <td key={id}>{recentCell(s)}</td>;
+      case 'cost':
+        return costTd(s);
       case 'successRate':
         return (
           <td key={id} className="num">

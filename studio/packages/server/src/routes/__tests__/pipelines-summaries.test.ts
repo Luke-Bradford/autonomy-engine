@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { CATALOG_VERSION, type PipelineSummary, type RunStatus } from '@autonomy-studio/shared';
+import {
+  BUILTIN_PRICE_TABLE_VERSION,
+  CATALOG_VERSION,
+  PIPELINE_SUMMARY_RECENT_RUNS,
+  computeRunCost,
+  type PipelineSummary,
+  type RunStatus,
+} from '@autonomy-studio/shared';
 import { runs } from '../../db/schema.js';
 import {
+  appendRunEvent,
   archivePipelineRow,
   createPipeline,
   createPipelineVersion,
@@ -133,14 +141,108 @@ describe('GET /api/pipelines/summaries (#1569 OR37)', () => {
       // span is its sweep, not a duration). Nearest rank: p50 = 2nd, p95 = 3rd.
       p50Ms: 200,
       p95Ms: 300,
+      // No metered events: a genuine zero, the fold's own empty value.
+      cost: computeRunCost([]),
     });
+  });
+
+  /** One billed model response on `runId`, priced at `cost` USD. */
+  function metered(runId: string, cost: number | null): void {
+    appendRunEvent(app.db, {
+      runId,
+      type: 'activity.metered',
+      payload: {
+        type: 'activity.metered',
+        runId,
+        nodeId: 'n1',
+        attemptId: 'n1#1',
+        provider: 'anthropic_api',
+        model: 'claude-opus-4-8',
+        meteringStatus: cost === null ? 'unknown' : 'metered',
+        inputTokens: 10,
+        outputTokens: 20,
+        ...(cost === null
+          ? {}
+          : {
+              inUnitPrice: 5,
+              outUnitPrice: 25,
+              costEstimate: cost,
+              priceTableVersion: BUILTIN_PRICE_TABLE_VERSION,
+            }),
+      },
+    });
+  }
+
+  it('sums the window cost from metered events, never a Debug run or a run before the window (#1400)', async () => {
+    const p = createPipeline(app.db, { ownerId: 'local', name: 'P' });
+    const v = version(p.id);
+    const debug = version(p.id, { debug: true });
+    const now = Date.now();
+    const a = run(v.id, 'success', now - DAY, 100);
+    metered(a, 0.25);
+    metered(a, 0.5);
+    const b = run(v.id, 'failure', now - 2 * DAY, 100);
+    metered(b, 0.125);
+    metered(run(v.id, 'success', now - 8 * DAY, 100), 9);
+    metered(run(debug.id, 'success', now - 1000, 10), 7);
+
+    expect((await summaryOf(p.id))?.window.cost).toMatchObject({
+      currency: 'USD',
+      totalCostEstimate: 0.875,
+      responseCount: 3,
+      pricedResponseCount: 3,
+      complete: true,
+    });
+
+    // A response whose cost is unknown makes the total a lower bound.
+    metered(b, null);
+    expect((await summaryOf(p.id))?.window.cost).toMatchObject({
+      totalCostEstimate: 0.875,
+      responseCount: 4,
+      costUnknownResponseCount: 1,
+      complete: false,
+    });
+  });
+
+  it('lists the last finished outcomes, oldest first, never a Debug or unfinished run (#1400)', async () => {
+    const p = createPipeline(app.db, { ownerId: 'local', name: 'P' });
+    const v = version(p.id);
+    const debug = version(p.id, { debug: true });
+    const now = Date.now();
+    // More finished runs than the sparkline holds; the oldest fall off. Not
+    // bound to the window: a pipeline that ran last month still has a history.
+    const statuses: RunStatus[] = [];
+    const total = PIPELINE_SUMMARY_RECENT_RUNS + 3;
+    for (let i = 0; i < total; i++) {
+      const status: RunStatus = i % 3 === 0 ? 'failure' : 'success';
+      statuses.push(status);
+      run(v.id, status, now - (total - i) * 2 * DAY, 100);
+    }
+    const cancelled = run(v.id, 'cancelled', now - 3000, 10);
+    run(v.id, 'running', now - 2000, null);
+    run(debug.id, 'failure', now - 1000, 10);
+
+    const recent = (await summaryOf(p.id))?.recent ?? [];
+    expect(recent).toHaveLength(PIPELINE_SUMMARY_RECENT_RUNS);
+    expect(recent.map((r) => r.status)).toEqual([
+      ...statuses.slice(-(PIPELINE_SUMMARY_RECENT_RUNS - 1)),
+      'cancelled',
+    ]);
+    expect(recent.at(-1)?.runId).toBe(cancelled);
   });
 
   it('a pipeline that never ran says so rather than zero percent', async () => {
     const p = createPipeline(app.db, { ownerId: 'local', name: 'Never' });
     expect(await summaryOf(p.id)).toMatchObject({
       lastRun: null,
-      window: { runs: 0, successRate: null, p50Ms: null, p95Ms: null },
+      recent: [],
+      window: {
+        runs: 0,
+        successRate: null,
+        p50Ms: null,
+        p95Ms: null,
+        cost: { totalCostEstimate: 0, complete: true },
+      },
       triggers: { total: 0, enabled: 0, items: [] },
       nextFireAt: null,
       activities: null,

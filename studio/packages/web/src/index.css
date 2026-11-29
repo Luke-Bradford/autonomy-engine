@@ -7462,6 +7462,39 @@ textarea[data-grow='edit'],
   color: inherit;
 }
 
+/* #1400 OR9 — the last finished outcomes as a win/loss sparkline: a mark
+   rises for a success, drops for a failure and is a centred dot for a
+   cancelled or skipped run, so the shape carries the outcome as well as the
+   hue. */
+.pipelines-grid__spark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 16px;
+  vertical-align: middle;
+}
+
+.pipelines-grid__mark {
+  width: 4px;
+  height: 8px;
+}
+
+.pipelines-grid__mark--up {
+  align-self: flex-start;
+  background: var(--success);
+}
+
+.pipelines-grid__mark--down {
+  align-self: flex-end;
+  background: var(--error);
+}
+
+.pipelines-grid__mark--neutral {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+}
+
 /* #1569 OR37 slice 3 — the import and demo panels inside the Import drawer,
    which supplies their frame, and (#1594 OR40 S6) the demo inside Home's
    section: a column whose buttons keep their own width. */
