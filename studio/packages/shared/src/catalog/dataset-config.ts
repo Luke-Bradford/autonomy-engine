@@ -263,7 +263,7 @@ export const delimitedDatasetConfigSchema = z
     path: presented(singleLine(z.string()).min(1), {
       title: 'File path',
       description:
-        'An absolute path inside one of the connection’s allowed folders, or one relative to the first.',
+        'An absolute path inside one of the connection’s allowed folders, or one relative to the first (on S3, relative to the prefix). A file name with * or ? (in/2026/*.csv) reads every matching file in that folder, in name order.',
     }),
     delimiter: presented(delimitedChar('delimiter').default(','), {
       title: 'Delimiter',

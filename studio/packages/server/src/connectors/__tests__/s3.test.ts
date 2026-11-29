@@ -12,7 +12,7 @@ import { FAKE_S3_CREDENTIALS, type FakeS3 } from '../../conformance/fake-s3.js';
 import { createHarness, onlyOutputs, type Harness } from '../../conformance/harness.js';
 import { DatasetIoError } from '../dataset-io-error.js';
 import { s3Adapter } from '../s3.js';
-import { s3ObjectBytes, s3PutObject, type S3Target } from '../s3-client.js';
+import { s3ListFolder, s3ObjectBytes, s3PutObject, type S3Target } from '../s3-client.js';
 
 /**
  * #1404 OR13 S1 — the `s3` connector end to end: a connection probe, and a
@@ -20,7 +20,7 @@ import { s3ObjectBytes, s3PutObject, type S3Target } from '../s3-client.js';
  *
  * The first block runs against `fake-s3.ts`, an in-process S3 that checks each
  * request's signature, so it runs everywhere, CI included. The second runs the
- * same reads against a REAL S3-compatible server (MinIO) when one is named by
+ * same reads against a REAL S3-compatible server (S3Mock in CI) when one is named by
  * the `STUDIO_TEST_S3_*` variables, and is skipped otherwise.
  */
 
@@ -29,6 +29,11 @@ const CSV =
   '1,Zoë,1.5,true,2001-02-03,first\n' +
   '2,東京,-2.25,false,1999-12-31,\n' +
   '3,rocket 🚀,0,true,2024-02-29,leap\n';
+
+/** {@link CSV}'s first row, and its other two: one source split across two files. */
+const ROWS_A = 'id,name,score,active,born,note\n1,Zoë,1.5,true,2001-02-03,first\n';
+const ROWS_B =
+  'id,name,score,active,born,note\n2,東京,-2.25,false,1999-12-31,\n3,rocket 🚀,0,true,2024-02-29,leap\n';
 
 let h: Harness;
 let s3: FakeS3;
@@ -183,10 +188,118 @@ describe('s3 against the in-process fake', () => {
   });
 });
 
+describe('#1404 OR13 S2 — wildcard and partition paths on S3', () => {
+  it('copies every object the file name matches, in key order, and no other', async () => {
+    const { prefix, connectionId } = await connection();
+    s3.put(`${prefix}/in/2026/b.csv`, ROWS_B);
+    s3.put(`${prefix}/in/2026/a.csv`, ROWS_A);
+    s3.put(`${prefix}/in/2026/c.txt`, ROWS_A);
+    s3.put(`${prefix}/in/2026/sub/d.csv`, ROWS_A);
+    s3.put(`${prefix}/in/2026x.csv`, ROWS_A);
+    const { result, readBack } = await copyFrom(connectionId, { path: 'in/2026/*.csv' });
+    expect(onlyOutputs(result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 });
+    expect((await readBack()).map((r) => r.name)).toEqual(CANONICAL_ROWS.map((r) => r.name));
+  });
+
+  it('refuses when no object matches, rather than copying zero rows', async () => {
+    const { prefix, connectionId } = await connection();
+    s3.put(`${prefix}/in/a.txt`, ROWS_A);
+    const { result } = await copyFrom(connectionId, { path: 'in/*.csv' });
+    expect(result.status).toBe('failure');
+    expect(result.failures.get('n')?.join(' ')).toContain("no file matches '*.csv'");
+  });
+
+  it('refuses a wildcard in a folder name before any request', async () => {
+    const { connectionId } = await connection();
+    const before = s3.requests.length;
+    const { result } = await copyFrom(connectionId, { path: 'in/*/a.csv' });
+    expect(result.status).toBe('failure');
+    expect(result.failures.get('n')?.join(' ')).toContain('only the file name may hold a wildcard');
+    expect(s3.requests.length).toBe(before);
+  });
+
+  it('lists a folder across pages, without its subfolders', async () => {
+    const { prefix } = await connection();
+    for (const name of ['a', 'b', 'c', 'd', 'e']) s3.put(`${prefix}/p/${name}.csv`, ROWS_A);
+    s3.put(`${prefix}/p/sub/x.csv`, ROWS_A);
+    s3.put(`${prefix}/p/sub/y.csv`, ROWS_A);
+    const target: S3Target = {
+      region: 'us-east-1',
+      bucket: s3.bucket,
+      endpoint: s3.endpoint,
+      credentials: FAKE_S3_CREDENTIALS,
+      timeoutMs: 5_000,
+    };
+    const keys = await s3ListFolder(target, `${prefix}/p/`, {
+      maxEntries: 100,
+      pageSize: 2,
+      signal: undefined,
+    });
+    expect(keys).toEqual(['a', 'b', 'c', 'd', 'e'].map((n) => `${prefix}/p/${n}.csv`));
+    await expect(
+      s3ListFolder(target, `${prefix}/p/`, { maxEntries: 4, pageSize: 2, signal: undefined }),
+    ).rejects.toMatchObject({
+      kind: 'permanent',
+      message: expect.stringContaining('4-entry list limit'),
+    });
+  });
+
+  it('reads a key whose name XML escapes', async () => {
+    const { prefix, connectionId } = await connection();
+    s3.put(`${prefix}/amp/a&b.csv`, ROWS_A);
+    const { result } = await copyFrom(connectionId, { path: 'amp/*.csv' });
+    expect(onlyOutputs(result, 'n')).toMatchObject({ rowsRead: 1 });
+  });
+
+  it('reads a partition path a node builds from a run parameter', async () => {
+    const { prefix, connectionId } = await connection();
+    s3.put(`${prefix}/in/2026/03/05/part-1.csv`, ROWS_A);
+    s3.put(`${prefix}/in/2026/03/05/part-2.csv`, ROWS_B);
+    s3.put(`${prefix}/in/2026/03/06/part-1.csv`, ROWS_A);
+    const sink = await sqliteStore(h);
+    const address = await sink.sinkAddress();
+    const sourceId = await h.createDataset({
+      connectionId,
+      kind: 'delimited',
+      config: { path: 'unset.csv', header: true, dateFormat: 'yyyy-MM-dd' },
+      parameters: ['path'],
+    });
+    const sinkId = await h.createDataset({
+      connectionId: sink.connectionId,
+      kind: address.kind,
+      config: address.config,
+      columns: CANONICAL_COLUMNS,
+    });
+    const result = await h.runDoc(
+      {
+        params: [{ name: 'windowStart', type: 'string', required: true }],
+        nodes: [
+          {
+            id: 'n',
+            type: 'copy',
+            position: { x: 0, y: 0 },
+            connectionIds: { source: connectionId, sink: sink.connectionId },
+            datasetIds: { source: sourceId, sink: sinkId },
+            datasetParams: {
+              source: { path: "in/${formatDateTime(params.windowStart, 'yyyy/MM/dd')}/*.csv" },
+            },
+            config: { mapping: CANONICAL_MAPPING, mode: 'append' },
+          },
+        ],
+      },
+      { windowStart: '2026-03-05T00:00:00Z' },
+    );
+    expect(onlyOutputs(result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3 });
+    expect((await sink.readBack(address)).map((r) => r.name)).toEqual(
+      CANONICAL_ROWS.map((r) => r.name),
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // A real S3-compatible server, named by the environment. SKIPPED is not
-// PASSED: CI runs this only once its workflow starts a MinIO service and sets
-// these variables.
+// PASSED: CI runs this once its workflow starts an S3-compatible service (S3Mock,
+// which answers path-style requests only) and sets these variables.
 
 const LIVE_ENDPOINT = process.env['STUDIO_TEST_S3_ENDPOINT'];
 
@@ -197,12 +310,15 @@ describe.skipIf(LIVE_ENDPOINT === undefined)('s3 against a live S3-compatible se
     bucket: process.env['STUDIO_TEST_S3_BUCKET'] ?? 'studio-test',
     prefix: `studio-${process.pid}-${Date.now()}`,
     endpoint: LIVE_ENDPOINT ?? '',
+    // S3Mock, the CI service, answers path-style requests only.
+    forcePathStyle: true,
     accessKeyId: process.env['STUDIO_TEST_S3_ACCESS_KEY'] ?? '',
   };
   const target: S3Target = {
     region: config.region,
     bucket: config.bucket,
     endpoint: config.endpoint,
+    forcePathStyle: true,
     credentials: { accessKeyId: config.accessKeyId, secretAccessKey: secret },
     timeoutMs: 10_000,
   };
@@ -215,6 +331,8 @@ describe.skipIf(LIVE_ENDPOINT === undefined)('s3 against a live S3-compatible se
       gzipSync(Buffer.from(CSV, 'utf8')),
       undefined,
     );
+    await s3PutObject(target, `${config.prefix}/in/part-1.csv`, Buffer.from(ROWS_A), undefined);
+    await s3PutObject(target, `${config.prefix}/in/part-2.csv`, Buffer.from(ROWS_B), undefined);
   });
 
   it('passes its probe', async () => {
@@ -238,5 +356,11 @@ describe.skipIf(LIVE_ENDPOINT === undefined)('s3 against a live S3-compatible se
     expect(onlyOutputs(plain.result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3 });
     const gzip = await copyFrom(connectionId, { path: 'people.csv.gz', compression: 'gzip' });
     expect(onlyOutputs(gzip.result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3 });
+  });
+
+  it('copies every object a wildcard matches', async () => {
+    const connectionId = await h.createConnection({ kind: 's3', config, secret });
+    const both = await copyFrom(connectionId, { path: 'in/part-*.csv' });
+    expect(onlyOutputs(both.result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3 });
   });
 });

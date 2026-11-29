@@ -1,5 +1,6 @@
 import {
   COPY_ACTIVITY_TYPE,
+  DEFAULT_MAX_LIST_ENTRIES,
   LOOKUP_ACTIVITY_TYPE,
   formatZodIssues,
   s3ConnectionConfigSchema,
@@ -15,11 +16,15 @@ import {
   delimitedCoercionFor,
   delimitedConfigFor,
   describeDelimitedColumnsFrom,
-  readDelimitedRowsFrom,
+  readDelimitedFilesFrom,
+  type DelimitedFile,
 } from './delimited-io.js';
+import { byName, noWildcardMatch, wildcardPathOf } from './file-wildcard.js';
+import { wildcardMatcher } from './fs-select.js';
 import { runLookupActivity } from './lookup.js';
 import {
   s3ObjectBytes,
+  s3ListFolder,
   s3ObjectKey,
   s3ProbeList,
   s3TargetFrom,
@@ -39,9 +44,13 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * yield the same rows and are refused in the same words. Only how the bytes
  * arrive differs (`s3-client.ts`).
  *
- * Not in this slice, and refused rather than half-done: writing (S3 is not a
- * sink store; `writable` is stored and not yet read), the file activities, the
- * other file formats, and wildcard or folder paths.
+ * S2 (#1404): a path whose file name is a wildcard (`in/2026/*.csv`) reads
+ * every object directly in that folder the name matches, in key order, as one
+ * source (`file-wildcard.ts`).
+ *
+ * Not yet, and refused rather than half-done: writing (S3 is not a sink store;
+ * `writable` is stored and not yet read), the file activities, and the other
+ * file formats.
  */
 
 /** The dataset kinds an `s3` connection reads in this slice. */
@@ -80,39 +89,65 @@ function objectOf(
     );
   }
   const delimited = delimitedConfigFor(dataset.kind, dataset.config);
+  // A wildcard folder is refused here, before any request.
+  const wildcard = wildcardPathOf(delimited.path);
   const key = s3ObjectKey(config.prefix, delimited.path);
   if (!key.ok) throw new DatasetIoError('permanent', key.error);
-  return { key: key.key, delimited, label: `s3://${config.bucket}/${key.key}` };
+  return { key: key.key, delimited, wildcard };
 }
 
-/** The decoded text of one object, inflated when the dataset says gzip. */
-function textOf(
+/**
+ * The objects a read covers: the one its key names, or every object directly
+ * in the key's folder whose name the wildcard matches, in key order. Each one's
+ * text is inflated when the dataset says gzip, and fetched only when reached.
+ */
+async function filesOf(
   target: S3Target,
   object: ReturnType<typeof objectOf>,
   signal: AbortSignal | undefined,
-): AsyncIterable<string> {
-  return decodeBytes(
-    s3ObjectBytes(target, object.key, signal),
-    object.label,
-    object.delimited.encoding,
-    object.delimited.compression,
-  );
+): Promise<readonly DelimitedFile[]> {
+  const { encoding, compression } = object.delimited;
+  const fileAt = (key: string): DelimitedFile => {
+    const label = `s3://${target.bucket}/${key}`;
+    return {
+      label,
+      text: () => decodeBytes(s3ObjectBytes(target, key, signal), label, encoding, compression),
+    };
+  };
+  if (object.wildcard === null) return [fileAt(object.key)];
+
+  const { pattern } = object.wildcard;
+  // The key ends in the pattern, so its folder is the rest: `''` or `…/`.
+  const folder = object.key.slice(0, object.key.length - pattern.length);
+  const matches = wildcardMatcher(pattern);
+  const keys = await s3ListFolder(target, folder, {
+    maxEntries: DEFAULT_MAX_LIST_ENTRIES,
+    signal,
+  });
+  const matched = keys.filter((key) => matches(key.slice(folder.length))).sort(byName);
+  if (matched.length === 0) throw noWildcardMatch(`s3://${target.bucket}/${folder}`, pattern);
+  return matched.map(fileAt);
+}
+
+/** Every row the dataset's objects hold, in batches. */
+async function* rowsOf(
+  config: S3ConnectionConfig,
+  target: S3Target,
+  dataset: Parameters<SourceIo['readBatches']>[0]['dataset'],
+  signal: AbortSignal | undefined,
+  batchRows: number,
+): AsyncGenerator<Record<string, unknown>[], void, undefined> {
+  const object = objectOf(config, dataset);
+  const files = await filesOf(target, object, signal);
+  yield* readDelimitedFilesFrom(files, object.delimited, batchRows, signal);
 }
 
 /** The SourceIo for one dispatch: config and secret already checked. */
 function sourceFor(config: S3ConnectionConfig, target: S3Target): SourceIo {
   return {
     sourceCoercion: (dataset) => delimitedCoercionFor(dataset.config),
-    readBatches: ({ dataset, signal, batchRows }) => {
-      const object = objectOf(config, dataset);
-      return readDelimitedRowsFrom(
-        textOf(target, object, signal),
-        object.label,
-        object.delimited,
-        batchRows ?? COPY_BATCH_ROWS,
-        signal,
-      );
-    },
+    readBatches: ({ dataset, signal, batchRows }) =>
+      rowsOf(config, target, dataset, signal, batchRows ?? COPY_BATCH_ROWS),
   };
 }
 
@@ -181,10 +216,13 @@ export const s3Adapter: ConnectorAdapter = {
         ...source,
         refuseSink: refuseForeignSink,
         describeSource: async ({ dataset, signal }) => {
+          // A wildcard's columns are its first object's; the read refuses a
+          // later object that differs.
           const object = objectOf(config, dataset);
+          const [first] = await filesOf(target, object, signal);
           return describeDelimitedColumnsFrom(
-            textOf(target, object, signal),
-            object.label,
+            first!.text(),
+            first!.label,
             object.delimited,
             signal,
           );
