@@ -1,5 +1,9 @@
 import { createHash, createHmac } from 'node:crypto';
-import { DEFAULT_S3_TIMEOUT_MS, s3ConnectionConfigSchema } from '@autonomy-studio/shared';
+import {
+  DEFAULT_S3_TIMEOUT_MS,
+  s3ConnectionConfigSchema,
+  type DatasetKind,
+} from '@autonomy-studio/shared';
 import { DatasetIoError } from './dataset-io-error.js';
 import type { ConnectorErrorKind } from './types.js';
 
@@ -8,8 +12,8 @@ import type { ConnectorErrorKind } from './types.js';
  * with nothing from the AWS SDK. It speaks to AWS and to S3-compatible stores
  * (MinIO, R2) alike, and it does only what the readers need: GET an object as
  * a byte stream, list a prefix (the connection probe, and a wildcard's
- * folder), and PUT one object whole (the tests' seeding today; the S3 sink
- * slice builds on it).
+ * folder), and write an object (S3a: one PUT, or a multipart upload for a
+ * body larger than a part, so memory holds one part at most).
  *
  * NO DEPENDENCY, on purpose. The SDK is a large tree for three requests, and
  * SigV4 is a published, test-vectored algorithm: `s3-client.test.ts` pins this
@@ -23,6 +27,12 @@ import type { ConnectorErrorKind } from './types.js';
  * prefix, the endpoint and the bucket (`CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS`),
  * so a node cannot send a signed request anywhere its owner did not name.
  */
+
+/**
+ * The dataset kinds an `s3` connection holds, read (`s3.ts`) and written
+ * (`s3-sink.ts`). Here rather than in either, so neither imports the other.
+ */
+export const S3_DATASET_KINDS: readonly DatasetKind[] = ['delimited'];
 
 export interface S3Credentials {
   readonly accessKeyId: string;
@@ -239,12 +249,16 @@ const ERROR_BODY_CAP = 4096;
 export async function s3Send(
   target: S3Target,
   request: {
-    readonly method: 'GET' | 'HEAD' | 'PUT';
+    readonly method: 'GET' | 'HEAD' | 'PUT' | 'POST' | 'DELETE';
     readonly key?: string;
     readonly query?: Readonly<Record<string, string>>;
+    /** More headers to send, lower-case; every one is signed. */
+    readonly headers?: Readonly<Record<string, string>>;
     readonly body?: Buffer;
     readonly signal: AbortSignal | undefined;
     readonly what: string;
+    /** Non-2xx statuses returned to the caller rather than thrown (a HEAD's 404). */
+    readonly accept?: readonly number[];
   },
 ): Promise<Response> {
   const url = s3Url(target, request.key, request.query);
@@ -254,6 +268,7 @@ export async function s3Send(
       ? EMPTY_PAYLOAD_SHA256
       : createHash('sha256').update(request.body).digest('hex');
   const headers: Record<string, string> = {
+    ...request.headers,
     'x-amz-content-sha256': payloadHash,
     'x-amz-date': amzDate(now),
   };
@@ -291,7 +306,7 @@ export async function s3Send(
   } finally {
     clearTimeout(timeout);
   }
-  if (response.ok) return response;
+  if (response.ok || request.accept?.includes(response.status) === true) return response;
 
   const body = request.method === 'HEAD' ? '' : await boundedText(response);
   throw new DatasetIoError(
@@ -459,19 +474,232 @@ export async function s3ListFolder(
   return keys;
 }
 
+/** Whether an object is at `key`, by a HEAD. */
+export async function s3ObjectExists(
+  target: S3Target,
+  key: string,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  const response = await s3Send(target, {
+    method: 'HEAD',
+    key,
+    signal,
+    what: `checking s3://${target.bucket}/${key}`,
+    accept: [404],
+  });
+  return response.status !== 404;
+}
+
+/** {@link s3Upload}'s answer when a conditional write found an object already at the key. */
+export const S3_OBJECT_EXISTS = Symbol('s3-object-exists');
+
+/** `If-None-Match: *`: write only where no object is. */
+const IF_NONE_MATCH = { 'if-none-match': '*' } as const;
+
 /** Upload one object whole, signed over its SHA-256. */
 export async function s3PutObject(
   target: S3Target,
   key: string,
   body: Buffer,
   signal: AbortSignal | undefined,
-): Promise<void> {
+  options: { readonly ifNoneMatch?: boolean } = {},
+): Promise<'written' | typeof S3_OBJECT_EXISTS> {
   const response = await s3Send(target, {
     method: 'PUT',
     key,
     body,
     signal,
     what: `writing s3://${target.bucket}/${key}`,
+    ...(options.ifNoneMatch === true ? { headers: IF_NONE_MATCH, accept: [412] } : {}),
   });
   await response.body?.cancel().catch(() => undefined);
+  return response.status === 412 ? S3_OBJECT_EXISTS : 'written';
+}
+
+/**
+ * The size of each part of a multipart upload, and the most one PUT sends. S3
+ * wants every part but the last to be at least 5 MiB.
+ */
+export const S3_PART_BYTES = 8 * 1024 * 1024;
+
+/** S3's limit on the parts of one upload. */
+const MAX_PARTS = 10_000;
+
+/** A response body as text, read in full; a fault reading it is `transient`. */
+async function bodyText(response: Response, what: string, signal: AbortSignal | undefined) {
+  try {
+    return await response.text();
+  } catch (err) {
+    if (aborted(signal)) throw new DatasetIoError('cancelled', `${what} aborted`, { cause: err });
+    const message = err instanceof Error ? err.message : String(err);
+    throw new DatasetIoError('transient', `${what} failed mid-stream: ${message}`, { cause: err });
+  }
+}
+
+/** XML text with the three characters element content reserves escaped. */
+function xmlEscape(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * #1404 OR13 S3a — upload `chunks` as the object at `key`, holding at most one
+ * part in memory. A body that fits in one part is one PUT; a larger one is a
+ * multipart upload, which S3 shows as the object only when it is completed.
+ * Either way the object appears whole or not at all: a body that fails, an
+ * abort, or a `beforeCommit` that throws leaves the key as it was, and a begun
+ * multipart upload is aborted so its parts are not kept (and billed).
+ *
+ * `beforeCommit` runs after the last chunk and before the object is placed: a
+ * copy's verify check. With `ifNoneMatch`, the write is conditional
+ * (`If-None-Match: *`), and an object already at the key answers
+ * {@link S3_OBJECT_EXISTS} and is left alone. A store that ignores the header
+ * would overwrite, which is why a caller that must not replace also checks
+ * first ({@link s3ObjectExists}).
+ */
+export async function s3Upload(
+  target: S3Target,
+  key: string,
+  chunks: AsyncIterable<Buffer>,
+  options: {
+    readonly ifNoneMatch: boolean;
+    readonly signal: AbortSignal | undefined;
+    readonly beforeCommit?: () => void;
+    /** The part size; only a test sets it. */
+    readonly partBytes?: number;
+  },
+): Promise<'written' | typeof S3_OBJECT_EXISTS> {
+  const { signal } = options;
+  const partBytes = options.partBytes ?? S3_PART_BYTES;
+  const where = `s3://${target.bucket}/${key}`;
+  const conditional = options.ifNoneMatch ? { headers: IF_NONE_MATCH, accept: [412] } : {};
+  let held: Buffer[] = [];
+  let heldBytes = 0;
+  let uploadId: string | undefined;
+  const etags: string[] = [];
+
+  const take = (bytes: number): Buffer => {
+    const all = Buffer.concat(held);
+    held = bytes < all.length ? [all.subarray(bytes)] : [];
+    heldBytes = all.length - Math.min(bytes, all.length);
+    return all.subarray(0, bytes);
+  };
+  const sendPart = async (body: Buffer): Promise<void> => {
+    if (etags.length >= MAX_PARTS) {
+      throw new DatasetIoError(
+        'permanent',
+        `writing ${where} failed: the object is larger than ${MAX_PARTS} parts of ${partBytes} bytes`,
+      );
+    }
+    if (uploadId === undefined) {
+      const what = `starting an upload to ${where}`;
+      const created = await s3Send(target, {
+        method: 'POST',
+        key,
+        query: { uploads: '' },
+        signal,
+        what,
+      });
+      const id = /<UploadId>([^<]*)<\/UploadId>/.exec(await bodyText(created, what, signal))?.[1];
+      if (id === undefined) {
+        throw new DatasetIoError('transient', `${what} failed: the answer named no upload`);
+      }
+      uploadId = xmlUnescape(id);
+    }
+    const partNumber = etags.length + 1;
+    const response = await s3Send(target, {
+      method: 'PUT',
+      key,
+      query: { partNumber: String(partNumber), uploadId },
+      body,
+      signal,
+      what: `writing part ${partNumber} of ${where}`,
+    });
+    await response.body?.cancel().catch(() => undefined);
+    const etag = response.headers.get('etag');
+    if (etag === null) {
+      throw new DatasetIoError(
+        'transient',
+        `writing part ${partNumber} of ${where} failed: the answer had no ETag`,
+      );
+    }
+    etags.push(etag);
+  };
+
+  try {
+    for await (const chunk of chunks) {
+      if (aborted(signal)) throw new DatasetIoError('cancelled', 'dataset write aborted');
+      held.push(chunk);
+      heldBytes += chunk.length;
+      // A part is sent only once MORE than a part is held, so the last part is
+      // never empty and a body of exactly one part is still one PUT.
+      while (heldBytes > partBytes) await sendPart(take(partBytes));
+    }
+    options.beforeCommit?.();
+    if (aborted(signal)) throw new DatasetIoError('cancelled', 'dataset write aborted');
+
+    if (uploadId === undefined) {
+      return await s3PutObject(target, key, take(heldBytes), signal, {
+        ifNoneMatch: options.ifNoneMatch,
+      });
+    }
+    await sendPart(take(heldBytes));
+    const what = `completing the upload to ${where}`;
+    const completed = await s3Send(target, {
+      method: 'POST',
+      key,
+      query: { uploadId },
+      body: Buffer.from(
+        '<CompleteMultipartUpload>' +
+          etags
+            .map(
+              (etag, i) =>
+                `<Part><PartNumber>${i + 1}</PartNumber><ETag>${xmlEscape(etag)}</ETag></Part>`,
+            )
+            .join('') +
+          '</CompleteMultipartUpload>',
+        'utf8',
+      ),
+      signal,
+      what,
+      ...conditional,
+    });
+    if (completed.status === 412) {
+      await completed.body?.cancel().catch(() => undefined);
+      return S3_OBJECT_EXISTS;
+    }
+    // S3 can answer 200 and still fail the completion, in the body.
+    const text = await bodyText(completed, what, signal);
+    const code = /<Error>[\s\S]*?<Code>([^<]*)<\/Code>/.exec(text)?.[1];
+    if (code !== undefined) {
+      throw new DatasetIoError(
+        code === 'InternalError' || code === 'SlowDown' ? 'transient' : 'permanent',
+        `${what} failed: ${code}`,
+      );
+    }
+    uploadId = undefined;
+    return 'written';
+  } finally {
+    if (uploadId !== undefined) await abortUpload(target, key, uploadId);
+  }
+}
+
+/**
+ * Abort a multipart upload, best effort: it runs on the way out of a failure,
+ * so it takes no caller signal (a cancelled copy still cleans up) and never
+ * throws over the failure that brought it here.
+ */
+async function abortUpload(target: S3Target, key: string, uploadId: string): Promise<void> {
+  try {
+    const response = await s3Send(target, {
+      method: 'DELETE',
+      key,
+      query: { uploadId },
+      signal: undefined,
+      what: `aborting the upload to s3://${target.bucket}/${key}`,
+    });
+    await response.body?.cancel().catch(() => undefined);
+  } catch {
+    // An upload left behind is S3's to expire (a lifecycle rule); the failure
+    // that got here is the one to report.
+  }
 }

@@ -1,4 +1,4 @@
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   CANONICAL_COLUMNS,
@@ -6,13 +6,22 @@ import {
   CANONICAL_ROWS,
   benchS3,
   benchS3Config,
+  mappingFor,
   sqliteStore,
 } from '../../conformance/backends.js';
 import { FAKE_S3_CREDENTIALS, type FakeS3 } from '../../conformance/fake-s3.js';
 import { createHarness, onlyOutputs, type Harness } from '../../conformance/harness.js';
 import { DatasetIoError } from '../dataset-io-error.js';
 import { s3Adapter } from '../s3.js';
-import { s3ListFolder, s3ObjectBytes, s3PutObject, type S3Target } from '../s3-client.js';
+import {
+  S3_OBJECT_EXISTS,
+  s3ListFolder,
+  s3ObjectBytes,
+  s3ObjectExists,
+  s3PutObject,
+  s3Upload,
+  type S3Target,
+} from '../s3-client.js';
 
 /**
  * #1404 OR13 S1 — the `s3` connector end to end: a connection probe, and a
@@ -296,6 +305,287 @@ describe('#1404 OR13 S2 — wildcard and partition paths on S3', () => {
   });
 });
 
+/** The CSV a copy of the canonical rows writes, as `s3.test.ts`'s sink reads it back. */
+const CANONICAL_HEADER = 'id,name,score,active,born,note';
+
+/**
+ * Copy the canonical rows from SQLite into a delimited dataset at `path` on
+ * the s3 connection `connectionId`.
+ */
+async function copyInto(
+  connectionId: string,
+  datasetConfig: Record<string, unknown>,
+  mode: 'append' | 'overwrite' | 'upsert' = 'overwrite',
+) {
+  const source = await sqliteStore(h);
+  const planted = await source.plant('canonical');
+  const sourceId = await h.createDataset({
+    connectionId: source.connectionId,
+    kind: planted.kind,
+    config: planted.config,
+  });
+  const sinkId = await h.createDataset({
+    connectionId,
+    kind: 'delimited',
+    config: { header: true, ...datasetConfig },
+    columns: CANONICAL_COLUMNS,
+  });
+  return h.runDoc({
+    nodes: [
+      {
+        id: 'n',
+        type: 'copy',
+        position: { x: 0, y: 0 },
+        connectionIds: { source: source.connectionId, sink: connectionId },
+        datasetIds: { source: sourceId, sink: sinkId },
+        config: {
+          mapping: mappingFor(planted),
+          mode,
+          ...(mode === 'upsert' ? { keyColumns: ['id'] } : {}),
+        },
+      },
+    ],
+  });
+}
+
+/** A writable `s3` connection under a fresh prefix. */
+async function writableConnection(secret: string | null = FAKE_S3_CREDENTIALS.secretAccessKey) {
+  const prefix = `w${++seq}`;
+  const config = { ...benchS3Config(s3, prefix), writable: true };
+  const connectionId = await h.createConnection({
+    kind: 's3',
+    config,
+    ...(secret === null ? {} : { secret }),
+  });
+  return { prefix, connectionId };
+}
+
+const writes = () => s3.requests.filter((r) => r.method !== 'GET' && r.method !== 'HEAD');
+
+describe('#1404 OR13 S3a — S3 as a copy sink', () => {
+  it('writes the copied rows into a new CSV object, in one PUT', async () => {
+    const { prefix, connectionId } = await writableConnection();
+    const before = writes().length;
+    const result = await copyInto(connectionId, { path: 'out/people.csv' });
+    expect(onlyOutputs(result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 });
+    const text = s3.get(`${prefix}/out/people.csv`)?.toString('utf8') ?? '';
+    // The delimited writer ends each record with CRLF, as RFC 4180 does.
+    const lines = text.split('\r\n');
+    expect(lines[0]).toBe(CANONICAL_HEADER);
+    expect(lines).toHaveLength(5); // the header, three rows, and the last newline's ''
+    expect(text).toContain('Zoë');
+    expect(
+      writes()
+        .slice(before)
+        .map((r) => r.method),
+    ).toEqual(['PUT']);
+    expect(s3.pendingUploads()).toBe(0);
+  });
+
+  it('gzips the object when the dataset says gzip', async () => {
+    const { prefix, connectionId } = await writableConnection();
+    const result = await copyInto(connectionId, { path: 'people.csv.gz', compression: 'gzip' });
+    expect(onlyOutputs(result, 'n')).toMatchObject({ rowsWritten: 3 });
+    const text = gunzipSync(s3.get(`${prefix}/people.csv.gz`)!).toString('utf8');
+    expect(text.split('\r\n')[0]).toBe(CANONICAL_HEADER);
+  });
+
+  it('overwrites an object already there under Overwrite', async () => {
+    const { prefix, connectionId } = await writableConnection();
+    s3.put(`${prefix}/people.csv`, 'old');
+    const result = await copyInto(connectionId, { path: 'people.csv' }, 'overwrite');
+    expect(result.status).toBe('success');
+    expect(s3.get(`${prefix}/people.csv`)?.toString('utf8')).toContain(CANONICAL_HEADER);
+  });
+
+  it('refuses under Append when the object is already there, and leaves it whole', async () => {
+    const { prefix, connectionId } = await writableConnection();
+    s3.put(`${prefix}/people.csv`, 'old');
+    const result = await copyInto(connectionId, { path: 'people.csv' }, 'append');
+    expect(result.status).toBe('failure');
+    expect(result.failures.get('n')?.join(' ')).toContain(
+      "'people.csv' already exists, and Append writes a new file",
+    );
+    expect(s3.get(`${prefix}/people.csv`)?.toString('utf8')).toBe('old');
+  });
+
+  it('writes a new object under Append when none is there', async () => {
+    const { prefix, connectionId } = await writableConnection();
+    const result = await copyInto(connectionId, { path: 'new.csv' }, 'append');
+    expect(result.status).toBe('success');
+    expect(s3.get(`${prefix}/new.csv`)?.toString('utf8')).toContain(CANONICAL_HEADER);
+  });
+
+  it('refuses a connection that does not allow writes, before any write', async () => {
+    const { connectionId } = await connection();
+    const before = writes().length;
+    const result = await copyInto(connectionId, { path: 'people.csv' });
+    expect(result.status).toBe('failure');
+    expect(result.failures.get('n')?.join(' ')).toContain(
+      'the sink connection does not allow writes',
+    );
+    expect(writes().length).toBe(before);
+  });
+
+  it('refuses Upsert, as a file sink does', async () => {
+    const { connectionId } = await writableConnection();
+    const before = writes().length;
+    const result = await copyInto(connectionId, { path: 'people.csv' }, 'upsert');
+    expect(result.status).toBe('failure');
+    expect(result.failures.get('n')?.join(' ')).toContain('a file has none');
+    expect(writes().length).toBe(before);
+  });
+
+  it('refuses a sink path with a wildcard, before any request', async () => {
+    const { connectionId } = await writableConnection();
+    const before = s3.requests.length;
+    const result = await copyInto(connectionId, { path: 'out/*.csv' });
+    expect(result.status).toBe('failure');
+    expect(result.failures.get('n')?.join(' ')).toContain('a sink path names one object');
+    expect(s3.requests.length).toBe(before);
+  });
+
+  it('refuses a sink path that climbs out of the prefix, before any request', async () => {
+    const { connectionId } = await writableConnection();
+    const before = s3.requests.length;
+    const result = await copyInto(connectionId, { path: '../elsewhere.csv' });
+    expect(result.status).toBe('failure');
+    expect(result.failures.get('n')?.join(' ')).toContain('must not contain . or .. segments');
+    expect(s3.requests.length).toBe(before);
+  });
+
+  it('refuses a sink connection with no secret at dispatch, before any request', async () => {
+    const { connectionId } = await writableConnection(null);
+    const before = s3.requests.length;
+    const result = await copyInto(connectionId, { path: 'people.csv' });
+    expect(result.status).toBe('failure');
+    expect(s3.requests.length).toBe(before);
+  });
+
+  it('refuses an s3 → s3 copy onto the object it reads, and leaves it whole', async () => {
+    const { prefix, connectionId } = await writableConnection();
+    s3.put(`${prefix}/same.csv`, CSV);
+    const dataset = () =>
+      h.createDataset({
+        connectionId,
+        kind: 'delimited',
+        config: { path: 'same.csv', header: true, dateFormat: 'yyyy-MM-dd' },
+        columns: CANONICAL_COLUMNS,
+      });
+    const result = await h.runDoc({
+      nodes: [
+        {
+          id: 'n',
+          type: 'copy',
+          position: { x: 0, y: 0 },
+          connectionIds: { source: connectionId, sink: connectionId },
+          datasetIds: { source: await dataset(), sink: await dataset() },
+          config: { mapping: CANONICAL_MAPPING, mode: 'overwrite' },
+        },
+      ],
+    });
+    expect(result.status).toBe('failure');
+    expect(s3.get(`${prefix}/same.csv`)?.toString('utf8')).toBe(CSV);
+  });
+
+  it('fails a wrong secret as permanent, and never says the secret', async () => {
+    const wrong = 'not-the-sink-secret-0123456789';
+    const { prefix, connectionId } = await writableConnection(wrong);
+    const result = await copyInto(connectionId, { path: 'people.csv' });
+    expect(result.status).toBe('failure');
+    const failure = result.failures.get('n')?.join(' ') ?? '';
+    expect(failure).toContain('403 SignatureDoesNotMatch');
+    expect(failure).not.toContain(wrong);
+    expect(s3.get(`${prefix}/people.csv`)).toBeUndefined();
+  });
+});
+
+describe('#1404 OR13 S3a — s3Upload', () => {
+  const target = (): S3Target => ({
+    region: 'us-east-1',
+    bucket: s3.bucket,
+    endpoint: s3.endpoint,
+    credentials: FAKE_S3_CREDENTIALS,
+    timeoutMs: 5_000,
+  });
+  async function* chunks(...parts: string[]): AsyncGenerator<Buffer> {
+    for (const part of parts) yield Buffer.from(part);
+  }
+
+  it('sends a body larger than one part as a multipart upload, in order', async () => {
+    const key = `u${++seq}/big.csv`;
+    const before = writes().length;
+    const result = await s3Upload(target(), key, chunks('abc', 'defgh', 'ijklmn', 'o'), {
+      partBytes: 5,
+      ifNoneMatch: false,
+      signal: undefined,
+    });
+    expect(result).toBe('written');
+    expect(s3.get(key)?.toString('utf8')).toBe('abcdefghijklmno');
+    // Create, three parts of 5, complete.
+    expect(
+      writes()
+        .slice(before)
+        .map((r) => r.method),
+    ).toEqual(['POST', 'PUT', 'PUT', 'PUT', 'POST']);
+    expect(s3.pendingUploads()).toBe(0);
+  });
+
+  it('aborts the upload when the body fails part-way, and leaves no object', async () => {
+    const key = `u${++seq}/broken.csv`;
+    async function* failing(): AsyncGenerator<Buffer> {
+      yield Buffer.from('0123456789ab');
+      throw new DatasetIoError('permanent', 'the source broke');
+    }
+    await expect(
+      s3Upload(target(), key, failing(), { partBytes: 5, ifNoneMatch: false, signal: undefined }),
+    ).rejects.toMatchObject({ kind: 'permanent', message: 'the source broke' });
+    expect(s3.get(key)).toBeUndefined();
+    expect(s3.pendingUploads()).toBe(0);
+  });
+
+  it('does not place the object when the check before commit refuses', async () => {
+    const key = `u${++seq}/unverified.csv`;
+    await expect(
+      s3Upload(target(), key, chunks('abcdefghijkl'), {
+        partBytes: 5,
+        ifNoneMatch: false,
+        signal: undefined,
+        beforeCommit: () => {
+          throw new DatasetIoError('permanent', 'the count is wrong');
+        },
+      }),
+    ).rejects.toMatchObject({ message: 'the count is wrong' });
+    expect(s3.get(key)).toBeUndefined();
+    expect(s3.pendingUploads()).toBe(0);
+  });
+
+  it('answers exists, never overwriting, when a conditional write finds an object', async () => {
+    const key = `u${++seq}/taken.csv`;
+    s3.put(key, 'first');
+    const single = await s3Upload(target(), key, chunks('one'), {
+      ifNoneMatch: true,
+      signal: undefined,
+    });
+    expect(single).toBe(S3_OBJECT_EXISTS);
+    const multi = await s3Upload(target(), key, chunks('abcdefghijkl'), {
+      partBytes: 5,
+      ifNoneMatch: true,
+      signal: undefined,
+    });
+    expect(multi).toBe(S3_OBJECT_EXISTS);
+    expect(s3.get(key)?.toString('utf8')).toBe('first');
+    expect(s3.pendingUploads()).toBe(0);
+  });
+
+  it('says whether an object exists', async () => {
+    const key = `u${++seq}/here.csv`;
+    expect(await s3ObjectExists(target(), key, undefined)).toBe(false);
+    s3.put(key, 'x');
+    expect(await s3ObjectExists(target(), key, undefined)).toBe(true);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // A real S3-compatible server, named by the environment. SKIPPED is not
 // PASSED: CI runs this once its workflow starts an S3-compatible service (S3Mock,
@@ -362,5 +652,35 @@ describe.skipIf(LIVE_ENDPOINT === undefined)('s3 against a live S3-compatible se
     const connectionId = await h.createConnection({ kind: 's3', config, secret });
     const both = await copyFrom(connectionId, { path: 'in/part-*.csv' });
     expect(onlyOutputs(both.result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3 });
+  });
+
+  it('writes a copy into an object, and reads it back', async () => {
+    const connectionId = await h.createConnection({
+      kind: 's3',
+      config: { ...config, writable: true },
+      secret,
+    });
+    const written = await copyInto(connectionId, { path: 'out/people.csv' });
+    expect(onlyOutputs(written, 'n')).toMatchObject({ rowsWritten: 3 });
+    const back = await copyFrom(connectionId, { path: 'out/people.csv' });
+    expect(onlyOutputs(back.result, 'n')).toMatchObject({ rowsRead: 3, rowsWritten: 3 });
+  });
+
+  it('sends a multipart upload the server accepts', async () => {
+    const key = `${config.prefix}/multipart.bin`;
+    const part = Buffer.alloc(5 * 1024 * 1024, 'a');
+    async function* body(): AsyncGenerator<Buffer> {
+      yield part;
+      yield Buffer.from('tail');
+    }
+    const result = await s3Upload(target, key, body(), {
+      partBytes: part.length,
+      ifNoneMatch: false,
+      signal: undefined,
+    });
+    expect(result).toBe('written');
+    let size = 0;
+    for await (const chunk of s3ObjectBytes(target, key, undefined)) size += chunk.length;
+    expect(size).toBe(part.length + 4);
   });
 });

@@ -722,7 +722,11 @@
 // datasets on it. A
 // pre-OR13 build refuses the unknown kind at the connection schema, so such a
 // pipeline is refused at import rather than half-loaded.
-export const CATALOG_VERSION = 80;
+// BUMP 80→81 for #1404 OR13 S3a: `s3` joins `copy.sinkConnectionKinds`, so a
+// Copy can write a delimited object to S3. A pre-S3a build refuses a Copy whose
+// sink is an s3 connection at the catalog's sink-kind check (bump 76's
+// precedent), so it is refused at import rather than half-loaded.
+export const CATALOG_VERSION = 81;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
