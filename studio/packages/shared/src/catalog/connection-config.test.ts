@@ -32,6 +32,7 @@ import {
   ROOT_CONFINED_CONNECTION_KINDS,
   sqliteConnectionConfigSchema,
   postgresConnectionConfigSchema,
+  s3ConnectionConfigSchema,
   quotaActivityTypeSchema,
 } from './connection-config.js';
 
@@ -64,6 +65,7 @@ describe('connection config catalog', () => {
         user: 'app_ro',
         sslmode: 'verify-full',
       },
+      s3: { region: 'us-east-1', bucket: 'landing', accessKeyId: 'example-key-id' },
     };
     for (const kind of CONNECTION_KINDS) {
       expect(connectionConfigSchema(kind).safeParse(samples[kind]).success).toBe(true);
@@ -239,6 +241,7 @@ describe('#1119 M4 — the sqlite store connection', () => {
     // kind is appended after it.
     expect(CONNECTION_KINDS.indexOf('sqlite')).toBe(6);
     expect(CONNECTION_KINDS.indexOf('postgres')).toBe(7);
+    expect(CONNECTION_KINDS.indexOf('s3')).toBe(8);
   });
 
   it('needs both an allowlist and a path', () => {
@@ -411,5 +414,55 @@ describe('millisecond timeouts fit a Node timer (#1799)', () => {
       CONNECTION_CONFIG_SCHEMAS[kind as keyof typeof CONNECTION_CONFIG_SCHEMAS].shape[key];
     expect(field?.safeParse(MAX_TIMER_DELAY_MS).success).toBe(true);
     expect(field?.safeParse(MAX_TIMER_DELAY_MS + 1).success).toBe(false);
+  });
+});
+
+describe('#1404 OR13 — the s3 store connection', () => {
+  const minio = {
+    region: 'us-east-1',
+    bucket: 'landing',
+    prefix: 'team-a/',
+    endpoint: 'http://minio.internal:9000',
+    forcePathStyle: true,
+    accessKeyId: 'minioadmin',
+  };
+
+  it('accepts an S3-compatible (MinIO-style) config', () => {
+    expect(s3ConnectionConfigSchema.safeParse(minio).success).toBe(true);
+  });
+
+  it('refuses a config with no bucket, region or access key id', () => {
+    for (const key of ['bucket', 'region', 'accessKeyId'] as const) {
+      const rest: Record<string, unknown> = { ...minio };
+      delete rest[key];
+      expect(s3ConnectionConfigSchema.safeParse(rest).success).toBe(false);
+    }
+  });
+
+  it('refuses an endpoint that is not an http(s) URL', () => {
+    for (const endpoint of ['minio:9000', 'ftp://minio', 'not a url']) {
+      expect(s3ConnectionConfigSchema.safeParse({ ...minio, endpoint }).success).toBe(false);
+    }
+  });
+
+  it('refuses a prefix that could climb out of itself', () => {
+    for (const prefix of ['/abs', '../up', 'a/../b', 'a\\b']) {
+      expect(s3ConnectionConfigSchema.safeParse({ ...minio, prefix }).success).toBe(false);
+    }
+  });
+
+  it('closes every key that names the store, the credential or a permission', () => {
+    for (const key of [
+      'region',
+      'bucket',
+      'prefix',
+      'endpoint',
+      'forcePathStyle',
+      'accessKeyId',
+      'writable',
+    ]) {
+      expect(isNonOverridableConnectionConfigKey('s3', key)).toBe(true);
+    }
+    expect(isNonOverridableConnectionConfigKey('s3', 'timeoutMs')).toBe(false);
   });
 });

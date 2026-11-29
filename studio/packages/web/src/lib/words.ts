@@ -12,6 +12,7 @@ export const ACRONYMS: readonly string[] = [
   'ID',
   'JSON',
   'LLM',
+  'S3',
   'SQL',
   'URL',
 ];

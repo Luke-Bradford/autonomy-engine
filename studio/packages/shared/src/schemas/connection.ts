@@ -36,6 +36,11 @@ export const ConnectionKindSchema = z.enum([
   //
   // APPENDED, for the reason `sqlite` states above.
   'postgres',
+  // #1404 OR13 S1 — the first REMOTE FILE store: an S3 bucket (or an
+  // S3-compatible one, such as MinIO). Its guard is the credential it holds, as
+  // `postgres`'s is, so it joins `SECRET_REQUIRING_CONNECTION_KINDS`; its
+  // `config.prefix` plays the part `roots` plays for `fs`. APPENDED, as above.
+  's3',
 ]);
 export type ConnectionKind = z.infer<typeof ConnectionKindSchema>;
 
@@ -53,6 +58,7 @@ export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = {
   fs: 'File system',
   sqlite: 'SQLite',
   postgres: 'PostgreSQL',
+  s3: 'Amazon S3',
 };
 
 /**
@@ -69,6 +75,7 @@ export const CONNECTION_KIND_DESCRIPTIONS: Record<ConnectionKind, string> = {
   fs: 'Reads and writes files inside the folders you allow.',
   sqlite: 'Opens one SQLite database file inside the folders you allow.',
   postgres: 'Connects to a PostgreSQL server with a user name and password.',
+  s3: 'Reads files in an S3 bucket, or an S3-compatible store such as MinIO, with an access key.',
 };
 
 /**
@@ -83,7 +90,7 @@ export const CONNECTION_KIND_GROUPS: readonly {
   readonly kinds: readonly ConnectionKind[];
 }[] = [
   { key: 'database', label: 'Database', kinds: ['sqlite', 'postgres'] },
-  { key: 'file', label: 'File', kinds: ['fs'] },
+  { key: 'file', label: 'File', kinds: ['fs', 's3'] },
   { key: 'http', label: 'HTTP/API', kinds: ['http'] },
   { key: 'ai', label: 'AI', kinds: ['anthropic_api', 'openai_api', 'ollama', 'agent_cli'] },
 ];
@@ -119,7 +126,7 @@ export const AGENT_CLI_CONNECTION_KIND: ConnectionKind = 'agent_cli';
  * backfill snapshots this set, so the miss would be baked into stored rows too.
  */
 export const SECRET_REQUIRING_CONNECTION_KINDS: ReadonlySet<ConnectionKind> =
-  new Set<ConnectionKind>(['anthropic_api', 'openai_api', 'postgres']);
+  new Set<ConnectionKind>(['anthropic_api', 'openai_api', 'postgres', 's3']);
 
 /** Whether `kind` requires a connection-level `secretRef` to dispatch (the G8a
  * readiness derivation's kind axis). */

@@ -1,0 +1,170 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { signV4, type S3Credentials } from '../connectors/s3-client.js';
+
+/**
+ * #1404 OR13 S1 — a small S3-compatible server for tests: path-style, one
+ * in-memory bucket, GET and PUT object and ListObjectsV2. It CHECKS every request's
+ * SigV4 signature against the one credential it holds, so a request signed
+ * with the wrong secret is refused as S3 refuses it (403
+ * `SignatureDoesNotMatch`).
+ *
+ * It recomputes the signature with the client's own signer, so on its own it
+ * proves the request is consistent, not that AWS would accept it. That half is
+ * `s3-client.test.ts` (AWS's published vectors) and the live MinIO block in
+ * `s3.test.ts`.
+ */
+
+export const FAKE_S3_CREDENTIALS: S3Credentials = {
+  accessKeyId: 'fake-access-key',
+  secretAccessKey: 'fake-secret-key/with+specials',
+};
+export const FAKE_S3_REGION = 'us-east-1';
+
+export interface FakeS3 {
+  /** The endpoint a connection's `endpoint` names (path-style). */
+  readonly endpoint: string;
+  readonly bucket: string;
+  /** Store an object, as an upload would. */
+  put(key: string, body: Buffer | string): void;
+  /** Answer the next request with this status and S3 error code instead. */
+  failNext(status: number, code: string): void;
+  /** Every request's method and URL path, in order. */
+  readonly requests: { readonly method: string; readonly path: string }[];
+  close(): Promise<void>;
+}
+
+function xmlError(res: ServerResponse, status: number, code: string, message: string): void {
+  res.writeHead(status, { 'content-type': 'application/xml' });
+  res.end(
+    `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${message}</Message></Error>`,
+  );
+}
+
+/** Whether the request carries a signature this server would have made. */
+function signatureValid(req: IncomingMessage): boolean {
+  const authorization = req.headers.authorization;
+  if (authorization === undefined) return false;
+  const match = /Credential=([^/]+)\/\d{8}\/([^/]+)\/s3\/aws4_request,SignedHeaders=([^,]+),/.exec(
+    authorization,
+  );
+  if (match === null) return false;
+  const [, accessKeyId, region, signedHeaders] = match;
+  if (accessKeyId !== FAKE_S3_CREDENTIALS.accessKeyId) return false;
+  const date = String(req.headers['x-amz-date'] ?? '');
+  const parsed = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(date);
+  if (parsed === null) return false;
+  const now = new Date(
+    Date.UTC(+parsed[1]!, +parsed[2]! - 1, +parsed[3]!, +parsed[4]!, +parsed[5]!, +parsed[6]!),
+  );
+  const headers: Record<string, string> = {};
+  for (const name of signedHeaders!.split(';')) {
+    if (name === 'host') continue;
+    headers[name] = String(req.headers[name] ?? '');
+  }
+  const expected = signV4(
+    {
+      method: req.method ?? 'GET',
+      url: new URL(req.url ?? '/', `http://${req.headers.host}`),
+      headers,
+      payloadHash: String(req.headers['x-amz-content-sha256'] ?? ''),
+      region: region!,
+      now,
+    },
+    FAKE_S3_CREDENTIALS,
+  );
+  return expected === authorization;
+}
+
+function listXml(bucket: string, keys: readonly string[], prefix: string, maxKeys: number): string {
+  const shown = keys.slice(0, maxKeys);
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>${bucket}</Name>` +
+    `<Prefix>${prefix}</Prefix><KeyCount>${shown.length}</KeyCount><MaxKeys>${maxKeys}</MaxKeys>` +
+    `<IsTruncated>${keys.length > maxKeys}</IsTruncated>` +
+    shown.map((key) => `<Contents><Key>${key}</Key></Contents>`).join('') +
+    `</ListBucketResult>`
+  );
+}
+
+export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
+  const objects = new Map<string, Buffer>();
+  const requests: { method: string; path: string }[] = [];
+  let failure: { status: number; code: string } | undefined;
+
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://fake-s3');
+    requests.push({ method: req.method ?? 'GET', path: url.pathname });
+    if (failure !== undefined) {
+      const { status, code } = failure;
+      failure = undefined;
+      xmlError(res, status, code, 'injected by the test');
+      return;
+    }
+    if (!signatureValid(req)) {
+      xmlError(
+        res,
+        403,
+        'SignatureDoesNotMatch',
+        'The request signature we calculated does not match',
+      );
+      return;
+    }
+    const [, bucketName = '', ...rest] = url.pathname.split('/');
+    if (decodeURIComponent(bucketName) !== bucket) {
+      xmlError(res, 404, 'NoSuchBucket', 'The specified bucket does not exist');
+      return;
+    }
+    const key = rest.map(decodeURIComponent).join('/');
+    if (req.method === 'GET' && key === '' && url.searchParams.get('list-type') === '2') {
+      const prefix = url.searchParams.get('prefix') ?? '';
+      const maxKeys = Number(url.searchParams.get('max-keys') ?? '1000');
+      const keys = [...objects.keys()].filter((k) => k.startsWith(prefix)).sort();
+      res.writeHead(200, { 'content-type': 'application/xml' });
+      res.end(listXml(bucket, keys, prefix, maxKeys));
+      return;
+    }
+    if (req.method === 'GET' && key !== '') {
+      const body = objects.get(key);
+      if (body === undefined) {
+        xmlError(res, 404, 'NoSuchKey', 'The specified key does not exist.');
+        return;
+      }
+      res.writeHead(200, { 'content-length': body.length });
+      res.end(body);
+      return;
+    }
+    if (req.method === 'PUT' && key !== '') {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        objects.set(key, Buffer.concat(chunks));
+        res.writeHead(200);
+        res.end();
+      });
+      return;
+    }
+    xmlError(res, 405, 'MethodNotAllowed', 'The fake S3 serves GET and PUT only');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  // A suite that forgets `close()` must not hold its worker open.
+  server.unref();
+  const { port } = server.address() as AddressInfo;
+
+  return {
+    endpoint: `http://127.0.0.1:${port}`,
+    bucket,
+    put(key, body) {
+      objects.set(key, Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'));
+    },
+    failNext(status, code) {
+      failure = { status, code };
+    },
+    requests,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.closeAllConnections();
+        server.close((err) => (err === undefined ? resolve() : reject(err)));
+      }),
+  };
+}

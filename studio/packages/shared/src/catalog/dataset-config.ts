@@ -895,7 +895,8 @@ export const SAVED_DATASET_KINDS: readonly DatasetKind[] = DATASET_KINDS.filter(
  * pointed at the axis that actually needs it.
  */
 export const DATASET_CONNECTION_KINDS: Record<DatasetKind, readonly ConnectionKind[]> = {
-  delimited: ['fs'],
+  // #1404 OR13 S1 — `s3` holds delimited files, read by the same parser.
+  delimited: ['fs', 's3'],
   excel: ['fs'],
   table: ['sqlite', 'postgres'],
   query: ['sqlite', 'postgres'],

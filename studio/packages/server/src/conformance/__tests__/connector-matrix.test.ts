@@ -19,6 +19,7 @@ import {
   type Bench,
 } from '../bench.js';
 import { requiredConnectorCells, type Capability } from '../connector-cells.js';
+import { FAKE_S3_CREDENTIALS } from '../fake-s3.js';
 import { FIXTURE_COMPLETION } from '../fixture-server.js';
 import { onlyOutputs, type RunResult } from '../harness.js';
 
@@ -134,6 +135,22 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
   },
   sqlite: database,
   postgres: database,
+  // #1404 — against the in-process fake S3 (`fake-s3.ts`), so CI covers it
+  // without a MinIO service; `s3.test.ts` has the live block.
+  s3: {
+    'probe:draft': { probe: 'draft', probed: 'liveness' },
+    'probe:saved': { probe: 'saved', probed: 'liveness' },
+    'activity:copy': {
+      run: 'copy',
+      check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
+    },
+    'activity:lookup': {
+      run: 'lookup',
+      check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),
+    },
+    'dataset:preview': { dataset: 'preview' },
+    'dataset:schema': { dataset: 'schema' },
+  },
 };
 
 /** `<kind>/<capability>` for every cell in the table. */
@@ -248,7 +265,9 @@ async function savedConfig(
       ? (await import('../backends.js')).postgresConfig().password
       : body.kind === 'anthropic_api' || body.kind === 'openai_api'
         ? 'fixture-key'
-        : undefined;
+        : body.kind === 's3'
+          ? FAKE_S3_CREDENTIALS.secretAccessKey
+          : undefined;
   return { config: body.config, ...(secret === undefined ? {} : { secret }) };
 }
 

@@ -58,7 +58,8 @@ describe('0053 migration: runs.rerun_kind on an upgrading DB', () => {
   it('marks an existing rerun from_failed and leaves an original run null', () => {
     const sqlite = upgradingDb();
     const { applied } = runMigrations(sqlite);
-    expect(applied).toEqual([MIGRATION]);
+    // First, not alone: later migrations (0054 on) apply in the same run.
+    expect(applied[0]).toBe(MIGRATION);
     expect(kindOf(sqlite, 'run_rerun')).toBe('from_failed');
     expect(kindOf(sqlite, 'run_source')).toBeNull();
   });

@@ -79,6 +79,10 @@ export const DEFAULT_POSTGRES_CONNECT_TIMEOUT_MS = 10_000;
  * each — no cap at all on either side. */
 export const DEFAULT_POSTGRES_STATEMENT_TIMEOUT_MS = 30_000;
 
+/** #1404 — applied when an `s3` connection's `timeoutMs` is absent: the wait
+ * for a response's HEADERS. A body streams for as long as it has bytes. */
+export const DEFAULT_S3_TIMEOUT_MS = 30_000;
+
 /**
  * Default wall-clock bound so a hung agent never permanently holds a
  * worker-pool slot. Agent runs are long, hence generous.
@@ -346,6 +350,70 @@ export const postgresConnectionConfigSchema = z.object({
     title: 'Allow writes',
     description:
       'Lets a Copy write rows here and run its Pre-copy script, which may be any SQL its statement allow-list admits. Unticked, it only reads.',
+  }),
+});
+
+/**
+ * #1404 OR13 S1 — the Connection-level (non-secret) config for an `s3` store.
+ * The SECRET access key is the connection's secret (`secretRef`), never here.
+ *
+ * `prefix` is this store's ROOT: every object key a dataset names is the prefix
+ * plus the dataset's path, so a connection scoped to `team-a/` cannot read
+ * `team-b/`. It is refused here when it could climb out of itself, and the
+ * server re-checks every joined key (`connectors/s3-client.ts`).
+ *
+ * `endpoint` is for an S3-COMPATIBLE store (MinIO, Cloudflare R2 and the like).
+ * Absent, requests go to AWS in `region`. With an endpoint, requests are
+ * path-style (`<endpoint>/<bucket>/<key>`) unless `forcePathStyle` is `false`,
+ * because that is what such stores answer to.
+ */
+export const s3ConnectionConfigSchema = z.object({
+  region: presented(singleLine(z.string()).min(1, 'an s3 connection needs a region'), {
+    title: 'Region',
+    description: 'For example us-east-1. An S3-compatible store usually accepts us-east-1.',
+  }),
+  bucket: presented(singleLine(z.string()).min(1, 'an s3 connection needs a bucket'), {
+    title: 'Bucket',
+  }),
+  prefix: presented(
+    singleLine(z.string())
+      .refine((p) => !p.startsWith('/'), 'prefix must not start with /')
+      .refine((p) => !p.includes('\\'), 'prefix must not contain a backslash')
+      .refine((p) => !p.split('/').includes('..'), 'prefix must not contain ..')
+      .optional(),
+    {
+      title: 'Folder prefix',
+      description:
+        'Every path is read under this prefix, for example team-a/. Empty means the whole bucket.',
+    },
+  ),
+  endpoint: presented(
+    singleLine(z.string())
+      .regex(/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i, 'endpoint must be an http:// or https:// URL')
+      .optional(),
+    {
+      title: 'Endpoint',
+      description: 'Only for an S3-compatible store such as MinIO. Empty means AWS.',
+    },
+  ),
+  forcePathStyle: presented(z.boolean().optional(), {
+    title: 'Path-style addresses',
+    description: 'Defaults to on with an endpoint and off for AWS.',
+  }),
+  accessKeyId: presented(singleLine(z.string()).min(1, 'an s3 connection needs an access key id'), {
+    title: 'Access key ID',
+    description: 'The secret access key is the connection secret.',
+  }),
+  /** Whether a later slice's writers may write here. Absent = read-only. */
+  writable: presented(z.boolean().optional(), {
+    title: 'Allow writes',
+    description: 'Not used yet: an s3 connection only reads.',
+  }),
+  /** The wait for each response's headers. */
+  timeoutMs: presented(timeoutMsSchema(), {
+    title: 'Timeout',
+    unit: 'ms',
+    description: defaultNote(DEFAULT_S3_TIMEOUT_MS, 'ms'),
   }),
 });
 
@@ -665,6 +733,7 @@ export const CONNECTION_CONFIG_SCHEMAS: Record<ConnectionKind, z.ZodObject> = {
   fs: fsConnectionConfigSchema,
   sqlite: sqliteConnectionConfigSchema,
   postgres: postgresConnectionConfigSchema,
+  s3: s3ConnectionConfigSchema,
 };
 
 /**
@@ -691,6 +760,7 @@ export const CONNECTION_SECRET_USE: Record<ConnectionKind, string> = {
   fs: 'Not used by this kind — an fs connection is credential-less; `roots` is its guard.',
   sqlite: 'Not used by this kind — a local SQLite file takes no credential; `roots` is its guard.',
   postgres: 'The password for `user`, sent when the connection is opened. Required.',
+  s3: 'The secret access key for `accessKeyId`, used to sign every request. Required.',
 };
 
 /**
@@ -772,6 +842,11 @@ export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, read
   // access to a store its owner marked read-only — and on THIS kind that store
   // is a networked database holding someone else's data, not a local file.
   postgres: ['host', 'port', 'database', 'user', 'sslmode', 'writable'],
+  // #1404 — postgres's rule: the store's identity, its transport and the
+  // credential's id are fixed by whoever bound the secret. An overridable
+  // `endpoint` would sign requests for a server the owner never named; an
+  // overridable `prefix` would widen the folder the connection is confined to.
+  s3: ['region', 'bucket', 'prefix', 'endpoint', 'forcePathStyle', 'accessKeyId', 'writable'],
 };
 
 /** Whether `key` is a security-boundary config key that no per-dispatch

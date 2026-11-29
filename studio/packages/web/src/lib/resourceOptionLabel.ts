@@ -66,6 +66,14 @@ export function connectionLocation(c: {
       const folders = roots.filter((r): r is string => typeof r === 'string' && r !== '');
       return folders.length === 0 ? undefined : folders.join(', ');
     }
+    case 's3': {
+      // The bucket and the folder; the endpoint is left out, as a picker line
+      // names where the data is, not which server answers for it.
+      const bucket = text('bucket');
+      if (bucket === undefined) return undefined;
+      const prefix = text('prefix');
+      return prefix === undefined ? `s3://${bucket}` : `s3://${bucket}/${prefix}`;
+    }
     case 'agent_cli':
       // The executable alone: its arguments are a separate field (`args`).
       return text('command');

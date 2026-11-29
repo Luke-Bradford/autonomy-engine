@@ -247,7 +247,7 @@ test.describe('#1600 C10b-1 — Script on PostgreSQL', () => {
       await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
     ).json()) as { version: number; catalogVersion: number; nodes: Record<string, unknown>[] }[];
     const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-    expect(latest.catalogVersion).toBe(79); // #1600 OR41 C2b — Inline rows
+    expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
     expect(latest.nodes.find((n) => n['id'] === 'script1')).toMatchObject({
       type: 'script',
       connectionId: pg,
