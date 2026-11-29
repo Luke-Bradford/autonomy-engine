@@ -174,6 +174,7 @@ export function runStartIsReal(run: Pick<Run, 'status'>): boolean {
  * - `rerun`: a rerun from failed (RS), `rerunKind: 'from_failed'`. Kept as
  *   `rerun` because shared `?kind=` links already say it;
  * - `rerun_full`: the plain Rerun (F11), `rerunKind: 'full'`;
+ * - `rerun_activity`: a rerun from a chosen activity, `rerunKind: 'from_activity'`;
  * - `call`: a child run an Execute pipeline node spawned.
  */
 export const RUN_TRIGGERED_BY_KINDS = [
@@ -182,6 +183,7 @@ export const RUN_TRIGGERED_BY_KINDS = [
   'debug',
   'rerun',
   'rerun_full',
+  'rerun_activity',
   'call',
 ] as const;
 export const RunTriggeredByKindSchema = z.enum(RUN_TRIGGERED_BY_KINDS);
@@ -198,6 +200,7 @@ export const RUN_TRIGGERED_BY_LABELS: Record<RunTriggeredByKind, string> = {
   debug: 'Debug',
   rerun: 'Rerun from failed',
   rerun_full: 'Rerun',
+  rerun_activity: 'Rerun from activity',
   call: 'Execute pipeline',
 };
 

@@ -20,7 +20,8 @@ import {
  *
  * PRECEDENCE, first match wins:
  * 1. `rerun_of` set → `rerun_full` for a plain Rerun (`rerun_kind = 'full'`),
- *    else `rerun` (rerun from failed). A rerun row has no trigger, no context and no
+ *    `rerun_activity` for a rerun from activity (`'from_activity'`), else
+ *    `rerun` (rerun from failed). A rerun row has no trigger, no context and no
  *    parent, so this must come before the editor fallback. `rerun_of` is
  *    `ON DELETE SET NULL`, so a rerun whose SOURCE was deleted reads `editor`:
  *    the row no longer carries the fact, and this does not invent it back.
@@ -49,6 +50,7 @@ import {
  */
 export const RUN_TRIGGERED_BY_SQL: SQL<RunTriggeredByKind> = sql<RunTriggeredByKind>`case
   when ${runs.rerunOf} is not null and ${runs.rerunKind} = 'full' then 'rerun_full'
+  when ${runs.rerunOf} is not null and ${runs.rerunKind} = 'from_activity' then 'rerun_activity'
   when ${runs.rerunOf} is not null then 'rerun'
   when ${runs.parentRunId} is not null then 'call'
   when ${runs.triggerContext} is not null or ${runs.triggerId} is not null then coalesce(
