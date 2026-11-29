@@ -1,6 +1,8 @@
 import {
   COPY_ACTIVITY_TYPE,
   DEFAULT_MAX_LIST_ENTRIES,
+  DELETE_ACTIVITY_TYPE,
+  deleteConfigSchema,
   LOOKUP_ACTIVITY_TYPE,
   formatZodIssues,
   s3ConnectionConfigSchema,
@@ -22,6 +24,7 @@ import {
 import { byName, noWildcardMatch, wildcardPathOf } from './file-wildcard.js';
 import { wildcardMatcher } from './fs-select.js';
 import { runLookupActivity } from './lookup.js';
+import { runS3Delete } from './s3-delete.js';
 import {
   S3_DATASET_KINDS,
   s3ObjectBytes,
@@ -53,8 +56,11 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * delimited object here (`s3-sink.ts`, through `copy-sink.ts`), when the
  * connection's `writable` allows it.
  *
- * Not yet, and refused rather than half-done: the file activities, and the
- * other file formats.
+ * S3b (#1404): Delete removes one object, or a folder's matches
+ * (`s3-delete.ts`).
+ *
+ * Not yet, and refused rather than half-done: the other file activities, and
+ * the other file formats.
  */
 
 export { S3_DATASET_KINDS };
@@ -241,9 +247,22 @@ export const s3Adapter: ConnectorAdapter = {
       return;
     }
 
+    if (ctx.activityType === DELETE_ACTIVITY_TYPE) {
+      const input = deleteConfigSchema.safeParse(ctx.input);
+      if (!input.success) {
+        yield failed(
+          'permanent',
+          `invalid delete activity config: ${formatZodIssues(input.error.issues)}`,
+        );
+        return;
+      }
+      yield* runS3Delete(config, target, input.data, ctx.signal);
+      return;
+    }
+
     yield failed(
       'permanent',
-      `an s3 connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup`,
+      `an s3 connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Delete`,
     );
   },
 };

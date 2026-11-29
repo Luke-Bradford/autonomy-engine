@@ -1101,15 +1101,15 @@ The **capture level** (workspace setting, overridable per pipeline and per activ
 
 | Capability | File system (fs) | SQLite | Postgres | HTTP | S3 / Blob / SFTP | MySQL / SQL Server / Snowflake |
 |---|---|---|---|---|---|---|
-| Copy source, rows | ✓ delimited, excel, JSON, JSON Lines, Parquet, gzip (OR14); ✓ inline rows on any store (C2b) | ✓ table, query | ✓ table, query | T (JSON response as rows) | OR13 | OR15 |
-| Copy sink, rows | ✓ delimited, JSON, JSON Lines, Parquet, gzip (OR14): Overwrite, or Append as a new file | ✓ append/overwrite/truncate/upsert (C3a), pre-copy script, batch size (C3b), auto-create (C3c) | ✓ same | — | OR13 | OR15 |
+| Copy source, rows | ✓ delimited, excel, JSON, JSON Lines, Parquet, gzip (OR14); ✓ inline rows on any store (C2b) | ✓ table, query | ✓ table, query | T (JSON response as rows) | ✓ S3: delimited, gzip, wildcard file names (OR13 S1, S2); Blob/SFTP OR13 | OR15 |
+| Copy sink, rows | ✓ delimited, JSON, JSON Lines, Parquet, gzip (OR14): Overwrite, or Append as a new file | ✓ append/overwrite/truncate/upsert (C3a), pre-copy script, batch size (C3b), auto-create (C3c) | ✓ same | — | ✓ S3: delimited, gzip, Overwrite or Append as a new object (OR13 S3a); Blob/SFTP OR13 | OR15 |
 | Copy, files as-is | ✓ copy/move (single file); **T** folder, wildcard, list, delete-after; ✓ inline content as a file (C2a) | — | — | T (download to file) | OR13 | — |
-| Lookup | ✓ | ✓ | ✓ | (use Web) | OR13 | OR15 |
+| Lookup | ✓ | ✓ | ✓ | (use Web) | ✓ S3: delimited (OR13 S1); Blob/SFTP OR13 | OR15 |
 | Get metadata | ✓ full field list (C8a), a file dataset's structure and column count (C8c-2); **T** wait | ✓ exists, structure, columns, rows (C8c-1) | ✓ same | — | OR13 | OR15 |
-| Delete | ✓ one file, wildcard, subfolders, dates, empty folders (C9a); session log (C9c) | — (Script) | — (Script) | — | OR13 | — |
+| Delete | ✓ one file, wildcard, subfolders, dates, empty folders (C9a); session log (C9c) | — (Script) | — (Script) | — | ✓ S3: one object, wildcard, subfolders, dates, run-log session log (OR13 S3b); Blob/SFTP OR13 | — |
 | Script | — | ✓ (C10a) | ✓ (C10b-1, C10b-2a Out parameters, C10b-2b messages and block timeout) | — | — | OR15 |
 | Web | — | — | — | ✓ fail-on-error, cap, parse, Retry-After (C11a); ✓ callback, with or without a URL (C11c) | — | — |
-| Test connection | ✓ roots | ✓ `select 1` | ✓ `select 1` | ✓ HEAD | OR13 | OR15 |
+| Test connection | ✓ roots | ✓ `select 1` | ✓ `select 1` | ✓ HEAD | ✓ S3: list one key under the prefix (OR13 S1); Blob/SFTP OR13 | OR15 |
 | Preview / import schema | OR10 #1401 | OR10 | OR10 | OR10 | OR13 | OR15 |
 
 The matrix is generated from adapter capability declarations, and **OR39 #1574 makes it a CI gate**. A cell this doc marks ✓ or T without a passing conformance test fails the build.

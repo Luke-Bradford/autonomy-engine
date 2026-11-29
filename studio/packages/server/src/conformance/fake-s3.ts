@@ -6,7 +6,8 @@ import { signV4, type S3Credentials } from '../connectors/s3-client.js';
  * #1404 OR13 S1 — a small S3-compatible server for tests: path-style, one
  * in-memory bucket, GET and PUT object and ListObjectsV2 (S2: with a
  * delimiter and continuation tokens; S3a: HEAD object, multipart uploads and
- * `If-None-Match: *` conditional writes). It CHECKS every request's
+ * `If-None-Match: *` conditional writes; S3b: DELETE object, and each listed
+object's `Size` and `LastModified`). It CHECKS every request's
  * SigV4 signature against the one credential it holds, so a request signed
  * with the wrong secret is refused as S3 refuses it (403
  * `SignatureDoesNotMatch`).
@@ -27,8 +28,10 @@ export interface FakeS3 {
   /** The endpoint a connection's `endpoint` names (path-style). */
   readonly endpoint: string;
   readonly bucket: string;
-  /** Store an object, as an upload would. */
-  put(key: string, body: Buffer | string): void;
+  /** Store an object, as an upload would, last modified now or at `modified`. */
+  put(key: string, body: Buffer | string, modified?: Date): void;
+  /** Every key under `prefix`, sorted. */
+  keys(prefix?: string): string[];
   /** An object's bytes, or `undefined` when there is none. */
   get(key: string): Buffer | undefined;
   /** Multipart uploads begun and neither completed nor aborted. */
@@ -100,6 +103,7 @@ function xmlText(value: string): string {
 function listXml(
   bucket: string,
   allKeys: readonly string[],
+  facts: (key: string) => { readonly size: number; readonly modified: Date },
   query: { prefix: string; delimiter: string; after: string; maxKeys: number },
 ): string {
   // `at` is the last key an entry covers: the key itself, or a folder's last key.
@@ -136,7 +140,9 @@ function listXml(
     shown
       .map((e) =>
         e.key !== undefined
-          ? `<Contents><Key>${xmlText(e.key)}</Key></Contents>`
+          ? `<Contents><Key>${xmlText(e.key)}</Key>` +
+            `<LastModified>${facts(e.key).modified.toISOString()}</LastModified>` +
+            `<Size>${facts(e.key).size}</Size></Contents>`
           : `<CommonPrefixes><Prefix>${xmlText(e.folder!)}</Prefix></CommonPrefixes>`,
       )
       .join('') +
@@ -146,6 +152,16 @@ function listXml(
 
 export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
   const objects = new Map<string, Buffer>();
+  const modified = new Map<string, Date>();
+  const store = (key: string, body: Buffer, at = new Date()): void => {
+    objects.set(key, body);
+    // S3 keeps whole seconds.
+    modified.set(key, new Date(Math.floor(at.getTime() / 1000) * 1000));
+  };
+  const facts = (key: string) => ({
+    size: objects.get(key)?.length ?? 0,
+    modified: modified.get(key) ?? new Date(0),
+  });
   const uploads = new Map<string, { key: string; parts: Map<number, Buffer> }>();
   let uploadSeq = 0;
   const requests: { method: string; path: string }[] = [];
@@ -179,7 +195,7 @@ export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
       const keys = [...objects.keys()].sort();
       res.writeHead(200, { 'content-type': 'application/xml' });
       res.end(
-        listXml(bucket, keys, {
+        listXml(bucket, keys, facts, {
           prefix: url.searchParams.get('prefix') ?? '',
           delimiter: url.searchParams.get('delimiter') ?? '',
           after: url.searchParams.get('continuation-token') ?? '',
@@ -202,7 +218,16 @@ export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
       const body = objects.get(key);
       res.writeHead(body === undefined ? 404 : 200, {
         'content-length': body?.length ?? 0,
+        ...(body === undefined ? {} : { 'last-modified': facts(key).modified.toUTCString() }),
       });
+      res.end();
+      return;
+    }
+    // S3 answers 204 whether or not the object was there.
+    if (req.method === 'DELETE' && key !== '' && !url.searchParams.has('uploadId')) {
+      objects.delete(key);
+      modified.delete(key);
+      res.writeHead(204);
       res.end();
       return;
     }
@@ -266,7 +291,7 @@ export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
             }
             ordered.push(part);
           }
-          objects.set(key, Buffer.concat(ordered));
+          store(key, Buffer.concat(ordered));
           uploads.delete(uploadId);
           res.writeHead(200, { 'content-type': 'application/xml' });
           res.end(
@@ -286,7 +311,7 @@ export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
           xmlError(res, 412, 'PreconditionFailed', 'At least one of the preconditions failed');
           return;
         }
-        objects.set(key, Buffer.concat(chunks));
+        store(key, Buffer.concat(chunks));
         res.writeHead(200);
         res.end();
       });
@@ -302,9 +327,10 @@ export async function startFakeS3(bucket = 'bench'): Promise<FakeS3> {
   return {
     endpoint: `http://127.0.0.1:${port}`,
     bucket,
-    put(key, body) {
-      objects.set(key, Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'));
+    put(key, body, at) {
+      store(key, Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'), at);
     },
+    keys: (prefix = '') => [...objects.keys()].filter((k) => k.startsWith(prefix)).sort(),
     get: (key) => objects.get(key),
     pendingUploads: () => uploads.size,
     failNext(status, code) {

@@ -726,7 +726,11 @@
 // Copy can write a delimited object to S3. A pre-S3a build refuses a Copy whose
 // sink is an s3 connection at the catalog's sink-kind check (bump 76's
 // precedent), so it is refused at import rather than half-loaded.
-export const CATALOG_VERSION = 81;
+// BUMP 81→82 for #1404 OR13 S3b: `s3` joins `delete.connectionKinds`, so a
+// Delete can remove objects on S3. A pre-S3b build refuses a Delete bound to
+// an s3 connection at the catalog's connection-kind check, so it is refused at
+// import rather than half-loaded.
+export const CATALOG_VERSION = 82;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
