@@ -10,6 +10,7 @@ import { createAgentAdapter } from './agent.js';
 import { sqliteAdapter } from './sqlite.js';
 import { postgresAdapter } from './postgres.js';
 import { s3Adapter } from './s3.js';
+import { azureBlobAdapter } from './azure-blob.js';
 
 /** A lookup of connector adapters by Connection kind. */
 export type ConnectorRegistry = ReadonlyMap<ConnectionKind, ConnectorAdapter>;
@@ -40,6 +41,7 @@ export function createConnectorRegistry(deps: ConnectorRegistryDeps): ConnectorR
     sqliteAdapter,
     postgresAdapter,
     s3Adapter,
+    azureBlobAdapter,
   ];
   return new Map<ConnectionKind, ConnectorAdapter>(adapters.map((a) => [a.kind, a]));
 }

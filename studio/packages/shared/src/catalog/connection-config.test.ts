@@ -33,6 +33,7 @@ import {
   sqliteConnectionConfigSchema,
   postgresConnectionConfigSchema,
   s3ConnectionConfigSchema,
+  azureBlobConnectionConfigSchema,
   quotaActivityTypeSchema,
 } from './connection-config.js';
 
@@ -66,6 +67,7 @@ describe('connection config catalog', () => {
         sslmode: 'verify-full',
       },
       s3: { region: 'us-east-1', bucket: 'landing', accessKeyId: 'example-key-id' },
+      azure_blob: { account: 'landingacct', container: 'landing' },
     };
     for (const kind of CONNECTION_KINDS) {
       expect(connectionConfigSchema(kind).safeParse(samples[kind]).success).toBe(true);
@@ -242,6 +244,7 @@ describe('#1119 M4 — the sqlite store connection', () => {
     expect(CONNECTION_KINDS.indexOf('sqlite')).toBe(6);
     expect(CONNECTION_KINDS.indexOf('postgres')).toBe(7);
     expect(CONNECTION_KINDS.indexOf('s3')).toBe(8);
+    expect(CONNECTION_KINDS.indexOf('azure_blob')).toBe(9);
   });
 
   it('needs both an allowlist and a path', () => {
@@ -464,5 +467,68 @@ describe('#1404 OR13 — the s3 store connection', () => {
       expect(isNonOverridableConnectionConfigKey('s3', key)).toBe(true);
     }
     expect(isNonOverridableConnectionConfigKey('s3', 'timeoutMs')).toBe(false);
+  });
+});
+
+describe('#1404 OR13 S4 — the azure_blob store connection', () => {
+  const azurite = {
+    account: 'devstoreaccount1',
+    container: 'landing',
+    prefix: 'team-a/',
+    endpoint: 'http://127.0.0.1:10000/devstoreaccount1',
+    auth: 'shared_key',
+  };
+
+  it('accepts an Azurite-style config, and a SAS one with no endpoint', () => {
+    expect(azureBlobConnectionConfigSchema.safeParse(azurite).success).toBe(true);
+    expect(
+      azureBlobConnectionConfigSchema.safeParse({
+        account: 'landingacct',
+        container: 'in-2026',
+        auth: 'sas',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('refuses a config with no account or container', () => {
+    for (const key of ['account', 'container'] as const) {
+      const rest: Record<string, unknown> = { ...azurite };
+      delete rest[key];
+      expect(azureBlobConnectionConfigSchema.safeParse(rest).success).toBe(false);
+    }
+  });
+
+  it('refuses an account or container Azure would not name', () => {
+    for (const account of ['Upper', 'ab', 'has-dash', 'a'.repeat(25)]) {
+      expect(azureBlobConnectionConfigSchema.safeParse({ ...azurite, account }).success).toBe(
+        false,
+      );
+    }
+    for (const container of ['Upper', 'ab', '-lead', 'trail-', 'two--dash', 'a/b']) {
+      expect(azureBlobConnectionConfigSchema.safeParse({ ...azurite, container }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it('refuses an unknown auth, a bad endpoint and a prefix that could climb out', () => {
+    expect(
+      azureBlobConnectionConfigSchema.safeParse({ ...azurite, auth: 'password' }).success,
+    ).toBe(false);
+    for (const endpoint of ['azurite:10000', 'ftp://azurite', 'not a url']) {
+      expect(azureBlobConnectionConfigSchema.safeParse({ ...azurite, endpoint }).success).toBe(
+        false,
+      );
+    }
+    for (const prefix of ['/abs', '../up', 'a/../b', 'a\\b']) {
+      expect(azureBlobConnectionConfigSchema.safeParse({ ...azurite, prefix }).success).toBe(false);
+    }
+  });
+
+  it('closes every key that names the store, the credential or a permission', () => {
+    for (const key of ['account', 'container', 'prefix', 'endpoint', 'auth', 'writable']) {
+      expect(isNonOverridableConnectionConfigKey('azure_blob', key)).toBe(true);
+    }
+    expect(isNonOverridableConnectionConfigKey('azure_blob', 'timeoutMs')).toBe(false);
   });
 });

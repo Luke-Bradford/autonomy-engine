@@ -83,6 +83,9 @@ export const DEFAULT_POSTGRES_STATEMENT_TIMEOUT_MS = 30_000;
  * for a response's HEADERS. A body streams for as long as it has bytes. */
 export const DEFAULT_S3_TIMEOUT_MS = 30_000;
 
+/** #1404 S4 — the same wait, for an `azure_blob` connection. */
+export const DEFAULT_AZURE_BLOB_TIMEOUT_MS = 30_000;
+
 /**
  * Default wall-clock bound so a hung agent never permanently holds a
  * worker-pool slot. Agent runs are long, hence generous.
@@ -354,6 +357,24 @@ export const postgresConnectionConfigSchema = z.object({
 });
 
 /**
+ * #1404 — a remote store's folder prefix: its ROOT, refused when it could climb
+ * out of itself. `s3` and `azure_blob` share it, and the server re-checks every
+ * joined key (`connectors/object-key.ts`).
+ */
+const objectPrefixSchema = () =>
+  singleLine(z.string())
+    .refine((p) => !p.startsWith('/'), 'prefix must not start with /')
+    .refine((p) => !p.includes('\\'), 'prefix must not contain a backslash')
+    .refine((p) => !p.split('/').includes('..'), 'prefix must not contain ..')
+    .optional();
+
+/** #1404 — an endpoint override: an http(s) URL with no query or fragment. */
+const endpointUrlSchema = () =>
+  singleLine(z.string())
+    .regex(/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i, 'endpoint must be an http:// or https:// URL')
+    .optional();
+
+/**
  * #1404 OR13 S1 — the Connection-level (non-secret) config for an `s3` store.
  * The SECRET access key is the connection's secret (`secretRef`), never here.
  *
@@ -375,27 +396,15 @@ export const s3ConnectionConfigSchema = z.object({
   bucket: presented(singleLine(z.string()).min(1, 'an s3 connection needs a bucket'), {
     title: 'Bucket',
   }),
-  prefix: presented(
-    singleLine(z.string())
-      .refine((p) => !p.startsWith('/'), 'prefix must not start with /')
-      .refine((p) => !p.includes('\\'), 'prefix must not contain a backslash')
-      .refine((p) => !p.split('/').includes('..'), 'prefix must not contain ..')
-      .optional(),
-    {
-      title: 'Folder prefix',
-      description:
-        'Every path is read under this prefix, for example team-a/. Empty means the whole bucket.',
-    },
-  ),
-  endpoint: presented(
-    singleLine(z.string())
-      .regex(/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i, 'endpoint must be an http:// or https:// URL')
-      .optional(),
-    {
-      title: 'Endpoint',
-      description: 'Only for an S3-compatible store such as MinIO. Empty means AWS.',
-    },
-  ),
+  prefix: presented(objectPrefixSchema(), {
+    title: 'Folder prefix',
+    description:
+      'Every path is read under this prefix, for example team-a/. Empty means the whole bucket.',
+  }),
+  endpoint: presented(endpointUrlSchema(), {
+    title: 'Endpoint',
+    description: 'Only for an S3-compatible store such as MinIO. Empty means AWS.',
+  }),
   forcePathStyle: presented(z.boolean().optional(), {
     title: 'Path-style addresses',
     description: 'Defaults to on with an endpoint and off for AWS.',
@@ -414,6 +423,68 @@ export const s3ConnectionConfigSchema = z.object({
     title: 'Timeout',
     unit: 'ms',
     description: defaultNote(DEFAULT_S3_TIMEOUT_MS, 'ms'),
+  }),
+});
+
+/** #1404 S4 — how an `azure_blob` connection's secret signs its requests. */
+export const AzureBlobAuthSchema = z.enum(['shared_key', 'sas']);
+export type AzureBlobAuth = z.infer<typeof AzureBlobAuthSchema>;
+
+/**
+ * #1404 OR13 S4 — the Connection-level (non-secret) config for an `azure_blob`
+ * store: one container in one storage account. The SECRET is the account key
+ * (`auth: 'shared_key'`, the default) or a SAS token (`auth: 'sas'`), never here.
+ *
+ * `prefix` is this store's ROOT, as it is for `s3`. An ADLS Gen2 account is
+ * read through the same Blob endpoint, where its directories are `/` in a name.
+ *
+ * `endpoint` is the Blob service URL, for the Azurite emulator or a private
+ * endpoint, account included (`http://127.0.0.1:10000/devstoreaccount1`).
+ * Absent, requests go to `https://<account>.blob.core.windows.net`.
+ */
+export const azureBlobConnectionConfigSchema = z.object({
+  account: presented(
+    singleLine(z.string()).regex(
+      /^[a-z0-9]{3,24}$/,
+      'an azure_blob account is 3 to 24 lower-case letters and digits',
+    ),
+    { title: 'Storage account' },
+  ),
+  container: presented(
+    singleLine(z.string()).regex(
+      /^(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*$/,
+      'an azure_blob container is 3 to 63 lower-case letters, digits and single hyphens',
+    ),
+    { title: 'Container' },
+  ),
+  prefix: presented(objectPrefixSchema(), {
+    title: 'Folder prefix',
+    description:
+      'Every path is read under this prefix, for example team-a/. Empty means the whole container.',
+  }),
+  endpoint: presented(endpointUrlSchema(), {
+    title: 'Endpoint',
+    description:
+      'Only for the Azurite emulator or a private endpoint, with the account in the path. Empty means Azure.',
+  }),
+  auth: presented(AzureBlobAuthSchema.optional(), {
+    title: 'Authentication',
+    description: 'What the connection secret is. Defaults to the account key.',
+    options: optionTitles(AzureBlobAuthSchema, {
+      shared_key: 'Account key',
+      sas: 'SAS token',
+    }),
+  }),
+  /** Whether a later slice's writers may write here. Absent = read-only. */
+  writable: presented(z.boolean().optional(), {
+    title: 'Allow writes',
+    description: 'Not used yet: an azure_blob connection only reads.',
+  }),
+  /** The wait for each response's headers. */
+  timeoutMs: presented(timeoutMsSchema(), {
+    title: 'Timeout',
+    unit: 'ms',
+    description: defaultNote(DEFAULT_AZURE_BLOB_TIMEOUT_MS, 'ms'),
   }),
 });
 
@@ -734,6 +805,7 @@ export const CONNECTION_CONFIG_SCHEMAS: Record<ConnectionKind, z.ZodObject> = {
   sqlite: sqliteConnectionConfigSchema,
   postgres: postgresConnectionConfigSchema,
   s3: s3ConnectionConfigSchema,
+  azure_blob: azureBlobConnectionConfigSchema,
 };
 
 /**
@@ -761,6 +833,8 @@ export const CONNECTION_SECRET_USE: Record<ConnectionKind, string> = {
   sqlite: 'Not used by this kind — a local SQLite file takes no credential; `roots` is its guard.',
   postgres: 'The password for `user`, sent when the connection is opened. Required.',
   s3: 'The secret access key for `accessKeyId`, used to sign every request. Required.',
+  azure_blob:
+    'The storage account key (Account key), or the SAS token without its leading ? (SAS token). Required.',
 };
 
 /**
@@ -847,6 +921,9 @@ export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, read
   // `endpoint` would sign requests for a server the owner never named; an
   // overridable `prefix` would widen the folder the connection is confined to.
   s3: ['region', 'bucket', 'prefix', 'endpoint', 'forcePathStyle', 'accessKeyId', 'writable'],
+  // #1404 S4 — s3's rule: the account, container and endpoint name the store,
+  // `auth` says what the bound secret is, and `prefix` is the confinement.
+  azure_blob: ['account', 'container', 'prefix', 'endpoint', 'auth', 'writable'],
 };
 
 /** Whether `key` is a security-boundary config key that no per-dispatch

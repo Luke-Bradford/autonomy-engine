@@ -1,0 +1,395 @@
+import { createHmac } from 'node:crypto';
+import {
+  DEFAULT_AZURE_BLOB_TIMEOUT_MS,
+  azureBlobConnectionConfigSchema,
+  type AzureBlobAuth,
+  type DatasetKind,
+} from '@autonomy-studio/shared';
+import { DatasetIoError } from './dataset-io-error.js';
+import { redactSecrets } from './redact.js';
+import {
+  aborted,
+  boundedText,
+  objectKey,
+  responseBytes,
+  statusKind,
+  xmlUnescape,
+} from './remote-object.js';
+
+/**
+ * #1404 OR13 S4a — a minimal Azure Blob Storage client over `fetch`, with
+ * nothing from the Azure SDK. It speaks to Azure and to the Azurite emulator
+ * alike, and to an ADLS Gen2 account through its Blob endpoint. It does only
+ * what the readers need: GET a blob as a byte stream, and list a folder (the
+ * connection probe and a wildcard's folder).
+ *
+ * Two ways to authorise, as the connection's `auth` says:
+ * - `shared_key` (the default): the secret is the storage account key, and
+ *   every request carries a Shared Key `Authorization` header — an HMAC over
+ *   the request that `azure-blob-client.test.ts` pins to Microsoft's documented
+ *   string-to-sign and to an HMAC computed outside this code.
+ * - `sas`: the secret is a SAS token, appended to every request's query.
+ *
+ * SECURITY. The account key is only the HMAC seed, and a SAS token only ever
+ * goes into the URL `fetch` sends: neither is in a label, an error or an event.
+ * Errors name `azure://<account>/<container>/<blob>`, never the request URL,
+ * and every caught error's message is redacted of the secret besides. Every
+ * blob name goes through {@link azureBlobName}, which confines it under the
+ * connection's `prefix`; only the connection owner sets the prefix, the
+ * endpoint, the account and the container (`CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS`).
+ */
+
+/** The dataset kinds an `azure_blob` connection holds (read by `azure-blob.ts`). */
+export const AZURE_BLOB_DATASET_KINDS: readonly DatasetKind[] = ['delimited'];
+
+/** The REST version every request asks for; Azurite serves it too. */
+export const AZURE_BLOB_API_VERSION = '2021-08-06';
+
+/** Everything a request needs: where the container is, and how to authorise. */
+export interface AzureBlobTarget {
+  readonly account: string;
+  readonly container: string;
+  readonly endpoint?: string;
+  readonly auth: AzureBlobAuth;
+  /** The account key or the SAS token, as `auth` says. */
+  readonly secret: string;
+  /** The wait for a response's headers; a body streams for as long as it has bytes. */
+  readonly timeoutMs: number;
+}
+
+export type AzureBlobConnectionConfig = ReturnType<typeof azureBlobConnectionConfigSchema.parse>;
+
+/** The connection's config and secret as a target. */
+export function azureBlobTargetFrom(
+  config: AzureBlobConnectionConfig,
+  secret: string,
+): AzureBlobTarget {
+  return {
+    account: config.account,
+    container: config.container,
+    ...(config.endpoint === undefined ? {} : { endpoint: config.endpoint }),
+    auth: config.auth ?? 'shared_key',
+    secret,
+    timeoutMs: config.timeoutMs ?? DEFAULT_AZURE_BLOB_TIMEOUT_MS,
+  };
+}
+
+/** The blob name for `path` under the connection's `prefix`, or a refusal. */
+export const azureBlobName = objectKey;
+
+/** How a blob is named in a message: never the request URL, which may hold a SAS. */
+export function azureBlobLabel(
+  target: Pick<AzureBlobTarget, 'account' | 'container'>,
+  name = '',
+): string {
+  return `azure://${target.account}/${target.container}/${name}`;
+}
+
+/**
+ * The request URL for `blob` (or the container itself) with `query` sorted.
+ * Absent an endpoint it is Azure's own host for the account; with one it is
+ * path-style under it, as Azurite and private endpoints are addressed. A SAS
+ * token is NOT here: {@link azureBlobSend} adds it, so nothing that labels a
+ * request can carry it.
+ */
+export function azureBlobUrl(
+  target: Pick<AzureBlobTarget, 'account' | 'container' | 'endpoint'>,
+  blob?: string,
+  query: Readonly<Record<string, string>> = {},
+): URL {
+  const base =
+    target.endpoint === undefined
+      ? `https://${target.account}.blob.core.windows.net`
+      : target.endpoint.replace(/\/$/, '');
+  const name = blob === undefined ? '' : `/${blob.split('/').map(encodeURIComponent).join('/')}`;
+  const search = Object.keys(query)
+    .sort()
+    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(query[key]!)}`)
+    .join('&');
+  return new URL(
+    `${base}/${encodeURIComponent(target.container)}${name}${search === '' ? '' : `?${search}`}`,
+  );
+}
+
+/**
+ * A SAS token as query pairs, with or without its leading `?`. A token with no
+ * `sig` is refused, naming none of the token.
+ */
+export function sasQuery(token: string): [string, string][] {
+  const pairs = [...new URLSearchParams(token.replace(/^\?/, '')).entries()];
+  if (!pairs.some(([name]) => name === 'sig')) {
+    throw new DatasetIoError(
+      'permanent',
+      'the SAS token has no sig parameter — bind the whole token as the connection secret',
+    );
+  }
+  return pairs;
+}
+
+/** The standard headers Shared Key signs by position, in order (version 2015-02-21 on). */
+const SIGNED_STANDARD_HEADERS = [
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-md5',
+  'content-type',
+  'date',
+  'if-modified-since',
+  'if-match',
+  'if-none-match',
+  'if-unmodified-since',
+  'range',
+] as const;
+
+/**
+ * The Shared Key string-to-sign for one request: the verb, the standard
+ * headers by position (a zero content length left empty), every `x-ms-`
+ * header as a sorted `name:value` line, then the canonicalised resource — the
+ * account, the ENCODED path, and each query parameter as a sorted,
+ * lower-case `name:value` line. `headers` are lower-case.
+ */
+export function sharedKeyStringToSign(request: {
+  readonly method: string;
+  readonly url: URL;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly account: string;
+}): string {
+  const standard = SIGNED_STANDARD_HEADERS.map((name) => {
+    const value = request.headers[name] ?? '';
+    return name === 'content-length' && value === '0' ? '' : value;
+  });
+  const msHeaders = Object.keys(request.headers)
+    .filter((name) => name.startsWith('x-ms-'))
+    .sort()
+    .map((name) => `${name}:${request.headers[name]!.trim().replace(/\s+/g, ' ')}\n`)
+    .join('');
+  const params = new Map<string, string[]>();
+  for (const [name, value] of request.url.searchParams) {
+    const key = name.toLowerCase();
+    params.set(key, [...(params.get(key) ?? []), value]);
+  }
+  const query = [...params.keys()]
+    .sort()
+    .map((name) => `\n${name}:${params.get(name)!.sort().join(',')}`)
+    .join('');
+  return [
+    request.method,
+    ...standard,
+    `${msHeaders}/${request.account}${request.url.pathname}${query}`,
+  ].join('\n');
+}
+
+/** The `Authorization` header Shared Key sends: an HMAC-SHA256 keyed by the decoded account key. */
+export function sharedKeyAuthorization(
+  request: Parameters<typeof sharedKeyStringToSign>[0],
+  accountKey: string,
+): string {
+  const signature = createHmac('sha256', Buffer.from(accountKey, 'base64'))
+    .update(sharedKeyStringToSign(request), 'utf8')
+    .digest('base64');
+  return `SharedKey ${request.account}:${signature}`;
+}
+
+/** Azure's `<Code>` and the first line of its `<Message>`, or the status alone. */
+function azureErrorText(status: number, body: string, code: string | null): string {
+  const named = code ?? /<Code>([^<]*)<\/Code>/.exec(body)?.[1];
+  const message = /<Message>([^<\n]*)/.exec(body)?.[1]?.trim();
+  if (named === undefined || named === null) return `HTTP ${status}`;
+  return message === undefined || message === ''
+    ? `${status} ${named}`
+    : `${status} ${named}: ${xmlUnescape(message)}`;
+}
+
+/**
+ * Send one authorised, body-less request and return the response once its
+ * headers arrive. A non-2xx answer, a network fault or the timeout throws a
+ * classified {@link DatasetIoError} naming `what`; the caller's abort throws
+ * `cancelled`. The timer covers the HEADERS only and is cleared once they
+ * arrive. No message it throws holds the secret.
+ */
+export async function azureBlobSend(
+  target: AzureBlobTarget,
+  request: {
+    readonly method: 'GET' | 'HEAD';
+    readonly blob?: string;
+    readonly query?: Readonly<Record<string, string>>;
+    readonly signal: AbortSignal | undefined;
+    readonly what: string;
+    /** Non-2xx statuses returned to the caller rather than thrown. */
+    readonly accept?: readonly number[];
+  },
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    'x-ms-date': new Date().toUTCString(),
+    'x-ms-version': AZURE_BLOB_API_VERSION,
+  };
+  let url: URL;
+  try {
+    url = azureBlobUrl(target, request.blob, request.query);
+    if (target.auth === 'sas') {
+      for (const [name, value] of sasQuery(target.secret)) url.searchParams.append(name, value);
+    } else {
+      headers['authorization'] = sharedKeyAuthorization(
+        { method: request.method, url, headers, account: target.account },
+        target.secret,
+      );
+    }
+  } catch (err) {
+    if (err instanceof DatasetIoError) throw err;
+    throw new DatasetIoError(
+      'permanent',
+      `${request.what} failed: ${redact(target, err instanceof Error ? err.message : String(err))}`,
+    );
+  }
+
+  const timer = new AbortController();
+  const timeout = setTimeout(() => timer.abort(), target.timeoutMs);
+  const signal =
+    request.signal === undefined ? timer.signal : AbortSignal.any([request.signal, timer.signal]);
+  let response: Response;
+  try {
+    response = await fetch(url, { method: request.method, headers, signal });
+  } catch (err) {
+    if (request.signal?.aborted === true) {
+      throw new DatasetIoError('cancelled', `${request.what} aborted`);
+    }
+    if (timer.signal.aborted) {
+      throw new DatasetIoError(
+        'transient',
+        `${request.what} failed: no answer within ${target.timeoutMs} ms`,
+      );
+    }
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+    const message = cause instanceof Error ? cause.message : String(cause);
+    // No `cause`: a fetch error can carry the request, and with it a SAS.
+    throw new DatasetIoError('transient', `${request.what} failed: ${redact(target, message)}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (response.ok || request.accept?.includes(response.status) === true) return response;
+
+  const body = request.method === 'HEAD' ? '' : await boundedText(response);
+  throw new DatasetIoError(
+    statusKind(response.status),
+    `${request.what} failed: ${redact(target, azureErrorText(response.status, body, response.headers.get('x-ms-error-code')))}`,
+  );
+}
+
+/** A message with the secret taken out, raw and as a URL carries it. */
+function redact(target: AzureBlobTarget, message: string): string {
+  const raw = target.secret.replace(/^\?/, '');
+  const sig = target.auth === 'sas' ? new URLSearchParams(raw).get('sig') : null;
+  return redactSecrets(message, [
+    target.secret,
+    raw,
+    sig,
+    sig === null ? null : encodeURIComponent(sig),
+  ]);
+}
+
+/** A blob's bytes as they arrive, checking the abort before each chunk. */
+export async function* azureBlobBytes(
+  target: AzureBlobTarget,
+  blob: string,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<Buffer, void, undefined> {
+  const what = `reading ${azureBlobLabel(target, blob)}`;
+  const response = await azureBlobSend(target, { method: 'GET', blob, signal, what });
+  yield* responseBytes(response, what, signal);
+}
+
+/** The folder a prefix names: `''`, or the prefix ending in `/`. */
+const folderOf = (prefix: string | undefined): string =>
+  prefix === undefined || prefix === '' ? '' : `${prefix.replace(/\/$/, '')}/`;
+
+/**
+ * The connection probe: list at most one blob under the prefix. It proves the
+ * endpoint answers, the secret authorises, and it may list the folder the
+ * readers will read.
+ */
+export async function azureBlobProbe(
+  target: AzureBlobTarget,
+  prefix: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const folder = folderOf(prefix);
+  const response = await azureBlobSend(target, {
+    method: 'GET',
+    query: {
+      restype: 'container',
+      comp: 'list',
+      maxresults: '1',
+      ...(folder === '' ? {} : { prefix: folder }),
+    },
+    signal,
+    what: `listing ${azureBlobLabel(target, folder)}`,
+  });
+  await response.body?.cancel().catch(() => undefined);
+}
+
+/** The most blobs one List Blobs page asks for: Azure's own ceiling. */
+const LIST_PAGE_BLOBS = 5000;
+
+/**
+ * The names of the blobs directly in `folder` (`''`, or a name prefix ending
+ * in `/`), in Azure's name order, across as many pages as it takes. A
+ * subfolder is a `BlobPrefix` and is not descended into, and an ADLS Gen2
+ * directory's own entry is not a file. More than `maxEntries` entries is a
+ * `permanent` refusal, as an `fs` folder over its list limit is.
+ */
+export async function azureBlobListFolder(
+  target: AzureBlobTarget,
+  folder: string,
+  options: {
+    readonly maxEntries: number;
+    readonly signal: AbortSignal | undefined;
+    /** Blobs per page; only a test sets it. */
+    readonly pageSize?: number;
+  },
+): Promise<string[]> {
+  const names: string[] = [];
+  const label = azureBlobLabel(target, folder);
+  let entries = 0;
+  let marker: string | undefined;
+  do {
+    const response = await azureBlobSend(target, {
+      method: 'GET',
+      query: {
+        restype: 'container',
+        comp: 'list',
+        delimiter: '/',
+        maxresults: String(options.pageSize ?? LIST_PAGE_BLOBS),
+        ...(folder === '' ? {} : { prefix: folder }),
+        ...(marker === undefined ? {} : { marker }),
+      },
+      signal: options.signal,
+      what: `listing ${label}`,
+    });
+    let body: string;
+    try {
+      body = await response.text();
+    } catch (err) {
+      if (aborted(options.signal)) {
+        throw new DatasetIoError('cancelled', 'dataset read aborted', { cause: err });
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      throw new DatasetIoError('transient', `listing ${label} failed mid-stream: ${message}`);
+    }
+    const blobs = [...body.matchAll(/<Blob>([\s\S]*?)<\/Blob>/g)]
+      .map((m) => m[1]!)
+      .filter((item) => !/<ResourceType>directory<\/ResourceType>/.test(item))
+      .map((item) => xmlUnescape(/<Name[^>]*>([^<]*)<\/Name>/.exec(item)?.[1] ?? ''));
+    const prefixes = [...body.matchAll(/<BlobPrefix>/g)].length;
+    entries += blobs.length + prefixes;
+    if (entries > options.maxEntries) {
+      throw new DatasetIoError(
+        'permanent',
+        `${label} has more than the ${options.maxEntries}-entry list limit`,
+      );
+    }
+    names.push(...blobs);
+    const next = /<NextMarker>([^<]+)<\/NextMarker>/.exec(body)?.[1];
+    marker = next === undefined ? undefined : xmlUnescape(next);
+  } while (marker !== undefined);
+  return names;
+}

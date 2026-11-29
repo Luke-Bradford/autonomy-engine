@@ -896,7 +896,8 @@ export const SAVED_DATASET_KINDS: readonly DatasetKind[] = DATASET_KINDS.filter(
  */
 export const DATASET_CONNECTION_KINDS: Record<DatasetKind, readonly ConnectionKind[]> = {
   // #1404 OR13 S1 — `s3` holds delimited files, read by the same parser.
-  delimited: ['fs', 's3'],
+  // #1404 OR13 S4a — and `azure_blob`, on the same parser.
+  delimited: ['fs', 's3', 'azure_blob'],
   excel: ['fs'],
   table: ['sqlite', 'postgres'],
   query: ['sqlite', 'postgres'],

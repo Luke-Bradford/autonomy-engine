@@ -1223,7 +1223,8 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // list `['sqlite'] -> ['sqlite','fs']` was itself that bump).
     //
     // #1404 (OR13 S1) — `s3` joins it with its delimited reader. 79 -> 80.
-    connectionKinds: ['sqlite', 'fs', 'postgres', 's3'],
+    // #1404 (OR13 S4a) — `azure_blob` joins it the same way. 84 -> 85.
+    connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob'],
     // #1196 (M10 slice 3a) — `postgres` joins the SINK allowlist, in the same
     // commit as `postgres-sink.ts`'s writer, exactly as slice 2 opened the
     // SOURCE half alongside its reader. `copy` is the first activity whose sink
@@ -1660,8 +1661,9 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // reachable exactly where a reader exists. `sinkConnectionKinds` is ABSENT,
     // not `[]` — absence means "not paired", and `[]` would mean "paired, but no
     // sink kind is ever valid", an entry every dispatch refuses.
-    // #1404 (OR13 S1) — `s3` joins with `copy`, on the same reader.
-    connectionKinds: ['sqlite', 'fs', 'postgres', 's3'],
+    // #1404 (OR13 S1) — `s3` joins with `copy`, on the same reader; S4a's
+    // `azure_blob` likewise.
+    connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob'],
     // Every source kind that has a reader, which is `copy`'s source list
     // exactly. It is written out rather than derived from that entry: the two
     // agreeing today is a fact about which readers exist, not a rule, and a

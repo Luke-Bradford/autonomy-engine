@@ -248,12 +248,15 @@ describe('activity catalog', () => {
     //
     // #1404 (OR13 S1) widened SOURCE stores: `s3` has a delimited reader. S3a
     // gave it the delimited writer, so it is a sink store too.
+    //
+    // #1404 (OR13 S4a) — `azure_blob` joins the SOURCE stores with its
+    // delimited reader; it has no writer yet, so it is not a sink store.
     const copy = catalog.get('copy');
     expect(copy?.datasetKinds).toEqual({
       source: ['table', 'query', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
       sink: ['table', 'delimited', 'json', 'jsonl', 'parquet'],
     });
-    expect(copy?.connectionKinds).toEqual(['sqlite', 'fs', 'postgres', 's3']);
+    expect(copy?.connectionKinds).toEqual(['sqlite', 'fs', 'postgres', 's3', 'azure_blob']);
     expect(copy?.sinkConnectionKinds).toEqual(['sqlite', 'postgres', 'fs', 's3']);
   });
 

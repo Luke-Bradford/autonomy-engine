@@ -19,6 +19,7 @@ import {
   type Bench,
 } from '../bench.js';
 import { requiredConnectorCells, type Capability } from '../connector-cells.js';
+import { FAKE_AZURE_BLOB_KEY } from '../fake-azure-blob.js';
 import { FAKE_S3_CREDENTIALS } from '../fake-s3.js';
 import { FIXTURE_COMPLETION } from '../fixture-server.js';
 import { onlyOutputs, type RunResult } from '../harness.js';
@@ -163,6 +164,22 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
     'dataset:preview': { dataset: 'preview' },
     'dataset:schema': { dataset: 'schema' },
   },
+  // #1404 S4a — against the in-process fake Blob service
+  // (`fake-azure-blob.ts`); `azure-blob.test.ts` has the live Azurite block.
+  azure_blob: {
+    'probe:draft': { probe: 'draft', probed: 'liveness' },
+    'probe:saved': { probe: 'saved', probed: 'liveness' },
+    'activity:copy': {
+      run: 'copy',
+      check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
+    },
+    'activity:lookup': {
+      run: 'lookup',
+      check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),
+    },
+    'dataset:preview': { dataset: 'preview' },
+    'dataset:schema': { dataset: 'schema' },
+  },
 };
 
 /** `<kind>/<capability>` for every cell in the table. */
@@ -279,7 +296,9 @@ async function savedConfig(
         ? 'fixture-key'
         : body.kind === 's3'
           ? FAKE_S3_CREDENTIALS.secretAccessKey
-          : undefined;
+          : body.kind === 'azure_blob'
+            ? FAKE_AZURE_BLOB_KEY
+            : undefined;
   return { config: body.config, ...(secret === undefined ? {} : { secret }) };
 }
 

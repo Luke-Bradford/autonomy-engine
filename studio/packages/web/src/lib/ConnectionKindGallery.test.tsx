@@ -16,7 +16,7 @@ describe('connectionKindGroups (#1477)', () => {
       'HTTP/API',
       'AI',
     ]);
-    expect(kindsOf('')).toHaveLength(9);
+    expect(kindsOf('')).toHaveLength(10);
   });
 
   it('matches the label, the kind id and the group label; trimmed, any case', () => {

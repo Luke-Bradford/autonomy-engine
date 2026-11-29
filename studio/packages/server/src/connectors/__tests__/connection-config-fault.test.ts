@@ -45,6 +45,8 @@ const INVALID_CONFIGS: Record<ConnectionKind, unknown> = {
   // An EMPTY bucket: the field a form submits blank, refused before the secret
   // gate or any request.
   s3: { region: 'us-east-1', bucket: '', accessKeyId: 'example-key-id' },
+  // An EMPTY container, for the same reason.
+  azure_blob: { account: 'landingacct', container: '' },
 };
 
 /** The field each fixture above is refused ON — the issue's `path`. */
@@ -58,6 +60,7 @@ const FAULTED_FIELD: Record<ConnectionKind, string> = {
   sqlite: 'path',
   postgres: 'host',
   s3: 'bucket',
+  azure_blob: 'container',
 };
 
 /**
@@ -77,6 +80,7 @@ const REFUSAL_PREFIX: Record<ConnectionKind, string> = {
   sqlite: 'invalid sqlite connection config: ',
   postgres: 'invalid postgres connection config: ',
   s3: 'invalid s3 connection config: ',
+  azure_blob: 'invalid azure_blob connection config: ',
 };
 
 const KINDS = Object.keys(CONNECTION_CONFIG_SCHEMAS) as ConnectionKind[];
