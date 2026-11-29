@@ -155,7 +155,7 @@ test.describe('#1221 — lookup-node authoring', () => {
     // The bump this entry owes, stamped on the row the server minted. A LITERAL
     // on purpose: it is the tripwire that makes a catalog widening show up here
     // and not only in the shared package's own tests.
-    expect(latest.catalogVersion).toBe(79); // #1600 OR41 C2b — Inline rows
+    expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
 
     await expectQuiet(page, problems);
   });

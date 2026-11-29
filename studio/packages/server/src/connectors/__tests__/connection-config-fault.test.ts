@@ -42,6 +42,9 @@ const INVALID_CONFIGS: Record<ConnectionKind, unknown> = {
   // `PGHOST`. This fixture is therefore the refusal AND the ambient-environment
   // guard, keyed on the field that names it.
   postgres: { host: '', database: 'app', user: 'app_ro', sslmode: 'require' },
+  // An EMPTY bucket: the field a form submits blank, refused before the secret
+  // gate or any request.
+  s3: { region: 'us-east-1', bucket: '', accessKeyId: 'example-key-id' },
 };
 
 /** The field each fixture above is refused ON — the issue's `path`. */
@@ -54,6 +57,7 @@ const FAULTED_FIELD: Record<ConnectionKind, string> = {
   fs: 'roots',
   sqlite: 'path',
   postgres: 'host',
+  s3: 'bucket',
 };
 
 /**
@@ -72,6 +76,7 @@ const REFUSAL_PREFIX: Record<ConnectionKind, string> = {
   fs: 'invalid fs connection config: ',
   sqlite: 'invalid sqlite connection config: ',
   postgres: 'invalid postgres connection config: ',
+  s3: 'invalid s3 connection config: ',
 };
 
 const KINDS = Object.keys(CONNECTION_CONFIG_SCHEMAS) as ConnectionKind[];

@@ -8,6 +8,7 @@ import type { DatasetColumn } from '@autonomy-studio/shared';
 import { DEFAULT_POSTGRES_PORT } from '@autonomy-studio/shared';
 import { liveSuiteMustRun } from '../connectors/__tests__/live-postgres.js';
 import { buildXlsx, type CellSpec as Cell } from '../connectors/__tests__/xlsx-fixtures.js';
+import { FAKE_S3_CREDENTIALS, FAKE_S3_REGION, startFakeS3, type FakeS3 } from './fake-s3.js';
 import type { Harness } from './harness.js';
 
 /**
@@ -175,6 +176,13 @@ function parseCsv(text: string): string[][] {
 
 const FILE_COLUMNS = CANONICAL_COLUMNS.map((c) => c.name);
 
+/** Rows as a CSV document with a header row: the delimited fixture on any store. */
+function csvText(rows: Record<string, unknown>[]): string {
+  const lines = [FILE_COLUMNS.join(',')];
+  for (const r of rows) lines.push(FILE_COLUMNS.map((c) => csvField(r[c])).join(','));
+  return lines.join('\n') + '\n';
+}
+
 /** How the text formats spell a date; Excel and Parquet carry typed dates instead. */
 const DATE_FORMAT = 'yyyy-MM-dd';
 
@@ -197,12 +205,9 @@ function fileConfig(kind: FileKind, path: string): Record<string, unknown> {
 
 function writeSourceFile(kind: FileKind, path: string, rows: Record<string, unknown>[]): void {
   switch (kind) {
-    case 'delimited': {
-      const lines = [FILE_COLUMNS.join(',')];
-      for (const r of rows) lines.push(FILE_COLUMNS.map((c) => csvField(r[c])).join(','));
-      writeFileSync(path, lines.join('\n') + '\n');
+    case 'delimited':
+      writeFileSync(path, csvText(rows));
       return;
-    }
     case 'json':
       writeFileSync(path, JSON.stringify(rows));
       return;
@@ -300,6 +305,47 @@ export async function fsStore(h: Harness, kind: FileKind): Promise<SinkStore> {
     },
     readBack(address) {
       return readSinkFile(kind, String(address.config['path']));
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// s3 — a fake S3 server in this process (`fake-s3.ts`), one per worker
+
+let fakeS3: Promise<FakeS3> | undefined;
+
+/** The worker's fake S3, started on first use. */
+export function benchS3(): Promise<FakeS3> {
+  fakeS3 ??= startFakeS3();
+  return fakeS3;
+}
+
+/** An `s3` connection config for the fake, confined under `prefix`. */
+export function benchS3Config(s3: FakeS3, prefix: string): Record<string, unknown> {
+  return {
+    region: FAKE_S3_REGION,
+    bucket: s3.bucket,
+    prefix,
+    endpoint: s3.endpoint,
+    accessKeyId: FAKE_S3_CREDENTIALS.accessKeyId,
+  };
+}
+
+/** A delimited source store on the fake S3, under a prefix of its own. Read-only: S3 is not a sink yet. */
+export async function s3Store(h: Harness): Promise<EndpointStore> {
+  const s3 = await benchS3();
+  const prefix = unique('s3');
+  const connectionId = await h.createConnection({
+    kind: 's3',
+    config: benchS3Config(s3, prefix),
+    secret: FAKE_S3_CREDENTIALS.secretAccessKey,
+  });
+  return {
+    connectionId,
+    async plant(fixture) {
+      const path = `${unique('src')}.csv`;
+      s3.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
+      return { kind: 'delimited', config: fileConfig('delimited', path) };
     },
   };
 }
@@ -502,6 +548,7 @@ export const ENDPOINT_STORES: Record<string, (h: Harness) => Promise<EndpointSto
   'postgres:table': (h) => postgresStore(h),
   'postgres:query': async (h) =>
     asQuery(await postgresStore(h), (c) => `"${String(c['schema'])}"."${String(c['table'])}"`),
+  's3:delimited': (h) => s3Store(h),
 };
 
 /** Whether an endpoint needs the live postgres. */

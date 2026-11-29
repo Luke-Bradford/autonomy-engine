@@ -6,6 +6,7 @@ import {
   BracesRegular,
   BugRegular,
   CalendarClockRegular,
+  CloudRegular,
   CursorClickRegular,
   DatabaseRegular,
   DatabaseSearchRegular,
@@ -58,6 +59,8 @@ export const CONNECTION_KIND_ICONS: Record<ConnectionKind, FluentIcon> = {
   fs: FolderRegular,
   sqlite: DatabaseRegular,
   postgres: DatabaseRegular,
+  // #1404 — a remote file store: a cloud, not the local folder.
+  s3: CloudRegular,
 };
 
 export const DATASET_KIND_ICONS: Record<DatasetKind, FluentIcon> = {

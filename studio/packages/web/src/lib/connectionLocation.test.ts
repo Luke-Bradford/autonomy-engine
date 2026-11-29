@@ -25,6 +25,11 @@ describe('connectionLocation', () => {
       connectionLocation({ kind: 'ollama', config: { baseUrl: 'http://localhost:11434' } }),
     ).toBe('http://localhost:11434');
     expect(connectionLocation({ kind: 'agent_cli', config: { command: 'claude' } })).toBe('claude');
+    expect(
+      connectionLocation({ kind: 's3', config: { bucket: 'landing', prefix: 'team-a/' } }),
+    ).toBe('s3://landing/team-a/');
+    expect(connectionLocation({ kind: 's3', config: { bucket: 'landing' } })).toBe('s3://landing');
+    expect(connectionLocation({ kind: 's3', config: {} })).toBeUndefined();
   });
 
   it('drops user info and the query from a base URL: either can hold a credential', () => {

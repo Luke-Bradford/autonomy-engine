@@ -510,7 +510,13 @@ describe('DATASET_CONNECTION_KINDS (#1145)', () => {
       'fs',
       'sqlite',
       'postgres',
+      's3',
     ]);
+  });
+
+  it('lets a delimited dataset live on an s3 store (#1404)', () => {
+    expect(DATASET_CONNECTION_KINDS.delimited).toContain('s3');
+    expect(datasetConnectionKindAdvisory('delimited', 's3')).toBeNull();
   });
 
   it('agrees with the activity catalog about where a dataset kind lives', () => {

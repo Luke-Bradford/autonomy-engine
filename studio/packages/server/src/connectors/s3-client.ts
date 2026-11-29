@@ -1,0 +1,399 @@
+import { createHash, createHmac } from 'node:crypto';
+import { DEFAULT_S3_TIMEOUT_MS, s3ConnectionConfigSchema } from '@autonomy-studio/shared';
+import { DatasetIoError } from './dataset-io-error.js';
+import type { ConnectorErrorKind } from './types.js';
+
+/**
+ * #1404 OR13 S1 — a minimal S3 client: AWS Signature Version 4 over `fetch`,
+ * with nothing from the AWS SDK. It speaks to AWS and to S3-compatible stores
+ * (MinIO, R2) alike, and it does only what the readers need: GET an object as
+ * a byte stream, list a prefix (the connection probe), and PUT one object
+ * whole (the tests' seeding today; the S3 sink slice builds on it).
+ *
+ * NO DEPENDENCY, on purpose. The SDK is a large tree for three requests, and
+ * SigV4 is a published, test-vectored algorithm: `s3-client.test.ts` pins this
+ * signer to AWS's own worked examples, so a drift is a red test, not a 403 in
+ * production.
+ *
+ * SECURITY. The secret access key is used only as the HMAC seed; it is never in
+ * a header, a URL, an error or an event. Every key goes through
+ * {@link s3ObjectKey}, which confines it under the connection's `prefix` — the
+ * part `resolveWithinRoots` plays for `fs`. Only the connection owner sets the
+ * prefix, the endpoint and the bucket (`CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS`),
+ * so a node cannot send a signed request anywhere its owner did not name.
+ */
+
+export interface S3Credentials {
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+}
+
+/** Everything a request needs: where the bucket is, and how to sign for it. */
+export interface S3Target {
+  readonly region: string;
+  readonly bucket: string;
+  readonly endpoint?: string;
+  readonly forcePathStyle?: boolean;
+  readonly credentials: S3Credentials;
+  /** The wait for a response's headers; a body streams for as long as it has bytes. */
+  readonly timeoutMs: number;
+}
+
+export type S3ConnectionConfig = ReturnType<typeof s3ConnectionConfigSchema.parse>;
+
+/** The connection's config and secret as a target. */
+export function s3TargetFrom(config: S3ConnectionConfig, secret: string): S3Target {
+  return {
+    region: config.region,
+    bucket: config.bucket,
+    ...(config.endpoint === undefined ? {} : { endpoint: config.endpoint }),
+    ...(config.forcePathStyle === undefined ? {} : { forcePathStyle: config.forcePathStyle }),
+    credentials: { accessKeyId: config.accessKeyId, secretAccessKey: secret },
+    timeoutMs: config.timeoutMs ?? DEFAULT_S3_TIMEOUT_MS,
+  };
+}
+
+/** Why a path cannot become a key, or `null` when it can. Shared by prefix and path. */
+function unsafeSegments(value: string, what: string): string | null {
+  if (value.startsWith('/')) return `${what} '${value}' must not start with /`;
+  if (value.includes('\\')) return `${what} '${value}' must not contain a backslash`;
+  const segments = value.split('/');
+  if (segments.some((s) => s === '..' || s === '.')) {
+    return `${what} '${value}' must not contain . or .. segments`;
+  }
+  return null;
+}
+
+/**
+ * The object key for `path` under the connection's `prefix`, or a refusal.
+ *
+ * The prefix is a FOLDER: `team-a` and `team-a/` both confine to `team-a/…`, so
+ * a connection scoped to `team-a` cannot reach `team-a-archive/`. The path must
+ * be relative, with no `.`/`..` segment, no backslash and no empty segment, so
+ * the key that is signed is the key that is named. S3 itself has no `..`: the
+ * refusal is about what the operator reads, not what the store resolves.
+ */
+export function s3ObjectKey(
+  prefix: string | undefined,
+  path: string,
+): { readonly ok: true; readonly key: string } | { readonly ok: false; readonly error: string } {
+  const root = prefix ?? '';
+  const badPrefix = root === '' ? null : unsafeSegments(root.replace(/\/$/, ''), 'the prefix');
+  if (badPrefix !== null) return { ok: false, error: badPrefix };
+  if (path === '') return { ok: false, error: 'the path is empty' };
+  const badPath = unsafeSegments(path, 'the path');
+  if (badPath !== null) return { ok: false, error: badPath };
+  if (path.split('/').some((s) => s === '')) {
+    return { ok: false, error: `the path '${path}' must not contain an empty segment` };
+  }
+  if (root === '') return { ok: true, key: path };
+  return { ok: true, key: `${root.replace(/\/$/, '')}/${path}` };
+}
+
+/** RFC 3986 encoding, as SigV4 requires: only `A-Za-z0-9-._~` pass through. */
+function awsEncode(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+/**
+ * The request URL for `key` (or the bucket itself) with `query` sorted, encoded
+ * exactly as it is signed: the URL `fetch` sends is the one the signature names.
+ */
+export function s3Url(
+  target: Pick<S3Target, 'region' | 'bucket' | 'endpoint' | 'forcePathStyle'>,
+  key?: string,
+  query: Readonly<Record<string, string>> = {},
+): URL {
+  const objectPath = key === undefined ? '' : key.split('/').map(awsEncode).join('/');
+  const bucket = awsEncode(target.bucket);
+  let base: string;
+  if (target.endpoint !== undefined) {
+    const endpoint = new URL(target.endpoint);
+    const basePath = endpoint.pathname.replace(/\/$/, '');
+    base =
+      target.forcePathStyle === false
+        ? `${endpoint.protocol}//${bucket}.${endpoint.host}${basePath}/`
+        : `${endpoint.protocol}//${endpoint.host}${basePath}/${bucket}/`;
+  } else {
+    const host = `s3.${target.region}.amazonaws.com`;
+    base =
+      target.forcePathStyle === true ? `https://${host}/${bucket}/` : `https://${bucket}.${host}/`;
+  }
+  const search = Object.keys(query)
+    .sort()
+    .map((name) => `${awsEncode(name)}=${awsEncode(query[name]!)}`)
+    .join('&');
+  return new URL(`${base}${objectPath}${search === '' ? '' : `?${search}`}`);
+}
+
+const sha256Hex = (data: string): string => createHash('sha256').update(data).digest('hex');
+const hmac = (key: Buffer | string, data: string): Buffer =>
+  createHmac('sha256', key).update(data).digest();
+
+/** `20130524T000000Z` — SigV4's basic ISO 8601 form. */
+export function amzDate(now: Date): string {
+  return now
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}/, '');
+}
+
+/** The canonical query string: every pair decoded, re-encoded, sorted by name then value. */
+function canonicalQuery(url: URL): string {
+  const raw = url.search.startsWith('?') ? url.search.slice(1) : url.search;
+  if (raw === '') return '';
+  return raw
+    .split('&')
+    .map((pair) => {
+      const at = pair.indexOf('=');
+      const name = decodeURIComponent(at === -1 ? pair : pair.slice(0, at));
+      const value = at === -1 ? '' : decodeURIComponent(pair.slice(at + 1));
+      return [awsEncode(name), awsEncode(value)] as const;
+    })
+    .sort(([a, av], [b, bv]) => (a === b ? (av < bv ? -1 : 1) : a < b ? -1 : 1))
+    .map(([name, value]) => `${name}=${value}`)
+    .join('&');
+}
+
+/**
+ * The `Authorization` header for one request (AWS Signature Version 4, service
+ * `s3`). `headers` are lower-case and are all signed, with `host` added from
+ * the URL. The secret seeds the signing key and appears nowhere in the result.
+ */
+export function signV4(
+  request: {
+    readonly method: string;
+    readonly url: URL;
+    readonly headers: Readonly<Record<string, string>>;
+    readonly payloadHash: string;
+    readonly region: string;
+    readonly now: Date;
+  },
+  credentials: S3Credentials,
+): string {
+  const date = amzDate(request.now).slice(0, 8);
+  const signed: Record<string, string> = { ...request.headers, host: request.url.host };
+  const names = Object.keys(signed)
+    .map((n) => n.toLowerCase())
+    .sort();
+  const canonicalHeaders = names
+    .map((n) => `${n}:${signed[n]!.trim().replace(/\s+/g, ' ')}\n`)
+    .join('');
+  const signedHeaders = names.join(';');
+  const canonicalRequest = [
+    request.method,
+    request.url.pathname,
+    canonicalQuery(request.url),
+    canonicalHeaders,
+    signedHeaders,
+    request.payloadHash,
+  ].join('\n');
+  const scope = `${date}/${request.region}/s3/aws4_request`;
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    signed['x-amz-date'] ?? amzDate(request.now),
+    scope,
+    sha256Hex(canonicalRequest),
+  ].join('\n');
+  const signingKey = hmac(
+    hmac(hmac(hmac(`AWS4${credentials.secretAccessKey}`, date), request.region), 's3'),
+    'aws4_request',
+  );
+  const signature = createHmac('sha256', signingKey).update(stringToSign).digest('hex');
+  return (
+    `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${scope},` +
+    `SignedHeaders=${signedHeaders},Signature=${signature}`
+  );
+}
+
+/** SHA-256 of an empty body, for every request that sends none. */
+const EMPTY_PAYLOAD_SHA256 = sha256Hex('');
+
+/** An HTTP status as a failure kind: throttling and server faults retry, the rest do not. */
+export function s3StatusKind(status: number): ConnectorErrorKind {
+  if (status === 408 || status === 429 || status >= 500) return 'transient';
+  return 'permanent';
+}
+
+/** S3's `<Code>`/`<Message>` from an error body, or the status alone. */
+function s3ErrorText(status: number, body: string): string {
+  const code = /<Code>([^<]*)<\/Code>/.exec(body)?.[1];
+  const message = /<Message>([^<]*)<\/Message>/.exec(body)?.[1];
+  if (code === undefined) return `HTTP ${status}`;
+  return message === undefined ? `${status} ${code}` : `${status} ${code}: ${message}`;
+}
+
+/** The most of an error body read for its `<Code>`; S3's are a few hundred bytes. */
+const ERROR_BODY_CAP = 4096;
+
+/**
+ * Send one signed, body-less request and return the response once its headers
+ * arrive. A non-2xx answer, a network fault or the timeout throws a classified
+ * {@link DatasetIoError} naming `what`; the caller's abort throws `cancelled`.
+ * The timer covers the HEADERS only and is cleared once they arrive.
+ */
+export async function s3Send(
+  target: S3Target,
+  request: {
+    readonly method: 'GET' | 'HEAD' | 'PUT';
+    readonly key?: string;
+    readonly query?: Readonly<Record<string, string>>;
+    readonly body?: Buffer;
+    readonly signal: AbortSignal | undefined;
+    readonly what: string;
+  },
+): Promise<Response> {
+  const url = s3Url(target, request.key, request.query);
+  const now = new Date();
+  const payloadHash =
+    request.body === undefined
+      ? EMPTY_PAYLOAD_SHA256
+      : createHash('sha256').update(request.body).digest('hex');
+  const headers: Record<string, string> = {
+    'x-amz-content-sha256': payloadHash,
+    'x-amz-date': amzDate(now),
+  };
+  const authorization = signV4(
+    { method: request.method, url, headers, payloadHash, region: target.region, now },
+    target.credentials,
+  );
+
+  const timer = new AbortController();
+  const timeout = setTimeout(() => timer.abort(), target.timeoutMs);
+  const signal =
+    request.signal === undefined ? timer.signal : AbortSignal.any([request.signal, timer.signal]);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: request.method,
+      headers: { ...headers, authorization },
+      ...(request.body === undefined ? {} : { body: request.body }),
+      signal,
+    });
+  } catch (err) {
+    if (request.signal?.aborted === true) {
+      throw new DatasetIoError('cancelled', `${request.what} aborted`, { cause: err });
+    }
+    if (timer.signal.aborted) {
+      throw new DatasetIoError(
+        'transient',
+        `${request.what} failed: no answer within ${target.timeoutMs} ms`,
+        { cause: err },
+      );
+    }
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+    const message = cause instanceof Error ? cause.message : String(cause);
+    throw new DatasetIoError('transient', `${request.what} failed: ${message}`, { cause: err });
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (response.ok) return response;
+
+  const body = request.method === 'HEAD' ? '' : await boundedText(response);
+  throw new DatasetIoError(
+    s3StatusKind(response.status),
+    `${request.what} failed: ${s3ErrorText(response.status, body)}`,
+  );
+}
+
+/** At most {@link ERROR_BODY_CAP} bytes of a body, as text; the rest is cancelled. */
+async function boundedText(response: Response): Promise<string> {
+  if (response.body === null) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+      chunks.push(chunk);
+      size += chunk.byteLength;
+      if (size >= ERROR_BODY_CAP) break;
+    }
+  } catch {
+    // An unreadable error body still leaves the status to report.
+  }
+  return Buffer.concat(chunks).subarray(0, ERROR_BODY_CAP).toString('utf8');
+}
+
+/** Read through a call, so a check after an `await` is not narrowed away. */
+const aborted = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
+
+/**
+ * An object's bytes as they arrive, checking the abort before each chunk. The
+ * body is cancelled on every early exit, including a consumer's `return()`.
+ */
+export async function* s3ObjectBytes(
+  target: S3Target,
+  key: string,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<Buffer, void, undefined> {
+  const what = `reading s3://${target.bucket}/${key}`;
+  const response = await s3Send(target, { method: 'GET', key, signal, what });
+  const body = response.body;
+  if (body === null) return;
+  const reader = body.getReader();
+  let done = false;
+  try {
+    for (;;) {
+      if (aborted(signal)) throw new DatasetIoError('cancelled', 'dataset read aborted');
+      let next: Awaited<ReturnType<typeof reader.read>>;
+      try {
+        next = await reader.read();
+      } catch (err) {
+        if (aborted(signal)) {
+          throw new DatasetIoError('cancelled', 'dataset read aborted', { cause: err });
+        }
+        const message = err instanceof Error ? err.message : String(err);
+        throw new DatasetIoError('transient', `${what} failed mid-stream: ${message}`, {
+          cause: err,
+        });
+      }
+      if (next.done) {
+        done = true;
+        return;
+      }
+      yield Buffer.from(next.value);
+    }
+  } finally {
+    if (!done) await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+/**
+ * The connection probe: list at most one key under the prefix. It proves the
+ * endpoint answers, the credential signs, and the key may list the prefix the
+ * readers will read.
+ */
+export async function s3ProbeList(
+  target: S3Target,
+  prefix: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const folder = prefix === undefined || prefix === '' ? '' : `${prefix.replace(/\/$/, '')}/`;
+  const response = await s3Send(target, {
+    method: 'GET',
+    query: { 'list-type': '2', 'max-keys': '1', ...(folder === '' ? {} : { prefix: folder }) },
+    signal,
+    what: `listing s3://${target.bucket}/${folder}`,
+  });
+  await response.body?.cancel().catch(() => undefined);
+}
+
+/** Upload one object whole, signed over its SHA-256. */
+export async function s3PutObject(
+  target: S3Target,
+  key: string,
+  body: Buffer,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const response = await s3Send(target, {
+    method: 'PUT',
+    key,
+    body,
+    signal,
+    what: `writing s3://${target.bucket}/${key}`,
+  });
+  await response.body?.cancel().catch(() => undefined);
+}

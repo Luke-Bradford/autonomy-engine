@@ -121,7 +121,7 @@ export interface DelimitedDatasetRead {
 }
 
 /** The parsed `delimited` dataset config — §2.6's eight keys, defaults applied. */
-type DelimitedConfig = ReturnType<typeof delimitedDatasetConfigSchema.parse>;
+export type DelimitedConfig = ReturnType<typeof delimitedDatasetConfigSchema.parse>;
 
 /**
  * Map any throw to a `DatasetIoError` carrying a real failure `kind`, passing an
@@ -150,6 +150,31 @@ function readFailure(
 }
 
 /**
+ * #1404 OR13 — the kind guard and the dataset-config parse, the half of
+ * {@link prepareRead} that is the same for every store. `s3.ts` calls it too,
+ * so a CSV on S3 is refused in the same words as one on a local disk.
+ */
+export function delimitedConfigFor(
+  datasetKind: DatasetKind,
+  datasetConfig: Record<string, unknown>,
+): DelimitedConfig {
+  if (datasetKind !== 'delimited') {
+    throw new DatasetIoError(
+      'permanent',
+      `the delimited reader reads 'delimited' datasets; this one is '${datasetKind}'`,
+    );
+  }
+  const config = delimitedDatasetConfigSchema.safeParse(datasetConfig);
+  if (!config.success) {
+    throw new DatasetIoError(
+      'permanent',
+      `invalid delimited dataset config: ${formatZodIssues(config.error.issues)}`,
+    );
+  }
+  return config.data;
+}
+
+/**
  * Validate both configs and confine the path — everything that can be decided
  * before a byte is read.
  *
@@ -175,12 +200,7 @@ async function prepareRead(
   readonly path: string;
   readonly config: DelimitedConfig;
 }> {
-  if (read.datasetKind !== 'delimited') {
-    throw new DatasetIoError(
-      'permanent',
-      `the delimited reader reads 'delimited' datasets; this one is '${read.datasetKind}'`,
-    );
-  }
+  const delimited = delimitedConfigFor(read.datasetKind, read.datasetConfig);
   const cfg = fsConnectionConfigSchema.safeParse(read.connectionConfig);
   if (!cfg.success) {
     throw new DatasetIoError(
@@ -188,19 +208,11 @@ async function prepareRead(
       `invalid fs connection config: ${formatZodIssues(cfg.error.issues)}`,
     );
   }
-  const config = delimitedDatasetConfigSchema.safeParse(read.datasetConfig);
-  if (!config.success) {
-    throw new DatasetIoError(
-      'permanent',
-      `invalid delimited dataset config: ${formatZodIssues(config.error.issues)}`,
-    );
-  }
-
   let confined: Awaited<ReturnType<typeof resolveWithinRoots>>;
   try {
     confined = await (options.missingFolderOk ? resolveWithinRootsOrMissing : resolveWithinRoots)(
       cfg.data.roots,
-      config.data.path,
+      delimited.path,
       'fs',
     );
   } catch (err) {
@@ -209,10 +221,10 @@ async function prepareRead(
     // errno (on the address only an unreadable one, or one outside the roots). Its
     // docblock says every caller owes this wrapper, and names the one that
     // shipped without it (#1119) as the reason the note exists.
-    throw readFailure(err, read.signal, `cannot resolve the delimited file '${config.data.path}'`);
+    throw readFailure(err, read.signal, `cannot resolve the delimited file '${delimited.path}'`);
   }
   if (!confined.ok) throw new DatasetIoError('permanent', confined.error);
-  return { path: confined.path, config: config.data };
+  return { path: confined.path, config: delimited };
 }
 
 /**
@@ -247,15 +259,7 @@ export async function* decodedChunks(
       throw new DatasetIoError('permanent', `'${path}' is not a regular file`);
     }
 
-    const decoder = new TextDecoder(encoding, { fatal: true });
-    const bytes = fileBytes(fh, chunkBytes, signal);
-    // #1405 — a gzipped file is inflated between the read and the decoder.
-    for await (const chunk of compression === 'gzip' ? gunzipped(bytes, path) : bytes) {
-      yield decodeOrFail(decoder, encoding, chunk);
-    }
-    // The flush is not a formality: under `fatal` it is what refuses a file
-    // ending mid-multi-byte-sequence, which no `{ stream: true }` call reports.
-    yield decodeOrFail(decoder, encoding, undefined);
+    yield* decodeBytes(fileBytes(fh, chunkBytes, signal), path, encoding, compression);
   } finally {
     try {
       await fh?.close();
@@ -264,6 +268,27 @@ export async function* decodedChunks(
       // with — including the abort path this generator exists to make correct.
     }
   }
+}
+
+/**
+ * #1404 OR13 — a stream of raw bytes as DECODED text, from any store: inflated
+ * first when the dataset says gzip, then decoded under `fatal`. `label` names
+ * the file in a refusal.
+ */
+export async function* decodeBytes(
+  bytes: AsyncIterable<Buffer>,
+  label: string,
+  encoding: string,
+  compression: FileCompression,
+): AsyncGenerator<string, void, undefined> {
+  const decoder = new TextDecoder(encoding, { fatal: true });
+  // #1405 — a gzipped file is inflated between the read and the decoder.
+  for await (const chunk of compression === 'gzip' ? gunzipped(bytes, label) : bytes) {
+    yield decodeOrFail(decoder, encoding, chunk);
+  }
+  // The flush is not a formality: under `fatal` it is what refuses a file
+  // ending mid-multi-byte-sequence, which no `{ stream: true }` call reports.
+  yield decodeOrFail(decoder, encoding, undefined);
 }
 
 /**
@@ -463,15 +488,33 @@ export async function* readDelimitedDatasetBatches(
   // confinement and before it opens the store. An already-cancelled read should
   // not pay for an `open` + `stat` — cheap locally, not cheap on a wedged mount.
   if (read.signal?.aborted) throw new DatasetIoError('cancelled', 'dataset read aborted');
+  yield* readDelimitedRowsFrom(
+    decodedChunks(path, config.encoding, config.compression, chunkBytes, read.signal),
+    path,
+    config,
+    read.batchRows ?? COPY_BATCH_ROWS,
+    read.signal,
+  );
+}
 
+/**
+ * #1404 OR13 — the row loop of {@link readDelimitedDatasetBatches}, over decoded
+ * text from any store. `label` names the file in every refusal; the store
+ * builds `text` with {@link decodeBytes} (or `decodedChunks` for a local file).
+ */
+export async function* readDelimitedRowsFrom(
+  text: AsyncIterable<string>,
+  label: string,
+  config: DelimitedConfig,
+  batchRows: number,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<Record<string, unknown>[], void, undefined> {
+  const path = label;
   let names: readonly string[] | undefined;
   let ordinal = 0;
   let first = true;
   try {
-    for await (const rawBatch of parseDelimitedRows(
-      decodedChunks(path, config.encoding, config.compression, chunkBytes, read.signal),
-      parseOptionsFor(config, read.batchRows ?? COPY_BATCH_ROWS),
-    )) {
+    for await (const rawBatch of parseDelimitedRows(text, parseOptionsFor(config, batchRows))) {
       if (rawBatch.length === 0) continue;
       let cellRows: readonly string[][] = rawBatch;
       if (names === undefined) {
@@ -484,7 +527,7 @@ export async function* readDelimitedDatasetBatches(
       // the abort unconditionally, the yield only between batches, so a copy
       // does not pay a macrotask before it has produced anything.
       if (!first) await yieldToEventLoop();
-      if (read.signal?.aborted) throw new DatasetIoError('cancelled', 'dataset read aborted');
+      if (signal?.aborted) throw new DatasetIoError('cancelled', 'dataset read aborted');
       first = false;
 
       const bound = names;
@@ -494,7 +537,7 @@ export async function* readDelimitedDatasetBatches(
       });
     }
   } catch (err) {
-    throw readFailure(err, read.signal, `the delimited source '${path}' could not be read`);
+    throw readFailure(err, signal, `the delimited source '${path}' could not be read`);
   }
   if (names === undefined) throw noRowsError(`'${path}'`, config.header);
 }
@@ -523,18 +566,30 @@ export async function describeDelimitedDatasetColumns(
   const { path, config } = await prepareRead(read);
   const chunkBytes = chunkBytesFor(read);
   if (read.signal?.aborted) throw new DatasetIoError('cancelled', 'dataset describe aborted');
+  return describeDelimitedColumnsFrom(
+    decodedChunks(path, config.encoding, config.compression, chunkBytes, read.signal),
+    path,
+    config,
+    read.signal,
+  );
+}
+
+/** #1404 OR13 — {@link describeDelimitedDatasetColumns} over decoded text from any store. */
+export async function describeDelimitedColumnsFrom(
+  text: AsyncIterable<string>,
+  label: string,
+  config: DelimitedConfig,
+  signal: AbortSignal | undefined,
+): Promise<readonly string[]> {
   try {
-    for await (const rawBatch of parseDelimitedRows(
-      decodedChunks(path, config.encoding, config.compression, chunkBytes, read.signal),
-      parseOptionsFor(config, 1),
-    )) {
+    for await (const rawBatch of parseDelimitedRows(text, parseOptionsFor(config, 1))) {
       if (rawBatch.length === 0) continue;
-      return namesFrom(config.header, rawBatch[0]!, path);
+      return namesFrom(config.header, rawBatch[0]!, label);
     }
   } catch (err) {
-    throw readFailure(err, read.signal, `the delimited source '${path}' could not be described`);
+    throw readFailure(err, signal, `the delimited source '${label}' could not be described`);
   }
-  throw noRowsError(`'${path}'`, config.header);
+  throw noRowsError(`'${label}'`, config.header);
 }
 
 /**

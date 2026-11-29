@@ -1216,7 +1216,9 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // postgres adapter now carries the reader. Widening this bumped
     // `CATALOG_VERSION` 25 -> 26, on bump 24's precedent (widening this same
     // list `['sqlite'] -> ['sqlite','fs']` was itself that bump).
-    connectionKinds: ['sqlite', 'fs', 'postgres'],
+    //
+    // #1404 (OR13 S1) — `s3` joins it with its delimited reader. 79 -> 80.
+    connectionKinds: ['sqlite', 'fs', 'postgres', 's3'],
     // #1196 (M10 slice 3a) — `postgres` joins the SINK allowlist, in the same
     // commit as `postgres-sink.ts`'s writer, exactly as slice 2 opened the
     // SOURCE half alongside its reader. `copy` is the first activity whose sink
@@ -1648,7 +1650,8 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // reachable exactly where a reader exists. `sinkConnectionKinds` is ABSENT,
     // not `[]` — absence means "not paired", and `[]` would mean "paired, but no
     // sink kind is ever valid", an entry every dispatch refuses.
-    connectionKinds: ['sqlite', 'fs', 'postgres'],
+    // #1404 (OR13 S1) — `s3` joins with `copy`, on the same reader.
+    connectionKinds: ['sqlite', 'fs', 'postgres', 's3'],
     // Every source kind that has a reader, which is `copy`'s source list
     // exactly. It is written out rather than derived from that entry: the two
     // agreeing today is a fact about which readers exist, not a rule, and a

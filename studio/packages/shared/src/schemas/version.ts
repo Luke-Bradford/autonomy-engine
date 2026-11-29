@@ -717,7 +717,12 @@
 // inline source kinds, so a rows Copy can read rows kept in the node. A pre-C2b
 // build refuses the kind at the node schema, so such a pipeline is refused at
 // import rather than half-loaded.
-export const CATALOG_VERSION = 79;
+// BUMP 79→80 for #1404 OR13 S1: the `s3` connection kind, and `copy` and
+// `lookup` gain it in `connectionKinds` (their source stores), for `delimited`
+// datasets on it. A
+// pre-OR13 build refuses the unknown kind at the connection schema, so such a
+// pipeline is refused at import rather than half-loaded.
+export const CATALOG_VERSION = 80;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

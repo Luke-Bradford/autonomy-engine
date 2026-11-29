@@ -193,6 +193,10 @@ describe('secret-requiring kinds (G8a SSOT)', () => {
     expect(connectionKindRequiresSecret('postgres')).toBe(true);
   });
 
+  it('requires a connection secret for s3 (#1404 — the secret access key)', () => {
+    expect(connectionKindRequiresSecret('s3')).toBe(true);
+  });
+
   it('does NOT require a connection secret for credential-less kinds', () => {
     expect(connectionKindRequiresSecret('ollama')).toBe(false);
     expect(connectionKindRequiresSecret('agent_cli')).toBe(false);
