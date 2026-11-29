@@ -233,13 +233,18 @@ export const BASE_NODES: Record<
       config: { fieldList: ['exists'] },
     };
   },
-  delete: async (b, kind) => ({
-    id: 'n',
-    type: 'delete',
-    position: at,
-    connectionId: connectionOf(b, kind),
-    config: { pathType: 'file', path: benchFile(b) },
-  }),
+  delete: async (b, kind) => {
+    // #1404 S3b — on s3, the object a planted dataset holds.
+    const path =
+      kind === 's3' ? String((await b.stores.s3.plant('canonical')).config['path']) : benchFile(b);
+    return {
+      id: 'n',
+      type: 'delete',
+      position: at,
+      connectionId: connectionOf(b, kind),
+      config: { pathType: 'file', path },
+    };
+  },
   copy: async (b, kind) => {
     const source = await canonicalDataset(b, kind);
     const sink = b.stores.sqlite;

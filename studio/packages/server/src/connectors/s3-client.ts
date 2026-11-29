@@ -11,8 +11,8 @@ import type { ConnectorErrorKind } from './types.js';
  * #1404 OR13 S1 — a minimal S3 client: AWS Signature Version 4 over `fetch`,
  * with nothing from the AWS SDK. It speaks to AWS and to S3-compatible stores
  * (MinIO, R2) alike, and it does only what the readers need: GET an object as
- * a byte stream, list a prefix (the connection probe, and a wildcard's
- * folder), and write an object (S3a: one PUT, or a multipart upload for a
+ * a byte stream, list a prefix (the connection probe, a wildcard's
+ * folder, and S3b's Delete), delete an object, and write an object (S3a: one PUT, or a multipart upload for a
  * body larger than a part, so memory holds one part at most).
  *
  * NO DEPENDENCY, on purpose. The SDK is a large tree for three requests, and
@@ -409,6 +409,13 @@ function xmlUnescape(value: string): string {
 /** The most keys one ListObjectsV2 page asks for: S3's own ceiling. */
 const LIST_PAGE_KEYS = 1000;
 
+/** One listed object: its key, its size in bytes and its last-modified time (epoch ms). */
+export interface S3ListedObject {
+  readonly key: string;
+  readonly size: number;
+  readonly lastModified: number;
+}
+
 /**
  * #1404 OR13 S2 — the keys of the objects directly in `folder` (`''`, or a key
  * prefix ending in `/`), in S3's key order, across as many pages as it takes.
@@ -426,7 +433,27 @@ export async function s3ListFolder(
     readonly pageSize?: number;
   },
 ): Promise<string[]> {
-  const keys: string[] = [];
+  const listed = await s3ListObjects(target, folder, { ...options, recursive: false });
+  return listed.map((o) => o.key);
+}
+
+/**
+ * #1404 OR13 S3b — the objects in `folder`, with their size and modified time,
+ * in S3's key order: directly in it, or (`recursive`) at every depth below it.
+ * The entry limit is {@link s3ListFolder}'s.
+ */
+export async function s3ListObjects(
+  target: S3Target,
+  folder: string,
+  options: {
+    readonly recursive: boolean;
+    readonly maxEntries: number;
+    readonly signal: AbortSignal | undefined;
+    /** Keys per page; only a test sets it. */
+    readonly pageSize?: number;
+  },
+): Promise<S3ListedObject[]> {
+  const objects: S3ListedObject[] = [];
   let entries = 0;
   let token: string | undefined;
   do {
@@ -434,7 +461,7 @@ export async function s3ListFolder(
       method: 'GET',
       query: {
         'list-type': '2',
-        delimiter: '/',
+        ...(options.recursive ? {} : { delimiter: '/' }),
         'max-keys': String(options.pageSize ?? LIST_PAGE_KEYS),
         ...(folder === '' ? {} : { prefix: folder }),
         ...(token === undefined ? {} : { 'continuation-token': token }),
@@ -456,9 +483,17 @@ export async function s3ListFolder(
         { cause: err },
       );
     }
-    const page = [
-      ...body.matchAll(/<Contents>[\s\S]*?<Key>([^<]*)<\/Key>[\s\S]*?<\/Contents>/g),
-    ].map((m) => xmlUnescape(m[1]!));
+    const page = [...body.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((m) => {
+      const item = m[1]!;
+      const key = /<Key>([^<]*)<\/Key>/.exec(item)?.[1] ?? '';
+      const size = /<Size>(\d+)<\/Size>/.exec(item)?.[1];
+      const modified = /<LastModified>([^<]*)<\/LastModified>/.exec(item)?.[1];
+      return {
+        key: xmlUnescape(key),
+        size: size === undefined ? 0 : Number(size),
+        lastModified: modified === undefined ? Number.NaN : Date.parse(modified),
+      };
+    });
     entries += page.length + (body.match(/<CommonPrefixes>/g)?.length ?? 0);
     if (entries > options.maxEntries) {
       throw new DatasetIoError(
@@ -466,12 +501,52 @@ export async function s3ListFolder(
         `s3://${target.bucket}/${folder} has more than the ${options.maxEntries}-entry list limit`,
       );
     }
-    keys.push(...page);
+    objects.push(...page);
     const truncated = /<IsTruncated>true<\/IsTruncated>/.test(body);
     const next = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(body)?.[1];
     token = truncated && next !== undefined ? xmlUnescape(next) : undefined;
   } while (token !== undefined);
-  return keys;
+  return objects;
+}
+
+/**
+ * #1404 OR13 S3b — an object's size and modified time, by a HEAD, or `null`
+ * when no object is at `key`.
+ */
+export async function s3ObjectHead(
+  target: S3Target,
+  key: string,
+  signal: AbortSignal | undefined,
+): Promise<S3ListedObject | null> {
+  const response = await s3Send(target, {
+    method: 'HEAD',
+    key,
+    signal,
+    what: `checking s3://${target.bucket}/${key}`,
+    accept: [404],
+  });
+  if (response.status === 404) return null;
+  const modified = response.headers.get('last-modified');
+  return {
+    key,
+    size: Number(response.headers.get('content-length') ?? '0'),
+    lastModified: modified === null ? Number.NaN : Date.parse(modified),
+  };
+}
+
+/** #1404 OR13 S3b — delete the object at `key`. S3 answers the same when none is there. */
+export async function s3DeleteObject(
+  target: S3Target,
+  key: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const response = await s3Send(target, {
+    method: 'DELETE',
+    key,
+    signal,
+    what: `deleting s3://${target.bucket}/${key}`,
+  });
+  await response.body?.cancel().catch(() => undefined);
 }
 
 /** Whether an object is at `key`, by a HEAD. */

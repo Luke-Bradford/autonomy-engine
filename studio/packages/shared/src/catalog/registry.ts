@@ -1018,11 +1018,14 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // The walk is Get metadata's (`fs-walk.ts`). `idempotent:false`: a delete
     // is a side effect, as Copy · Files as-is's is. Needs Allow writes on the
     // connection. `file_delete` is lowered to it (C9b).
+    //
+    // #1404 OR13 S3b — on an `s3` connection too (`connectors/s3-delete.ts`),
+    // where Delete empty folders and a log folder are refused. 81 -> 82.
     type: DELETE_ACTIVITY_TYPE,
     title: 'Delete',
     docsUrl: adfDocsUrl('delete-activity'),
     description:
-      'Delete a file, or the files in a folder that match a wildcard, on a file system connection.',
+      'Delete a file, or the files in a folder that match a wildcard, on a file system or S3 connection.',
     kind: 'execution',
     category: 'general',
     tabs: [
@@ -1052,7 +1055,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
       logFolder: [{ field: 'logTo', in: ['folder'] }],
     },
     idempotent: false,
-    connectionKinds: ['fs'],
+    connectionKinds: ['fs', 's3'],
     outputs: [
       out('path', 'string'),
       out('filesDeleted', 'number'),

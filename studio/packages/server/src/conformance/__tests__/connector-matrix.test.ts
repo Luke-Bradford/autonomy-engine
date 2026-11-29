@@ -146,6 +146,8 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
     },
     // #1404 S3a — a rows Copy writes a delimited object.
     'sink:copy': { sink: 'copy' },
+    // #1404 S3b — Delete removes an object.
+    'activity:delete': { run: 'delete', check: (o) => expect(o['filesDeleted']).toBe(1) },
     'activity:lookup': {
       run: 'lookup',
       check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),
