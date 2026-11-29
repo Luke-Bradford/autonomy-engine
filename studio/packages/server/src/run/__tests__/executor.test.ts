@@ -337,7 +337,8 @@ describe('createExecutor — activity.metered (#2 L2 usage capture)', () => {
           model: 'claude-opus-4-8',
           ...(inputTokens !== undefined ? { inputTokens } : {}),
           ...(outputTokens !== undefined ? { outputTokens } : {}),
-          meteringStatus: inputTokens !== undefined && outputTokens !== undefined ? 'metered' : 'unknown',
+          meteringStatus:
+            inputTokens !== undefined && outputTokens !== undefined ? 'metered' : 'unknown',
         },
       }) satisfies ActivityEvent;
     const adapters = fakeHttpAdapter(async function* () {
@@ -350,9 +351,7 @@ describe('createExecutor — activity.metered (#2 L2 usage capture)', () => {
     await startRun(deps(db, { adapters }), run);
 
     const events = loadEngineEvents(db, run.id);
-    const lines = events.filter(
-      (e) => e.type === 'node.output' && e.name === LLM_TOKENS_OUTPUT,
-    );
+    const lines = events.filter((e) => e.type === 'node.output' && e.name === LLM_TOKENS_OUTPUT);
     expect(lines.map((e) => (e as { value: unknown }).value)).toEqual([
       { responses: 1, inputTokens: 3, outputTokens: 9 },
       { responses: 3, inputTokens: 8, outputTokens: 9 },
