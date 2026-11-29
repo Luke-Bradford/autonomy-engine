@@ -3,6 +3,7 @@ import {
   CONTAINER_KIND_LABELS,
   COPY_ACTIVITY_TYPE,
   COPY_FILES_ACTIVITY_TYPE,
+  COPY_PROGRESS_OUTPUT,
   containerMembership,
   type Node,
   type PipelineVersion,
@@ -34,7 +35,7 @@ import {
   nodeStatusTone,
   type StatusTone,
 } from './nodeStatus';
-import { formatCount, formatNodeDuration, isMeasurableSpan } from './format';
+import { formatCount, formatNodeDuration, isMeasurableSpan, liveSpanStart } from './format';
 import type { NodeActivity } from './runSummary';
 
 /**
@@ -96,13 +97,22 @@ export interface RunNodeData extends Record<string, unknown> {
    * reason `portIds` is one.
    */
   facts: string | null;
+  /**
+   * #1400 OR9 — where a RUNNING node's elapsed counter counts from, or `null`
+   * when nothing is counting. The start, not the figure: the card's own leaf
+   * clock does the counting, so a tick re-renders one card and never rebuilds
+   * the graph.
+   */
+  liveStart: number | null;
 }
 
-/** What `runNodeFacts` reads off a node's activity row. */
+/** What `runNodeFacts` reads off a node's activity row. The running half
+ * (`lastOutput`, `spans`) is optional: a settled card never reads it. */
 export type RunNodeMeasure = Pick<
   NodeActivity,
   'startedAtMs' | 'endedAtMs' | 'outputValues' | 'copiedFromRunId'
->;
+> &
+  Partial<Pick<NodeActivity, 'lastOutput' | 'spans'>>;
 
 /** The version-derived half of a run card — see `RunNodeData.card`. */
 export interface RunCard {
@@ -185,6 +195,28 @@ export function runNodeFacts(type: string, activity: RunNodeMeasure | undefined)
     if (isCount(skipped) && skipped > 0) parts.push(`${formatCount(skipped)} skipped`);
   }
   return parts.length === 0 ? null : parts.join(' · ');
+}
+
+/**
+ * #1400 OR9 — what a RUNNING Copy has moved so far, off its latest progress tick
+ * (`COPY_PROGRESS_OUTPUT`): `2,000 read · 1,500 in flight`. "In flight", not
+ * "written": those rows sit in the sink's open transaction, and a failure rolls
+ * them back. `null` before the first tick and for any other node — only a Copy
+ * emits the tick.
+ */
+export function runNodeLiveFacts(
+  type: string,
+  activity: RunNodeMeasure | undefined,
+): string | null {
+  const last = activity?.lastOutput;
+  if (type !== COPY_ACTIVITY_TYPE || last?.name !== COPY_PROGRESS_OUTPUT) return null;
+  if (typeof last.value !== 'object' || last.value === null) return null;
+  const v = last.value as Record<string, unknown>;
+  const { rowsRead, rowsInFlight, rowsFailed } = v;
+  if (!isCount(rowsRead) || !isCount(rowsInFlight)) return null;
+  const parts = [`${formatCount(rowsRead)} read`, `${formatCount(rowsInFlight)} in flight`];
+  if (isCount(rowsFailed) && rowsFailed > 0) parts.push(`${formatCount(rowsFailed)} failed`);
+  return parts.join(' · ');
 }
 
 /** A recorded output is `unknown`: only a whole, non-negative number is a count. */
@@ -327,6 +359,12 @@ export interface RunFlowOptions {
    * `runNodeFacts`. Absent on a view with no run behind it. */
   activity?: ReadonlyMap<string, RunNodeMeasure>;
   /**
+   * #1400 OR9 — whether the page would hear a node settle (stream open, replay
+   * done, run not terminal): `NodeDuration`'s `live`. Only then does a running
+   * card count up; otherwise a count could rise past a settle never received.
+   */
+  live?: boolean;
+  /**
    * #1541 — the id of the ONE node or container to mark selected: the failed
    * activity "Open in editor" names. A visual mark, not React Flow's
    * selection — this canvas selects nothing (`elementsSelectable={false}`).
@@ -410,6 +448,10 @@ export function runFlowNodes(
     // Unreachable fallback: `names` is built from this very array.
     const name = names.get(n.id) ?? activityLabel(n);
     const status = showStatus ? (state?.nodes[n.id]?.status ?? null) : null;
+    const row = options.activity?.get(n.id);
+    // #1400 OR9 — a running node's live half; a repeated node's row is shared
+    // by its iterations, so it states nothing here either.
+    const running = status === 'dispatched' && !repeated.has(n.id);
     /* U25 — the node says the same word the table's pill does. The TONE still
        comes off the raw engine status, except where a cancel stopped the node
        (#1329, see `nodeStatusTone`); only what an operator reads is worded. */
@@ -437,7 +479,13 @@ export function runFlowNodes(
            still carry an earlier attempt's span, which is not this state's. */
       facts:
         (status === 'success' || status === 'failure') && !repeated.has(n.id)
-          ? runNodeFacts(n.type, options.activity?.get(n.id))
+          ? runNodeFacts(n.type, row)
+          : running
+            ? runNodeLiveFacts(n.type, row)
+            : null,
+      liveStart:
+        running && options.live === true && row?.spans !== undefined
+          ? (liveSpanStart({ ...row, spans: row.spans }) ?? null)
           : null,
     } satisfies RunNodeData;
     return {

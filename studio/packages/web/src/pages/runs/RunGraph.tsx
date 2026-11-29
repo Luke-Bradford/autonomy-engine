@@ -25,6 +25,7 @@ export function RunGraph({
   doc,
   overlay,
   activity,
+  live,
   selectedNodeId,
   onOpenNode,
   openableNodeIds,
@@ -32,7 +33,7 @@ export function RunGraph({
   doc: PipelineVersion;
   overlay: Overlay;
   activity: readonly NodeActivity[];
-} & Pick<RunCanvasProps, 'selectedNodeId' | 'onOpenNode' | 'openableNodeIds'>) {
+} & Pick<RunCanvasProps, 'live' | 'selectedNodeId' | 'onOpenNode' | 'openableNodeIds'>) {
   /* #1394 OR3 — the dataset NAMES a Copy card shows. Fetched once; a failed
      read leaves the list empty, so the card says "a dataset" (the summary's own
      no-name fallback) rather than an id or an error on a monitor whose job is
@@ -53,6 +54,7 @@ export function RunGraph({
         doc={doc}
         state={overlay.ready ? overlay.state : null}
         activity={activity}
+        live={live}
         datasets={datasets}
         selectedNodeId={selectedNodeId}
         onOpenNode={onOpenNode}

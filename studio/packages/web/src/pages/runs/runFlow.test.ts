@@ -819,6 +819,121 @@ describe('#1394 OR3 — run cards', () => {
   });
 });
 
+/* #1400 OR9 S4 — a RUNNING node's card: the rows a Copy has moved so far, off
+   its latest progress tick, and the start its elapsed counter counts from. */
+describe('#1400 OR9 — live run cards', () => {
+  const COPY_DOC: RunDoc = {
+    nodes: [{ id: 'cp', type: 'copy', position: { x: 0, y: 0 }, config: {} }],
+    edges: [],
+    containers: [],
+  };
+  const running = (
+    lastOutput: RunNodeMeasure['lastOutput'],
+    instanceId?: string,
+  ): RunNodeMeasure => ({
+    ...measured(1_000, undefined),
+    lastOutput,
+    spans: [
+      {
+        startedAtMs: 1_000,
+        endedAtMs: undefined,
+        startedAs: 'dispatched',
+        endedAs: undefined,
+        instanceId,
+      },
+    ],
+  });
+  const tick = (value: unknown) => ({ name: 'progress', value });
+  const dataOf = (doc: RunDoc, state: RunState, options: Parameters<typeof runFlowNodes>[2]) =>
+    runFlowNodes(doc, state, options).find((n) => n.type === 'runActivity')!.data as RunNodeData;
+
+  it('states a running Copy’s rows from its latest progress tick, failed rows only when there are some', () => {
+    const state = settled({ cp: 'dispatched' });
+    const read = (value: unknown) =>
+      dataOf(COPY_DOC, state, { activity: new Map([['cp', running(tick(value))]]) }).facts;
+    expect(read({ rowsRead: 2000, rowsInFlight: 1500, rowsFailed: 0 })).toBe(
+      '2,000 read · 1,500 in flight',
+    );
+    expect(read({ rowsRead: 1, rowsInFlight: 1, rowsFailed: 3 })).toBe(
+      '1 read · 1 in flight · 3 failed',
+    );
+  });
+
+  it('states no rows before the first tick, off another output, or off a value that is not counts', () => {
+    const state = settled({ cp: 'dispatched' });
+    for (const last of [
+      undefined,
+      { name: 'stdout', value: { rowsRead: 1, rowsInFlight: 1, rowsFailed: 0 } },
+      tick({ rowsRead: '1', rowsInFlight: 1, rowsFailed: 0 }),
+      tick(null),
+    ]) {
+      expect(
+        dataOf(COPY_DOC, state, { activity: new Map([['cp', running(last)]]) }).facts,
+      ).toBeNull();
+    }
+  });
+
+  it('reads a progress tick off a Copy node only', () => {
+    const doc: RunDoc = { ...COPY_DOC, nodes: [{ ...COPY_DOC.nodes[0]!, type: 'http_request' }] };
+    const activity = new Map([
+      ['cp', running(tick({ rowsRead: 1, rowsInFlight: 1, rowsFailed: 0 }))],
+    ]);
+    expect(dataOf(doc, settled({ cp: 'dispatched' }), { activity }).facts).toBeNull();
+  });
+
+  it('gives a running node its start to count from, only while the page would hear it settle', () => {
+    const activity = new Map([['cp', running(undefined)]]);
+    const state = settled({ cp: 'dispatched' });
+    expect(dataOf(COPY_DOC, state, { activity, live: true }).liveStart).toBe(1_000);
+    expect(dataOf(COPY_DOC, state, { activity }).liveStart).toBeNull();
+    expect(dataOf(COPY_DOC, state, { activity, live: false }).liveStart).toBeNull();
+    // A settled node, and a view with no run behind it, count nothing.
+    expect(dataOf(COPY_DOC, settled({ cp: 'success' }), { activity, live: true }).liveStart).toBe(
+      null,
+    );
+    expect(
+      dataOf(COPY_DOC, state, { activity, live: true, showStatus: false }).liveStart,
+    ).toBeNull();
+  });
+
+  it('counts nothing from a span a foreach ITEM opened, and states nothing on a repeated node', () => {
+    const state = settled({ cp: 'dispatched' });
+    const item = running(tick({ rowsRead: 1, rowsInFlight: 1, rowsFailed: 0 }), 'cp@1');
+    expect(
+      dataOf(COPY_DOC, state, { activity: new Map([['cp', item]]), live: true }).liveStart,
+    ).toBeNull();
+    const looped: RunDoc = {
+      ...COPY_DOC,
+      containers: [{ id: 'lp', kind: 'loop', children: ['cp'] }],
+    } as RunDoc;
+    const data = dataOf(looped, state, {
+      activity: new Map([['cp', running(tick({ rowsRead: 1, rowsInFlight: 1, rowsFailed: 0 }))]]),
+      live: true,
+    });
+    expect([data.facts, data.liveStart]).toEqual([null, null]);
+  });
+
+  it('a new tick replaces the node; the authoring overlay carries the same rows', () => {
+    const state = settled({ cp: 'dispatched' });
+    const cards = runCards(COPY_DOC);
+    const at = (rowsRead: number) =>
+      runFlowNodes(COPY_DOC, state, {
+        cards,
+        live: true,
+        activity: new Map([['cp', running(tick({ rowsRead, rowsInFlight: 0, rowsFailed: 0 }))]]),
+      });
+    const first = at(10);
+    expect(mergeRunNodes(first, at(10))[0]).toBe(first[0]);
+    expect(mergeRunNodes(first, at(20))[0]).not.toBe(first[0]);
+    const overlay = runNodeOverlay(
+      COPY_DOC,
+      state,
+      new Map([['cp', running(tick({ rowsRead: 5, rowsInFlight: 5, rowsFailed: 0 }))]]),
+    );
+    expect(overlay.get('cp')?.facts).toBe('5 read · 5 in flight');
+  });
+});
+
 describe('runNodeFacts', () => {
   it('states a settled duration', () => {
     expect(runNodeFacts('wait', measured(0, 250))).toBe('0.25s');
