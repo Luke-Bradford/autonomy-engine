@@ -97,6 +97,63 @@ describe('user guide: expressions (#1414)', () => {
   });
 });
 
+/**
+ * The hand-written pages the ticket names, each by its file and its `# ` title,
+ * and the sections each must hold. The index test below makes sure they are
+ * linked; this makes sure they are there at all.
+ */
+const HAND_WRITTEN: readonly { file: string; title: string; sections: readonly string[] }[] = [
+  {
+    file: 'getting-started.md',
+    title: 'Getting started',
+    sections: [
+      '1. Install and open Studio',
+      '2. Add a connection',
+      '3. Build a pipeline',
+      '4. Run it',
+      '5. Schedule it',
+    ],
+  },
+  {
+    file: 'concepts.md',
+    title: 'Concepts',
+    sections: [
+      'Connections and datasets',
+      'Pipelines and versions',
+      'Parameters, variables and globals',
+      'Triggers',
+      'Runs',
+      'Git and publish',
+    ],
+  },
+  {
+    file: 'monitoring.md',
+    title: 'Monitoring and troubleshooting',
+    sections: ['Read a run', 'Run it again', 'Common problems'],
+  },
+  {
+    file: 'recipes.md',
+    title: 'Recipes',
+    sections: [
+      'Nightly CSV to PostgreSQL',
+      'API to a table, page by page',
+      'Enrich rows with an LLM',
+      'Process files as they arrive',
+    ],
+  },
+];
+
+describe('user guide: hand-written pages (#1414)', () => {
+  it.each(HAND_WRITTEN.map((p) => [p.file, p] as const))('%s: title and sections', (_f, p) => {
+    const path = join(GUIDE, p.file);
+    expect(existsSync(path), `${p.file} is missing`).toBe(true);
+    const page = read(path);
+    expect(page.startsWith(`# ${p.title}\n`)).toBe(true);
+    const headings = [...page.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+    for (const s of p.sections) expect(headings, `${p.file} lacks "## ${s}"`).toContain(s);
+  });
+});
+
 describe('user guide: links (#1414)', () => {
   const all = markdownFiles(GUIDE);
 

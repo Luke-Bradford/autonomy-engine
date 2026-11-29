@@ -1,10 +1,22 @@
 # Autonomy Studio user guide
 
-How to use Autonomy Studio: what each activity does and how to set it up, and
-how to write the expressions that pass values between activities.
+How to use Autonomy Studio: how to get started, the ideas it is built on, what
+each activity does and how to set it up, how to write the expressions that pass
+values between activities, and how to follow and fix a run.
 
 The design documents in `studio/docs/` say how Studio is built. This guide says
 how to use it.
+
+## Start here
+
+- [Getting started](getting-started.md): install Studio, add a connection,
+  build a pipeline, run it and schedule it.
+- [Concepts](concepts.md): connections, datasets, pipelines and versions,
+  parameters and variables, triggers, runs, and git publish.
+- [Monitoring and troubleshooting](monitoring.md): read a run, rerun it, and
+  fix common problems.
+- [Recipes](recipes.md): whole pipelines for common jobs, such as a nightly CSV
+  load, a paged API, LLM enrichment and processing files as they arrive.
 
 ## Expressions
 
