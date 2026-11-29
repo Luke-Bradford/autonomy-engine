@@ -6,6 +6,7 @@ import {
   type UrlSort,
   type UrlSortSpec,
 } from '../../lib/urlSort';
+import { costKindOf } from '../runs/costReading';
 
 /**
  * #1569 OR37 — the pipelines grid's sort, kept in the URL (`?sort=&dir=`) so a
@@ -18,6 +19,7 @@ export const PIPELINE_SORT_KEYS = [
   'successRate',
   'runs',
   'duration',
+  'cost',
   'nextRun',
   'triggers',
   'activities',
@@ -38,6 +40,7 @@ const PIPELINE_URL_SORT: UrlSortSpec<PipelineSortKey> = {
     successRate: 'asc',
     runs: 'desc',
     duration: 'desc',
+    cost: 'desc',
     nextRun: 'asc',
     triggers: 'desc',
     activities: 'desc',
@@ -79,6 +82,11 @@ function valueOf(
     case 'duration':
       // The median; nothing finished in the window is no value.
       return s?.window.p50Ms ?? null;
+    case 'cost':
+      // The known amount; a window whose spend nobody could price is no value.
+      return s === undefined || costKindOf(s.window.cost) === 'unknown'
+        ? null
+        : s.window.cost.totalCostEstimate;
     case 'nextRun':
       return s?.nextFireAt ?? null;
     case 'triggers':

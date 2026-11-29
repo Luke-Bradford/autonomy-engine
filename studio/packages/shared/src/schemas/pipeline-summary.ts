@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RunCostSchema } from '../pricing/run-cost.js';
 import { RunStatusSchema, type RunStatus } from './run.js';
 import { TriggerModeSchema } from './trigger.js';
 
@@ -8,6 +9,13 @@ import { TriggerModeSchema } from './trigger.js';
  * constant, read by the server's query and named by the grid's headers.
  */
 export const PIPELINE_SUMMARY_WINDOW_DAYS = 7;
+
+/**
+ * #1400 OR9 — how many of a pipeline's newest finished runs the pipelines grid
+ * draws as its outcome sparkline. Not bound to the run window: a pipeline that
+ * last ran a month ago still shows how those runs ended.
+ */
+export const PIPELINE_SUMMARY_RECENT_RUNS = 10;
 
 /**
  * #1569 — how a finished run counts toward a pipeline's success rate. `failed`
@@ -41,6 +49,12 @@ export const PipelineSummarySchema = z.object({
       finishedAt: z.number().int().nullable(),
     })
     .nullable(),
+  /**
+   * #1400 — the newest `PIPELINE_SUMMARY_RECENT_RUNS` finished runs (every
+   * terminal status, `cancelled` and `skipped` too), OLDEST first so a
+   * sparkline reads left to right. `[]` when none has finished.
+   */
+  recent: z.array(z.object({ runId: z.string().min(1), status: RunStatusSchema })),
   /** Over runs started in the last `days` days. */
   window: z.object({
     days: z.number().int().positive(),
@@ -53,6 +67,11 @@ export const PipelineSummarySchema = z.object({
     /** Nearest-rank percentiles of the succeeded and failed runs' durations. */
     p50Ms: z.number().int().nonnegative().nullable(),
     p95Ms: z.number().int().nonnegative().nullable(),
+    /**
+     * #1400 — the summed cost of the window's runs, from their metered events
+     * (the run list's own `RunCost`). A lower bound when `complete` is false.
+     */
+    cost: RunCostSchema,
   }),
   /** Triggers bound to any version of the pipeline. */
   triggers: z.object({

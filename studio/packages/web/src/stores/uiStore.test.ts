@@ -715,8 +715,10 @@ describe('uiStore pipelines grid columns (#1569 OR37)', () => {
     expect(state.pipelinesGridHidden).toEqual(PIPELINE_GRID_DEFAULT_HIDDEN);
     expect(state.pipelinesGridHidden).toEqual([
       'description',
+      'recent',
       'runs',
       'duration',
+      'cost',
       'activities',
       'annotations',
       'concurrency',

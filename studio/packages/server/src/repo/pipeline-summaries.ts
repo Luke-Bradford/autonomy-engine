@@ -1,14 +1,19 @@
-import { sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, sql, type SQL } from 'drizzle-orm';
 import {
+  PIPELINE_SUMMARY_RECENT_RUNS,
   PIPELINE_SUMMARY_WINDOW_DAYS,
   SUMMARY_FAILED_STATUSES,
   SUMMARY_SUCCEEDED_STATUSES,
+  TERMINAL_RUN_ROW_STATUS,
+  computeRunCost,
+  runCostFromAggregates,
   type PipelineSummary,
   type RunStatus,
   type Trigger,
   type TriggerNextFire,
 } from '@autonomy-studio/shared';
-import { pipelineVersions, pipelines, runs } from '../db/schema.js';
+import { pipelineVersions, pipelines, runEvents, runs } from '../db/schema.js';
+import { meteredAggregateColumns } from './run-events.js';
 import { listTriggers } from './triggers.js';
 import type { Db } from './types.js';
 
@@ -37,7 +42,10 @@ function boundList(statuses: readonly string[]): SQL {
  *  3. the run window's counts, grouped in SQL;
  *  4. the window's p50/p95 durations, ranked in SQL — so the answer is one row
  *     per pipeline however many runs the window holds, never every run;
- *  5. the owner's triggers, and their armed next fires.
+ *  5. each pipeline's newest finished runs, capped in SQL (#1400 sparkline);
+ *  6. the window's cost, summed over metered events and grouped in SQL with
+ *     the run list's own aggregate columns (#1400);
+ *  7. the owner's triggers, and their armed next fires.
  *
  * Runs are joined to their pipeline through the immutable version they bound,
  * and are owner-proved on BOTH the run row (as the Monitor's lists are) and the
@@ -147,6 +155,40 @@ export function listPipelineSummaries(
       )
      group by pipelineId`);
 
+  // #1400 — the newest finished runs, any age; flipped to oldest first below.
+  const recentRuns = db.all<{ pipelineId: string; runId: string; status: RunStatus }>(sql`
+    select pipelineId, runId, status from (
+      select ${pipelineVersions.pipelineId} as pipelineId, ${runs.id} as runId,
+             ${runs.status} as status,
+             row_number() over (
+               partition by ${pipelineVersions.pipelineId}
+               order by ${runs.startedAt} desc, ${runs.id} desc
+             ) as rn
+      ${ownedRuns} and ${runs.status} in (${boundList([...TERMINAL_RUN_ROW_STATUS])})
+    ) where rn <= ${PIPELINE_SUMMARY_RECENT_RUNS}
+    order by rn desc`);
+
+  // #1400 — the window's cost: the same predicates as `ownedRuns`, through the
+  // metered events, with `aggregateRunCosts`' columns and fail-closed fold.
+  const windowCosts = db
+    .select({ pipelineId: pipelineVersions.pipelineId, ...meteredAggregateColumns() })
+    .from(runEvents)
+    .innerJoin(runs, eq(runEvents.runId, runs.id))
+    .innerJoin(pipelineVersions, eq(runs.pipelineVersionId, pipelineVersions.id))
+    .innerJoin(pipelines, eq(pipelineVersions.pipelineId, pipelines.id))
+    .where(
+      and(
+        eq(runEvents.type, 'activity.metered'),
+        eq(runs.ownerId, ownerId),
+        eq(pipelines.ownerId, ownerId),
+        eq(pipelines.archived, false),
+        eq(pipelineVersions.debug, false),
+        gte(runs.startedAt, since),
+      ),
+    )
+    .groupBy(pipelineVersions.pipelineId)
+    .all();
+
   // A trigger reaches a pipeline through the version it binds; an unbound one
   // (`pipelineVersionId: null`) belongs to no pipeline yet.
   const ownerTriggers = listTriggers(db, { ownerId });
@@ -186,6 +228,16 @@ export function listPipelineSummaries(
   const lastOf = new Map(lastRuns.map((r) => [r.pipelineId, r]));
   const countOf = new Map(counts.map((c) => [c.pipelineId, c]));
   const durOf = new Map(durations.map((d) => [d.pipelineId, d]));
+  const recentOf = new Map<string, PipelineSummary['recent']>();
+  for (const r of recentRuns) {
+    const entry = { runId: r.runId, status: r.status };
+    const list = recentOf.get(r.pipelineId);
+    if (list === undefined) recentOf.set(r.pipelineId, [entry]);
+    else list.push(entry);
+  }
+  const costOf = new Map(
+    windowCosts.map(({ pipelineId, ...agg }) => [pipelineId, runCostFromAggregates(agg)]),
+  );
 
   return heads.map((h): PipelineSummary => {
     const last = lastOf.get(h.id);
@@ -205,6 +257,7 @@ export function listPipelineSummaries(
               startedAt: last.startedAt,
               finishedAt: last.finishedAt,
             },
+      recent: recentOf.get(h.id) ?? [],
       window: {
         days,
         runs: c?.runs ?? 0,
@@ -213,6 +266,8 @@ export function listPipelineSummaries(
         successRate: ok + bad === 0 ? null : ok / (ok + bad),
         p50Ms: d?.p50 ?? null,
         p95Ms: d?.p95 ?? null,
+        // No metered events in the window is a genuine zero: the fold's own.
+        cost: costOf.get(h.id) ?? computeRunCost([]),
       },
       triggers: {
         total: ts.length,
