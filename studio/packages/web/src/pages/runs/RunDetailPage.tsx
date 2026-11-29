@@ -32,6 +32,7 @@ import {
   rerunFromActivityQuestion,
 } from './rerunAction';
 import { RerunHistory } from './RerunHistory';
+import { RerunParamsPanel } from '../pipeline/RunNowPanel';
 import { canCancelRun, cancelConfirmMessage } from './cancelAction';
 import { runDetailPath } from './runPath';
 import { useRunStream, type StreamPhase } from './useRunStream';
@@ -141,6 +142,8 @@ export function RunDetailPage({ runId }: { runId: string }) {
      buttons wait while either request is open. */
   const [rerunning, setRerunning] = useState<RerunKind | null>(null);
   const [rerunError, setRerunError] = useState<string | null>(null);
+  /* #1484 OR35 M4 — whether the Rerun with params… form is open. */
+  const [paramsOpen, setParamsOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [confirm, confirmDialog] = useConfirm();
@@ -766,6 +769,32 @@ export function RunDetailPage({ runId }: { runId: string }) {
               >
                 {rerunning === 'full' ? 'Starting rerun…' : 'Rerun'}
               </button>
+            )}
+            {/* #1484 OR35 M4 — Rerun with params…: the same rerun, with the
+                values edited first. Only where the version that ran takes
+                params; the form opens under the button and moves nothing. */}
+            {canRerun(status) && run !== null && doc !== null && doc.params.length > 0 && (
+              <span className="run-now-anchor">
+                <button
+                  type="button"
+                  aria-expanded={paramsOpen}
+                  disabled={rerunning !== null}
+                  onClick={() => setParamsOpen((o) => !o)}
+                >
+                  Rerun with params…
+                </button>
+                {paramsOpen && (
+                  <RerunParamsPanel
+                    runId={runId}
+                    params={doc.params}
+                    sourceParams={run.params}
+                    onClose={() => setParamsOpen(false)}
+                    onStarted={(newRunId) => {
+                      if (live.current) void navigate(runDetailPath(newRunId));
+                    }}
+                  />
+                )}
+              </span>
             )}
             {/* #1484 OR35 M4 — Rerun from activity…, on any run that has ended
                 and whose version resolved. A select so the header stays one
