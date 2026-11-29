@@ -88,7 +88,7 @@ function parseConfig(config: Record<string, unknown>): AzureBlobConnectionConfig
 }
 
 const NO_SECRET =
-  'this azure_blob connection has no secret — bind the account key or the SAS token as the connection secret';
+  'this azure_blob connection has no secret — bind the account key, the SAS token or the client secret as the connection secret';
 
 function requireSecret(secret: string | null): string {
   if (secret === null || secret === '') throw new DatasetIoError('permanent', NO_SECRET);

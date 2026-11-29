@@ -86,6 +86,9 @@ export const DEFAULT_S3_TIMEOUT_MS = 30_000;
 /** #1404 S4 — the same wait, for an `azure_blob` connection. */
 export const DEFAULT_AZURE_BLOB_TIMEOUT_MS = 30_000;
 
+/** #1404 S4f — where an `azure_blob` service principal signs in, absent `authorityHost`. */
+export const DEFAULT_AZURE_AUTHORITY_HOST = 'https://login.microsoftonline.com';
+
 /**
  * Default wall-clock bound so a hung agent never permanently holds a
  * worker-pool slot. Agent runs are long, hence generous.
@@ -426,14 +429,19 @@ export const s3ConnectionConfigSchema = z.object({
   }),
 });
 
-/** #1404 S4 — how an `azure_blob` connection's secret signs its requests. */
-export const AzureBlobAuthSchema = z.enum(['shared_key', 'sas']);
+/**
+ * #1404 S4 — how an `azure_blob` connection's secret signs its requests. S4f:
+ * `service_principal` signs in to Microsoft Entra ID with a client secret.
+ */
+export const AzureBlobAuthSchema = z.enum(['shared_key', 'sas', 'service_principal']);
 export type AzureBlobAuth = z.infer<typeof AzureBlobAuthSchema>;
 
 /**
  * #1404 OR13 S4 — the Connection-level (non-secret) config for an `azure_blob`
  * store: one container in one storage account. The SECRET is the account key
- * (`auth: 'shared_key'`, the default) or a SAS token (`auth: 'sas'`), never here.
+ * (`auth: 'shared_key'`, the default), a SAS token (`auth: 'sas'`), or a
+ * service principal's client secret (`auth: 'service_principal'`, S4f, which
+ * also needs `tenantId` and `clientId`), never here.
  *
  * `prefix` is this store's ROOT, as it is for `s3`. An ADLS Gen2 account is
  * read through the same Blob endpoint, where its directories are `/` in a name.
@@ -442,51 +450,90 @@ export type AzureBlobAuth = z.infer<typeof AzureBlobAuthSchema>;
  * endpoint, account included (`http://127.0.0.1:10000/devstoreaccount1`).
  * Absent, requests go to `https://<account>.blob.core.windows.net`.
  */
-export const azureBlobConnectionConfigSchema = z.object({
-  account: presented(
-    singleLine(z.string()).regex(
-      /^[a-z0-9]{3,24}$/,
-      'an azure_blob account is 3 to 24 lower-case letters and digits',
+export const azureBlobConnectionConfigSchema = z
+  .object({
+    account: presented(
+      singleLine(z.string()).regex(
+        /^[a-z0-9]{3,24}$/,
+        'an azure_blob account is 3 to 24 lower-case letters and digits',
+      ),
+      { title: 'Storage account' },
     ),
-    { title: 'Storage account' },
-  ),
-  container: presented(
-    singleLine(z.string()).regex(
-      /^(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*$/,
-      'an azure_blob container is 3 to 63 lower-case letters, digits and single hyphens',
+    container: presented(
+      singleLine(z.string()).regex(
+        /^(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*$/,
+        'an azure_blob container is 3 to 63 lower-case letters, digits and single hyphens',
+      ),
+      { title: 'Container' },
     ),
-    { title: 'Container' },
-  ),
-  prefix: presented(objectPrefixSchema(), {
-    title: 'Folder prefix',
-    description:
-      'Every path is read under this prefix, for example team-a/. Empty means the whole container.',
-  }),
-  endpoint: presented(endpointUrlSchema(), {
-    title: 'Endpoint',
-    description:
-      'Only for the Azurite emulator or a private endpoint, with the account in the path. Empty means Azure.',
-  }),
-  auth: presented(AzureBlobAuthSchema.optional(), {
-    title: 'Authentication',
-    description: 'What the connection secret is. Defaults to the account key.',
-    options: optionTitles(AzureBlobAuthSchema, {
-      shared_key: 'Account key',
-      sas: 'SAS token',
+    prefix: presented(objectPrefixSchema(), {
+      title: 'Folder prefix',
+      description:
+        'Every path is read under this prefix, for example team-a/. Empty means the whole container.',
     }),
-  }),
-  /** Whether a Copy may write blobs here (S4b). Absent = read-only. */
-  writable: presented(z.boolean().optional(), {
-    title: 'Allow writes',
-    description: 'Lets a Copy write files here. Unticked, it only reads.',
-  }),
-  /** The wait for each response's headers. */
-  timeoutMs: presented(timeoutMsSchema(), {
-    title: 'Timeout',
-    unit: 'ms',
-    description: defaultNote(DEFAULT_AZURE_BLOB_TIMEOUT_MS, 'ms'),
-  }),
-});
+    endpoint: presented(endpointUrlSchema(), {
+      title: 'Endpoint',
+      description:
+        'Only for the Azurite emulator or a private endpoint, with the account in the path. Empty means Azure.',
+    }),
+    auth: presented(AzureBlobAuthSchema.optional(), {
+      title: 'Authentication',
+      description: 'What the connection secret is. Defaults to the account key.',
+      options: optionTitles(AzureBlobAuthSchema, {
+        shared_key: 'Account key',
+        sas: 'SAS token',
+        service_principal: 'Service principal',
+      }),
+    }),
+    /** S4f — the Entra ID tenant a service principal signs in to: a GUID or a domain. */
+    tenantId: presented(
+      singleLine(z.string())
+        .regex(
+          /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/,
+          'a tenant is its GUID or its domain, such as contoso.onmicrosoft.com',
+        )
+        .optional(),
+      { title: 'Tenant ID', description: 'Only for a service principal.' },
+    ),
+    /** S4f — the service principal's application (client) ID. */
+    clientId: presented(
+      singleLine(z.string())
+        .regex(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+          'a client ID is a GUID',
+        )
+        .optional(),
+      { title: 'Client ID', description: 'Only for a service principal: its application ID.' },
+    ),
+    /** S4f — where a service principal signs in; absent, Azure's public cloud. */
+    authorityHost: presented(endpointUrlSchema(), {
+      title: 'Sign-in endpoint',
+      description: `Only for a national cloud or a test server. Empty means ${DEFAULT_AZURE_AUTHORITY_HOST}.`,
+    }),
+    /** Whether a Copy may write blobs here (S4b). Absent = read-only. */
+    writable: presented(z.boolean().optional(), {
+      title: 'Allow writes',
+      description: 'Lets a Copy write files here. Unticked, it only reads.',
+    }),
+    /** The wait for each response's headers. */
+    timeoutMs: presented(timeoutMsSchema(), {
+      title: 'Timeout',
+      unit: 'ms',
+      description: defaultNote(DEFAULT_AZURE_BLOB_TIMEOUT_MS, 'ms'),
+    }),
+  })
+  .superRefine((config, ctx) => {
+    if (config.auth !== 'service_principal') return;
+    for (const key of ['tenantId', 'clientId'] as const) {
+      if (config[key] === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `a service principal needs its ${key === 'tenantId' ? 'tenant' : 'client'} ID`,
+        });
+      }
+    }
+  });
 
 /** True iff `pattern` compiles as a `RegExp` (a boundary guard so a malformed
  * `quota.exhaustionPattern` is refused at config-save, never thrown at emit). */
@@ -834,7 +881,7 @@ export const CONNECTION_SECRET_USE: Record<ConnectionKind, string> = {
   postgres: 'The password for `user`, sent when the connection is opened. Required.',
   s3: 'The secret access key for `accessKeyId`, used to sign every request. Required.',
   azure_blob:
-    'The storage account key (Account key), or the SAS token without its leading ? (SAS token). Required.',
+    'The storage account key (Account key), the SAS token without its leading ? (SAS token), or the client secret (Service principal). Required.',
 };
 
 /**
@@ -923,7 +970,19 @@ export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, read
   s3: ['region', 'bucket', 'prefix', 'endpoint', 'forcePathStyle', 'accessKeyId', 'writable'],
   // #1404 S4 — s3's rule: the account, container and endpoint name the store,
   // `auth` says what the bound secret is, and `prefix` is the confinement.
-  azure_blob: ['account', 'container', 'prefix', 'endpoint', 'auth', 'writable'],
+  // S4f: `tenantId` and `clientId` are the credential's id, and an overridable
+  // `authorityHost` would send the client secret to a server the owner never named.
+  azure_blob: [
+    'account',
+    'container',
+    'prefix',
+    'endpoint',
+    'auth',
+    'writable',
+    'tenantId',
+    'clientId',
+    'authorityHost',
+  ],
 };
 
 /** Whether `key` is a security-boundary config key that no per-dispatch

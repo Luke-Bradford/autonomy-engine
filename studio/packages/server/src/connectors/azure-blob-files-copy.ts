@@ -28,7 +28,12 @@ export function azureBlobFilesStore(
   const host = config.endpoint ?? `${config.account}.blob.core.windows.net`;
   return {
     kind: 'azure_blob',
-    secretName: config.auth === 'sas' ? 'SAS token' : 'storage account key',
+    secretName:
+      config.auth === 'sas'
+        ? 'SAS token'
+        : config.auth === 'service_principal'
+          ? 'client secret'
+          : 'storage account key',
     prefix: config.prefix,
     writable: config.writable,
     label: (key) => azureBlobLabel(target, key),

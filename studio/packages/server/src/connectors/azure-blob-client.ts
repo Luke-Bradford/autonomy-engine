@@ -1,5 +1,6 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import {
+  DEFAULT_AZURE_AUTHORITY_HOST,
   DEFAULT_AZURE_BLOB_TIMEOUT_MS,
   azureBlobConnectionConfigSchema,
   type AzureBlobAuth,
@@ -34,9 +35,13 @@ import {
  *   the request that `azure-blob-client.test.ts` pins to Microsoft's documented
  *   string-to-sign and to an HMAC computed outside this code.
  * - `sas`: the secret is a SAS token, appended to every request's query.
+ * - `service_principal` (#1404 S4f): the secret is a client secret, sent only
+ *   to Entra ID's token endpoint; every Blob request carries the bearer token
+ *   it answers ({@link servicePrincipalToken}).
  *
- * SECURITY. The account key is only the HMAC seed, and a SAS token only ever
- * goes into the URL `fetch` sends: neither is in a label, an error or an event.
+ * SECURITY. The account key is only the HMAC seed, a SAS token only ever goes
+ * into the URL `fetch` sends, and a client secret only into the sign-in body:
+ * none is in a label, an error or an event.
  * Errors name `azure://<account>/<container>/<blob>`, never the request URL,
  * and every caught error's message is redacted of the secret besides. Every
  * blob name goes through {@link azureBlobName}, which confines it under the
@@ -56,8 +61,12 @@ export interface AzureBlobTarget {
   readonly container: string;
   readonly endpoint?: string;
   readonly auth: AzureBlobAuth;
-  /** The account key or the SAS token, as `auth` says. */
+  /** The account key, the SAS token or the client secret, as `auth` says. */
   readonly secret: string;
+  /** S4f — a service principal's tenant, client ID and sign-in host. */
+  readonly tenantId?: string;
+  readonly clientId?: string;
+  readonly authorityHost?: string;
   /** The wait for a response's headers; a body streams for as long as it has bytes. */
   readonly timeoutMs: number;
 }
@@ -75,8 +84,139 @@ export function azureBlobTargetFrom(
     ...(config.endpoint === undefined ? {} : { endpoint: config.endpoint }),
     auth: config.auth ?? 'shared_key',
     secret,
+    ...(config.tenantId === undefined ? {} : { tenantId: config.tenantId }),
+    ...(config.clientId === undefined ? {} : { clientId: config.clientId }),
+    ...(config.authorityHost === undefined ? {} : { authorityHost: config.authorityHost }),
     timeoutMs: config.timeoutMs ?? DEFAULT_AZURE_BLOB_TIMEOUT_MS,
   };
+}
+
+/** The OAuth scope a service principal's token is asked for: Azure Storage. */
+export const AZURE_STORAGE_SCOPE = 'https://storage.azure.com/.default';
+
+/** A cached token is replaced this long before it expires, so no request carries a dying one. */
+const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
+
+/**
+ * S4f — signed-in tokens, by sign-in host, tenant, client and a hash of the
+ * client secret (so a rotated secret signs in afresh, and no secret is a map
+ * key). A pending sign-in is shared by every request that needs it; a failed
+ * one is dropped, so the next request tries again.
+ */
+const tokens = new Map<string, Promise<{ token: string; expiresAt: number }>>();
+
+/**
+ * A service principal's bearer token for Azure Storage: Entra ID's
+ * client-credentials grant, POSTed to `<authorityHost>/<tenant>/oauth2/v2.0/token`
+ * with the client secret, and cached until five minutes before it expires. A
+ * refusal (a wrong secret, an unknown client) is `permanent`; a 429, a 5xx,
+ * a network fault or the timeout is `transient`. The message names Entra's
+ * `AADSTS` code and the first line of its description, never the secret or
+ * the token.
+ */
+export async function servicePrincipalToken(
+  target: AzureBlobTarget,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  const authority = (target.authorityHost ?? DEFAULT_AZURE_AUTHORITY_HOST).replace(/\/$/, '');
+  if (target.tenantId === undefined || target.clientId === undefined) {
+    throw new DatasetIoError(
+      'permanent',
+      'a service principal needs its tenant ID and client ID in the connection config',
+    );
+  }
+  const key = [
+    authority,
+    target.tenantId,
+    target.clientId,
+    createHash('sha256').update(target.secret).digest('hex'),
+  ].join('\n');
+  const cached = tokens.get(key);
+  if (cached !== undefined) {
+    const held = await cached.catch(() => undefined);
+    if (held !== undefined && held.expiresAt - Date.now() > TOKEN_REFRESH_MARGIN_MS) {
+      return held.token;
+    }
+    if (tokens.get(key) === cached) tokens.delete(key);
+  }
+  const pending = signIn(target, authority, signal);
+  tokens.set(key, pending);
+  try {
+    return (await pending).token;
+  } catch (err) {
+    if (tokens.get(key) === pending) tokens.delete(key);
+    throw err;
+  }
+}
+
+async function signIn(
+  target: AzureBlobTarget,
+  authority: string,
+  signal: AbortSignal | undefined,
+): Promise<{ token: string; expiresAt: number }> {
+  const what = `signing in to ${authority} as ${target.clientId}`;
+  const timer = new AbortController();
+  const timeout = setTimeout(() => timer.abort(), target.timeoutMs);
+  const both = signal === undefined ? timer.signal : AbortSignal.any([signal, timer.signal]);
+  let response: Response;
+  let body: string;
+  try {
+    response = await fetch(
+      `${authority}/${encodeURIComponent(target.tenantId!)}/oauth2/v2.0/token`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: target.clientId!,
+          client_secret: target.secret,
+          scope: AZURE_STORAGE_SCOPE,
+        }).toString(),
+        signal: both,
+      },
+    );
+    body = await boundedText(response);
+  } catch (err) {
+    if (signal?.aborted === true) throw new DatasetIoError('cancelled', `${what} aborted`);
+    if (timer.signal.aborted) {
+      throw new DatasetIoError(
+        'transient',
+        `${what} failed: no answer within ${target.timeoutMs} ms`,
+      );
+    }
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+    const message = cause instanceof Error ? cause.message : String(cause);
+    throw new DatasetIoError('transient', `${what} failed: ${redact(target, message)}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+  let parsed: {
+    access_token?: unknown;
+    expires_in?: unknown;
+    error?: unknown;
+    error_description?: unknown;
+  } = {};
+  try {
+    parsed = JSON.parse(body) as typeof parsed;
+  } catch {
+    // Not JSON: the status alone says what happened.
+  }
+  if (!response.ok) {
+    const description =
+      typeof parsed.error_description === 'string'
+        ? parsed.error_description.split(/\r?\n/)[0]!.trim()
+        : '';
+    const code = typeof parsed.error === 'string' ? ` ${parsed.error}` : '';
+    throw new DatasetIoError(
+      statusKind(response.status),
+      `${what} failed: ${redact(target, `${response.status}${code}${description === '' ? '' : `: ${description}`}`)}`,
+    );
+  }
+  const expiresIn = Number(parsed.expires_in);
+  if (typeof parsed.access_token !== 'string' || parsed.access_token === '' || !(expiresIn > 0)) {
+    throw new DatasetIoError('transient', `${what} failed: the answer held no access token`);
+  }
+  return { token: parsed.access_token, expiresAt: Date.now() + expiresIn * 1000 };
 }
 
 /** The blob name for `path` under the connection's `prefix`, or a refusal. */
@@ -233,12 +373,15 @@ export async function azureBlobSend(
     'x-ms-date': new Date().toUTCString(),
     'x-ms-version': AZURE_BLOB_API_VERSION,
   };
+  if (target.auth === 'service_principal') {
+    headers['authorization'] = `Bearer ${await servicePrincipalToken(target, request.signal)}`;
+  }
   let url: URL;
   try {
     url = azureBlobUrl(target, request.blob, request.query);
     if (target.auth === 'sas') {
       for (const [name, value] of sasQuery(target.secret)) url.searchParams.append(name, value);
-    } else {
+    } else if (target.auth === 'shared_key') {
       // `fetch` sets a body's Content-Length itself; it is signed, not sent, here.
       const signed =
         request.body === undefined

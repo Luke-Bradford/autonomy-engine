@@ -525,8 +525,54 @@ describe('#1404 OR13 S4 — the azure_blob store connection', () => {
     }
   });
 
+  it('accepts a service principal with its tenant and client, and refuses one without', () => {
+    const principal = {
+      account: 'landingacct',
+      container: 'landing',
+      auth: 'service_principal',
+      tenantId: '72f988bf-86f1-41af-91ab-2d7cd011db47',
+      clientId: '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0',
+    };
+    expect(azureBlobConnectionConfigSchema.safeParse(principal).success).toBe(true);
+    expect(
+      azureBlobConnectionConfigSchema.safeParse({
+        ...principal,
+        tenantId: 'contoso.onmicrosoft.com',
+        authorityHost: 'https://login.microsoftonline.us',
+      }).success,
+    ).toBe(true);
+    for (const key of ['tenantId', 'clientId'] as const) {
+      const rest: Record<string, unknown> = { ...principal };
+      delete rest[key];
+      expect(azureBlobConnectionConfigSchema.safeParse(rest).success).toBe(false);
+    }
+    // A tenant is one path segment of the sign-in URL, and a client is a GUID.
+    for (const tenantId of ['a/b', '../x', 'has space', '']) {
+      expect(azureBlobConnectionConfigSchema.safeParse({ ...principal, tenantId }).success).toBe(
+        false,
+      );
+    }
+    expect(
+      azureBlobConnectionConfigSchema.safeParse({ ...principal, clientId: 'not-a-guid' }).success,
+    ).toBe(false);
+    expect(
+      azureBlobConnectionConfigSchema.safeParse({ ...principal, authorityHost: 'login?x=1' })
+        .success,
+    ).toBe(false);
+  });
+
   it('closes every key that names the store, the credential or a permission', () => {
-    for (const key of ['account', 'container', 'prefix', 'endpoint', 'auth', 'writable']) {
+    for (const key of [
+      'account',
+      'container',
+      'prefix',
+      'endpoint',
+      'auth',
+      'writable',
+      'tenantId',
+      'clientId',
+      'authorityHost',
+    ]) {
       expect(isNonOverridableConnectionConfigKey('azure_blob', key)).toBe(true);
     }
     expect(isNonOverridableConnectionConfigKey('azure_blob', 'timeoutMs')).toBe(false);

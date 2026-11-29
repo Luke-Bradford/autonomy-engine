@@ -763,7 +763,11 @@
 // A pre-S4e build refuses a Files as-is copy bound to an azure_blob connection
 // at the catalog's connection-kind check, so it is refused at import rather
 // than half-loaded.
-export const CATALOG_VERSION = 89;
+// BUMP 89→90 for #1404 OR13 S4f: an `azure_blob` connection's `auth` gains
+// `service_principal`, with the `tenantId`, `clientId` and `authorityHost`
+// keys. A pre-S4f build refuses that auth value at the connection schema, so
+// such a connection is refused at import rather than half-loaded.
+export const CATALOG_VERSION = 90;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
