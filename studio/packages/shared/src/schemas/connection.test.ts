@@ -201,6 +201,10 @@ describe('secret-requiring kinds (G8a SSOT)', () => {
     expect(connectionKindRequiresSecret('azure_blob')).toBe(true);
   });
 
+  it('requires a connection secret for gcs (#1404 S5 — the service-account JSON key)', () => {
+    expect(connectionKindRequiresSecret('gcs')).toBe(true);
+  });
+
   it('does NOT require a connection secret for credential-less kinds', () => {
     expect(connectionKindRequiresSecret('ollama')).toBe(false);
     expect(connectionKindRequiresSecret('agent_cli')).toBe(false);

@@ -86,6 +86,9 @@ export const DEFAULT_S3_TIMEOUT_MS = 30_000;
 /** #1404 S4 — the same wait, for an `azure_blob` connection. */
 export const DEFAULT_AZURE_BLOB_TIMEOUT_MS = 30_000;
 
+/** #1404 S5 — the same wait, for a `gcs` connection. */
+export const DEFAULT_GCS_TIMEOUT_MS = 30_000;
+
 /** #1404 S4f — where an `azure_blob` service principal signs in, absent `authorityHost`. */
 export const DEFAULT_AZURE_AUTHORITY_HOST = 'https://login.microsoftonline.com';
 
@@ -535,6 +538,51 @@ export const azureBlobConnectionConfigSchema = z
     }
   });
 
+/**
+ * #1404 OR13 S5 — the Connection-level (non-secret) config for a `gcs` store:
+ * one Google Cloud Storage bucket. The SECRET is a service account's JSON key
+ * file, whole, never here: its private key signs the sign-in, and its
+ * `client_email` and `token_uri` say who signs in and where.
+ *
+ * `prefix` is this store's ROOT, as it is for `s3`. `endpoint` is the storage
+ * API's base URL, for an emulator or a private endpoint; absent, requests go to
+ * `https://storage.googleapis.com`.
+ */
+export const gcsConnectionConfigSchema = z.object({
+  bucket: presented(
+    singleLine(z.string())
+      .regex(
+        /^(?=.{3,222}$)[a-z0-9][a-z0-9._-]*[a-z0-9]$/,
+        'a gcs bucket is 3 to 222 lower-case letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit',
+      )
+      .refine(
+        (b) => b.split('.').every((part) => part.length <= 63),
+        'each dot-separated part of a gcs bucket is at most 63 characters',
+      ),
+    { title: 'Bucket' },
+  ),
+  prefix: presented(objectPrefixSchema(), {
+    title: 'Folder prefix',
+    description:
+      'Every path is read under this prefix, for example team-a/. Empty means the whole bucket.',
+  }),
+  endpoint: presented(endpointUrlSchema(), {
+    title: 'Endpoint',
+    description: 'Only for an emulator or a private endpoint. Empty means Google Cloud.',
+  }),
+  /** Whether a later slice's writers may write here. Absent = read-only. */
+  writable: presented(z.boolean().optional(), {
+    title: 'Allow writes',
+    description: 'Not used yet: a gcs connection only reads.',
+  }),
+  /** The wait for each response's headers. */
+  timeoutMs: presented(timeoutMsSchema(), {
+    title: 'Timeout',
+    unit: 'ms',
+    description: defaultNote(DEFAULT_GCS_TIMEOUT_MS, 'ms'),
+  }),
+});
+
 /** True iff `pattern` compiles as a `RegExp` (a boundary guard so a malformed
  * `quota.exhaustionPattern` is refused at config-save, never thrown at emit). */
 function isCompilableRegex(pattern: string): boolean {
@@ -853,6 +901,7 @@ export const CONNECTION_CONFIG_SCHEMAS: Record<ConnectionKind, z.ZodObject> = {
   postgres: postgresConnectionConfigSchema,
   s3: s3ConnectionConfigSchema,
   azure_blob: azureBlobConnectionConfigSchema,
+  gcs: gcsConnectionConfigSchema,
 };
 
 /**
@@ -882,6 +931,7 @@ export const CONNECTION_SECRET_USE: Record<ConnectionKind, string> = {
   s3: 'The secret access key for `accessKeyId`, used to sign every request. Required.',
   azure_blob:
     'The storage account key (Account key), the SAS token without its leading ? (SAS token), or the client secret (Service principal). Required.',
+  gcs: "A service account's JSON key file, whole. Its private key signs in to Google and never leaves the server. Required.",
 };
 
 /**
@@ -983,6 +1033,10 @@ export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, read
     'clientId',
     'authorityHost',
   ],
+  // #1404 S5 — s3's rule: the bucket and endpoint name the store, and `prefix`
+  // is the confinement. An overridable `endpoint` would send the bearer token
+  // to a server the owner never named.
+  gcs: ['bucket', 'prefix', 'endpoint', 'writable'],
 };
 
 /** Whether `key` is a security-boundary config key that no per-dispatch

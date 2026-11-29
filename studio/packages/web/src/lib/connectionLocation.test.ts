@@ -40,6 +40,11 @@ describe('connectionLocation', () => {
       connectionLocation({ kind: 'azure_blob', config: { account: 'acct', container: 'landing' } }),
     ).toBe('azure://acct/landing');
     expect(connectionLocation({ kind: 'azure_blob', config: { account: 'acct' } })).toBeUndefined();
+    expect(
+      connectionLocation({ kind: 'gcs', config: { bucket: 'landing', prefix: 'team-a/' } }),
+    ).toBe('gs://landing/team-a/');
+    expect(connectionLocation({ kind: 'gcs', config: { bucket: 'landing' } })).toBe('gs://landing');
+    expect(connectionLocation({ kind: 'gcs', config: {} })).toBeUndefined();
   });
 
   it('drops user info and the query from a base URL: either can hold a credential', () => {

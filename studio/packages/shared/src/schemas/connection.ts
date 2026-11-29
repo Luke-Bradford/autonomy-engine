@@ -46,6 +46,10 @@ export const ConnectionKindSchema = z.enum([
   // SAS token is the connection secret, and `config.prefix` is its root.
   // APPENDED, as above.
   'azure_blob',
+  // #1404 OR13 S5 — a Google Cloud Storage bucket. Credentialled as `s3` is:
+  // a service account's JSON key is the connection secret, and `config.prefix`
+  // is its root. APPENDED, as above.
+  'gcs',
 ]);
 export type ConnectionKind = z.infer<typeof ConnectionKindSchema>;
 
@@ -65,6 +69,7 @@ export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = {
   postgres: 'PostgreSQL',
   s3: 'Amazon S3',
   azure_blob: 'Azure Blob storage',
+  gcs: 'Google Cloud storage',
 };
 
 /**
@@ -84,6 +89,7 @@ export const CONNECTION_KIND_DESCRIPTIONS: Record<ConnectionKind, string> = {
   s3: 'Reads files in an S3 bucket, or an S3-compatible store such as MinIO, with an access key.',
   azure_blob:
     'Reads files in an Azure Blob Storage or ADLS Gen2 container, with an account key or a SAS token.',
+  gcs: 'Reads files in a Google Cloud Storage bucket, with a service account key.',
 };
 
 /**
@@ -98,7 +104,7 @@ export const CONNECTION_KIND_GROUPS: readonly {
   readonly kinds: readonly ConnectionKind[];
 }[] = [
   { key: 'database', label: 'Database', kinds: ['sqlite', 'postgres'] },
-  { key: 'file', label: 'File', kinds: ['fs', 's3', 'azure_blob'] },
+  { key: 'file', label: 'File', kinds: ['fs', 's3', 'azure_blob', 'gcs'] },
   { key: 'http', label: 'HTTP/API', kinds: ['http'] },
   { key: 'ai', label: 'AI', kinds: ['anthropic_api', 'openai_api', 'ollama', 'agent_cli'] },
 ];
@@ -134,7 +140,7 @@ export const AGENT_CLI_CONNECTION_KIND: ConnectionKind = 'agent_cli';
  * backfill snapshots this set, so the miss would be baked into stored rows too.
  */
 export const SECRET_REQUIRING_CONNECTION_KINDS: ReadonlySet<ConnectionKind> =
-  new Set<ConnectionKind>(['anthropic_api', 'openai_api', 'postgres', 's3', 'azure_blob']);
+  new Set<ConnectionKind>(['anthropic_api', 'openai_api', 'postgres', 's3', 'azure_blob', 'gcs']);
 
 /** Whether `kind` requires a connection-level `secretRef` to dispatch (the G8a
  * readiness derivation's kind axis). */
