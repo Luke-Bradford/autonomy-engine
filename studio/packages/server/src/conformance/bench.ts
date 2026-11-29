@@ -273,9 +273,11 @@ export const BASE_NODES: Record<
   copy_files: async (b, kind) => {
     const sinkFolder = join(b.fsRoot, `out${++fileSeq}`);
     mkdirSync(sinkFolder);
-    // #1404 S3d — on s3, the object a planted dataset holds.
+    // #1404 S3d, S4e — on s3 and azure_blob, the object a planted dataset holds.
+    const store =
+      kind === 's3' ? b.stores.s3 : kind === 'azure_blob' ? b.stores.azureBlob : undefined;
     const sourcePath =
-      kind === 's3' ? String((await b.stores.s3.plant('canonical')).config['path']) : benchFile(b);
+      store === undefined ? benchFile(b) : String((await store.plant('canonical')).config['path']);
     return {
       id: 'n',
       type: 'copy_files',

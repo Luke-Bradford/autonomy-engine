@@ -69,7 +69,7 @@ import {
 // imports neither store, which is the property its own docblock protects.
 import { runCopyActivity } from './copy.js';
 import { runFilesCopy } from './fs-files-copy.js';
-import { runS3FilesCopy } from './s3-files-copy.js';
+import { runRemoteFilesCopy } from './remote-files-copy.js';
 import { DELETE_ABORTED, runDelete } from './fs-delete.js';
 import { doGetMetadata } from './fs-metadata.js';
 import { refuseForeignSink, writeRowsToSink } from './copy-sink.js';
@@ -604,9 +604,9 @@ export const fsAdapter: ConnectorAdapter = {
     // #1600 OR41 C1a — Copy · Files as-is. Its own arm: it reads no dataset
     // and shares nothing with the rows copy below but the connection.
     if (ctx.activityType === COPY_FILES_ACTIVITY_TYPE) {
-      // #1404 OR13 S3d — a sink on s3 is the cross-store copy's.
-      if (ctx.sink?.kind === 's3') {
-        yield* runS3FilesCopy(ctx, { kind: 'fs', config: cfg.data }, sinkSecret ?? null);
+      // #1404 OR13 S3d, S4e — a sink on an object store is the cross-store copy's.
+      if (ctx.sink?.kind === 's3' || ctx.sink?.kind === 'azure_blob') {
+        yield* runRemoteFilesCopy(ctx, { kind: 'fs', config: cfg.data }, sinkSecret ?? null);
         return;
       }
       yield* runFilesCopy(ctx, cfg.data);

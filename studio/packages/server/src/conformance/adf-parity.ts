@@ -197,6 +197,8 @@ export const ADF_PARITY: readonly ParityActivity[] = [
           'fs/sink:copy_files',
           's3/activity:copy_files',
           's3/sink:copy_files',
+          'azure_blob/activity:copy_files',
+          'azure_blob/sink:copy_files',
           'dynamic/copy_files.wildcard',
         ],
       },

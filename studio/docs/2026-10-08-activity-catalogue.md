@@ -560,6 +560,15 @@ Mapping   [Import schemas] [+ New mapping] [Clear] [Reset]                      
   - s3 → s3 onto its own object is refused, by endpoint, bucket and key.
 - `CATALOG_VERSION` 83→84: a pre-S3d build refuses a Files as-is copy bound to an s3 connection.
 
+**Built (#1404 OR13 S4e, 2026-11-29):** Copy · Files as-is with an **azure_blob** connection at either end: to and from fs, s3 or azure_blob, by S3d's rules, through one runner for every object store (`remote-files-copy.ts`; each store's calls in `s3-files-copy.ts` and `azure-blob-files-copy.ts`).
+
+- **What works, and what is refused,** is S3d's list above. The refusals name the stores in the copy.
+- **Azure differences:**
+  - An ADLS Gen2 directory is not a file. Named as a source File it does not exist, and a Folder source's listing leaves it out.
+  - A blob is read with the account key or a SAS token, as the connection's Auth says. A 403 or 404 on one blob of a Folder is skipped under Skip forbidden files or Skip missing files, as on S3.
+  - azure_blob → azure_blob onto its own blob is refused, by endpoint, container and name.
+- `CATALOG_VERSION` 88→89: a pre-S4e build refuses a Files as-is copy bound to an azure_blob connection.
+
 ### 4.2 Lookup
 Source: [Lookup](https://learn.microsoft.com/azure/data-factory/control-flow-lookup-activity).
 
@@ -1126,7 +1135,7 @@ The **capture level** (workspace setting, overridable per pipeline and per activ
 |---|---|---|---|---|---|---|
 | Copy source, rows | ✓ delimited, excel, JSON, JSON Lines, Parquet, gzip (OR14); ✓ inline rows on any store (C2b) | ✓ table, query | ✓ table, query | T (JSON response as rows) | ✓ S3: delimited, gzip, wildcard file names (OR13 S1, S2); Blob/SFTP OR13 | OR15 |
 | Copy sink, rows | ✓ delimited, JSON, JSON Lines, Parquet, gzip (OR14): Overwrite, or Append as a new file | ✓ append/overwrite/truncate/upsert (C3a), pre-copy script, batch size (C3b), auto-create (C3c) | ✓ same | — | ✓ S3: delimited, gzip, Overwrite or Append as a new object (OR13 S3a); Blob/SFTP OR13 | OR15 |
-| Copy, files as-is | ✓ copy/move (single file); **T** folder, wildcard, list, delete-after; ✓ inline content as a file (C2a) | — | — | T (download to file) | OR13 | — |
+| Copy, files as-is | ✓ copy/move (single file); **T** folder, wildcard, list, delete-after; ✓ inline content as a file (C2a) | — | — | T (download to file) | ✓ S3 (OR13 S3d) and Azure Blob (OR13 S4e), to and from fs or each other: file or folder, wildcard, subfolders, dates, delete-after; SFTP OR13 | — |
 | Lookup | ✓ | ✓ | ✓ | (use Web) | ✓ S3: delimited (OR13 S1); Blob/SFTP OR13 | OR15 |
 | Get metadata | ✓ full field list (C8a), a file dataset's structure and column count (C8c-2); **T** wait | ✓ exists, structure, columns, rows (C8c-1) | ✓ same | — | ✓ S3: an object's or folder's fields, child items, Wait until, a delimited dataset's columns; Created is null (OR13 S3c); ✓ Azure Blob: the same, with Created (OR13 S4d); SFTP OR13 | OR15 |
 | Delete | ✓ one file, wildcard, subfolders, dates, empty folders (C9a); session log (C9c) | — (Script) | — (Script) | — | ✓ S3: one object, wildcard, subfolders, dates, run-log session log (OR13 S3b); ✓ Azure Blob: the same (OR13 S4c); SFTP OR13 | — |

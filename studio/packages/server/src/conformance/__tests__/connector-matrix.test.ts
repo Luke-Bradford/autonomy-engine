@@ -9,7 +9,13 @@ import {
 } from '@autonomy-studio/shared';
 import { createConnectorRegistry } from '../../connectors/registry.js';
 import { createSupervisor } from '../../workers/process-supervisor.js';
-import { CANONICAL_ROWS, benchS3, needsPostgres, postgresAvailable } from '../backends.js';
+import {
+  CANONICAL_ROWS,
+  benchAzureBlob,
+  benchS3,
+  needsPostgres,
+  postgresAvailable,
+} from '../backends.js';
 import {
   BASE_NODES,
   benchPath,
@@ -179,6 +185,12 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
     'activity:delete': { run: 'delete', check: (o) => expect(o['filesDeleted']).toBe(1) },
     // #1404 S4d — Get metadata reads a delimited dataset's blob.
     'activity:get_metadata': { run: 'get_metadata', check: (o) => expect(o['exists']).toBe(true) },
+    // #1404 S4e — Copy · Files as-is from a blob to a folder, and into azure_blob.
+    'activity:copy_files': {
+      run: 'copy_files',
+      check: (o) => expect(o).toMatchObject({ filesRead: 1, filesWritten: 1 }),
+    },
+    'sink:copy_files': { sink: 'copy_files' },
     'activity:lookup': {
       run: 'lookup',
       check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),
@@ -313,8 +325,8 @@ async function runSinkCell(kind: ConnectionKind, activity: 'copy' | 'copy_files'
   if (activity === 'copy_files') {
     const node = await BASE_NODES['copy_files']!(bench, 'fs');
     const config = node['config'] as Record<string, unknown>;
-    // #1404 S3d — an s3 sink folder is a key under the connection's prefix.
-    const s3Folder = kind === 's3' ? `out-${Date.now()}` : undefined;
+    // #1404 S3d, S4e — a store's sink folder is a key under the connection's prefix.
+    const storeFolder = kind === 's3' || kind === 'azure_blob' ? `out-${Date.now()}` : undefined;
     const result = await h.runDoc({
       nodes: [
         {
@@ -323,16 +335,17 @@ async function runSinkCell(kind: ConnectionKind, activity: 'copy' | 'copy_files'
             source: connectionOf(bench, 'fs'),
             sink: connectionOf(bench, kind),
           },
-          config: s3Folder === undefined ? config : { ...config, sinkFolder: s3Folder },
+          config: storeFolder === undefined ? config : { ...config, sinkFolder: storeFolder },
         },
       ],
     });
     expect(result.status).toBe('success');
-    if (s3Folder !== undefined) {
+    if (storeFolder !== undefined) {
       const { config: sinkConfig } = await savedConfig(connectionOf(bench, kind));
-      expect((await benchS3()).keys(`${String(sinkConfig['prefix'])}/${s3Folder}/`)).toHaveLength(
-        1,
-      );
+      const folder = `${String(sinkConfig['prefix'])}/${storeFolder}/`;
+      const written =
+        kind === 's3' ? (await benchS3()).keys(folder) : (await benchAzureBlob()).names(folder);
+      expect(written).toHaveLength(1);
       return;
     }
     expect(readdirSync(String(config['sinkFolder']))).toHaveLength(1);

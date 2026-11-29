@@ -318,6 +318,31 @@ export async function* azureBlobBytes(
   yield* responseBytes(response, what, signal);
 }
 
+/**
+ * #1404 OR13 S4e — GET a blob, answering a 403 or a 404 as its status rather
+ * than throwing, so a files copy can skip a blob it may not read or that went
+ * after the listing. Any other failure throws, as {@link azureBlobSend} does.
+ */
+export async function azureBlobGet(
+  target: AzureBlobTarget,
+  blob: string,
+  signal: AbortSignal | undefined,
+): Promise<{ readonly response: Response; readonly what: string } | 403 | 404> {
+  const what = `reading ${azureBlobLabel(target, blob)}`;
+  const response = await azureBlobSend(target, {
+    method: 'GET',
+    blob,
+    signal,
+    what,
+    accept: [403, 404],
+  });
+  if (response.status === 403 || response.status === 404) {
+    await response.body?.cancel().catch(() => undefined);
+    return response.status;
+  }
+  return { response, what };
+}
+
 /** The folder a prefix names: `''`, or the prefix ending in `/`. */
 const folderOf = (prefix: string | undefined): string =>
   prefix === undefined || prefix === '' ? '' : `${prefix.replace(/\/$/, '')}/`;
