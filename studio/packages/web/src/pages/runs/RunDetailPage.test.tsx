@@ -45,6 +45,8 @@ vi.mock('../../api/runs', async (importActual) => ({
   getRun: vi.fn(),
   getRunEvents: vi.fn().mockResolvedValue([]),
   rerunFromFailed: vi.fn(),
+  rerunRun: vi.fn(),
+  rerunFromActivity: vi.fn(),
   cancelRun: vi.fn(),
   /* Defaulted to `[]` rather than a bare `vi.fn()`, and listed HERE rather than
      left to fall through to the real module. An un-mocked member of this module
@@ -96,6 +98,8 @@ const NAMES = {
   parentActivityId: null,
 } as const;
 const rerunFromFailedMock = vi.mocked(runsApi.rerunFromFailed);
+const rerunRunMock = vi.mocked(runsApi.rerunRun);
+const rerunFromActivityMock = vi.mocked(runsApi.rerunFromActivity);
 const cancelRunMock = vi.mocked(runsApi.cancelRun);
 const listExternalWaitsMock = vi.mocked(runsApi.listExternalWaits);
 const completeExternalWaitMock = vi.mocked(runsApi.completeExternalWait);
@@ -2299,6 +2303,192 @@ describe('RunDetailPage — the rerun-from-failed action (RS2)', () => {
   it('shows no lineage row on an original run', async () => {
     await mountWithStatus('failure');
     expect(screen.queryByText('Rerun of')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * #1484 OR35 M4 — the plain Rerun: a fresh run of the version that ran, with
+ * its params, offered on every run that has ended (`POST /api/runs/:id/rerun`).
+ */
+describe('RunDetailPage — the plain Rerun (OR35 M4)', () => {
+  const ACTION = 'Rerun';
+
+  async function mountWithStatus(status: Run['status']) {
+    getRunDetailMock.mockResolvedValue({
+      ...NAMES,
+      run: run({ status, finishedAt: 1_700_000_001_000 }),
+      pipelineVersion: version(),
+    });
+    renderWithRouter(<RunDetailPage runId="run_1" />);
+    await screen.findByRole('heading', { level: 1, name: /^Test pipeline / });
+  }
+
+  beforeEach(() => {
+    rerunRunMock.mockResolvedValue({ outcome: 'started', runId: 'run_2' });
+  });
+
+  it.each(['success', 'failure', 'cancelled'] as const)('offers Rerun on a %s run', async (s) => {
+    await mountWithStatus(s);
+    expect(screen.getByRole('button', { name: ACTION })).toBeInTheDocument();
+  });
+
+  it.each(['running', 'waiting'] as const)('withholds Rerun on a %s run', async (s) => {
+    await mountWithStatus(s);
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it('asks the server to rerun THIS run when clicked', async () => {
+    await mountWithStatus('success');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    expect(rerunRunMock).toHaveBeenCalledWith('run_1');
+  });
+
+  it('says why when the server starts nothing, and gives the button back', async () => {
+    rerunRunMock.mockResolvedValue({
+      outcome: 'skipped',
+      reason: 'the pipeline is already running its maximum of 1 at once',
+    });
+    await mountWithStatus('success');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('its maximum of 1 at once');
+    expect(screen.getByRole('button', { name: ACTION })).toBeEnabled();
+  });
+
+  it('says why the server refused', async () => {
+    rerunRunMock.mockRejectedValue(new ApiError(409, 'pipeline is archived'));
+    await mountWithStatus('failure');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('pipeline is archived');
+  });
+});
+
+/**
+ * #1484 OR35 M4 — Rerun with params…: the plain Rerun's form, prefilled with
+ * the values this run had, posting what the operator edits.
+ */
+describe('RunDetailPage — Rerun with params (OR35 M4)', () => {
+  const ACTION = 'Rerun with params…';
+  const withParams = () =>
+    version({
+      params: [
+        { name: 'greeting', type: 'string', required: false, default: 'hello' },
+        { name: 'count', type: 'number', required: false, default: 1 },
+      ],
+    });
+
+  async function mountWith(status: Run['status'], doc = withParams()) {
+    getRunDetailMock.mockResolvedValue({
+      ...NAMES,
+      run: run({ status, finishedAt: 1_700_000_001_000 }),
+      pipelineVersion: doc,
+    });
+    renderWithRouter(<RunDetailPage runId="run_1" />);
+    await screen.findByRole('heading', { level: 1, name: /^Test pipeline / });
+  }
+
+  beforeEach(() => {
+    rerunRunMock.mockResolvedValue({ outcome: 'started', runId: 'run_2' });
+  });
+
+  it('offers the form on an ended run whose version takes params', async () => {
+    await mountWith('success');
+    expect(screen.getByRole('button', { name: ACTION })).toBeInTheDocument();
+  });
+
+  it('withholds it on a running run', async () => {
+    await mountWith('running');
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it('withholds it on a version with no params', async () => {
+    await mountWith('success', version());
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it("prefills this run's values and posts the edited ones", async () => {
+    await mountWith('failure');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    const form = await screen.findByRole('dialog', { name: 'Rerun with params' });
+    // The run had greeting "hi"; count it did not set, so its default shows.
+    expect(within(form).getByLabelText('greeting')).toHaveValue('hi');
+    expect(within(form).getByLabelText('count')).toHaveValue('1');
+    await userEvent.clear(within(form).getByLabelText('count'));
+    await userEvent.type(within(form).getByLabelText('count'), '5');
+    await userEvent.click(within(form).getByRole('button', { name: 'Start rerun' }));
+    expect(rerunRunMock).toHaveBeenCalledWith('run_1', { greeting: 'hi', count: 5 });
+  });
+
+  it('says why the server refused, and keeps the form open', async () => {
+    rerunRunMock.mockRejectedValue(new ApiError(400, 'count: expected a number'));
+    await mountWith('success');
+    await userEvent.click(screen.getByRole('button', { name: ACTION }));
+    const form = await screen.findByRole('dialog', { name: 'Rerun with params' });
+    await userEvent.click(within(form).getByRole('button', { name: 'Start rerun' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('count: expected a number');
+  });
+});
+
+/**
+ * #1484 OR35 M4 — Rerun from activity…: pick an activity of the version that
+ * ran; it and everything after it run again on the work before it
+ * (`POST /api/runs/:id/rerun-from-activity`). Offered on every run that has
+ * ended, and asked before it starts, since it may cost money.
+ */
+describe('RunDetailPage — Rerun from activity (OR35 M4)', () => {
+  const PICKER = 'Rerun from activity';
+
+  async function mountWithStatus(status: Run['status']) {
+    getRunDetailMock.mockResolvedValue({
+      ...NAMES,
+      run: run({ status, finishedAt: 1_700_000_001_000 }),
+      pipelineVersion: version(),
+    });
+    renderWithRouter(<RunDetailPage runId="run_1" />);
+    await screen.findByRole('heading', { level: 1, name: /^Test pipeline / });
+  }
+
+  beforeEach(() => {
+    rerunFromActivityMock.mockResolvedValue({ runId: 'run_2' });
+  });
+
+  it.each(['success', 'failure'] as const)('offers the picker on a %s run', async (s) => {
+    await mountWithStatus(s);
+    expect(await screen.findByRole('combobox', { name: PICKER })).toBeInTheDocument();
+  });
+
+  it('withholds the picker on a running run', async () => {
+    await mountWithStatus('running');
+    expect(screen.queryByRole('combobox', { name: PICKER })).not.toBeInTheDocument();
+  });
+
+  it('asks first, then reruns THIS run from the picked activity', async () => {
+    await mountWithStatus('success');
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: PICKER }), 'never');
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('may incur additional cost');
+    expect(rerunFromActivityMock).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rerun from here' }));
+    expect(rerunFromActivityMock).toHaveBeenCalledWith('run_1', 'never');
+  });
+
+  it('starts nothing when the question is dismissed', async () => {
+    await mountWithStatus('success');
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: PICKER }), 'never');
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(rerunFromActivityMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('combobox', { name: PICKER })).toHaveValue('');
+  });
+
+  it('says why the server refused', async () => {
+    rerunFromActivityMock.mockRejectedValue(
+      new ApiError(409, 'a rerun of it is already in progress'),
+    );
+    await mountWithStatus('failure');
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: PICKER }), 'greet');
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rerun from here' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('already in progress');
   });
 });
 

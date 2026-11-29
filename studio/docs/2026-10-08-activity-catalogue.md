@@ -186,6 +186,16 @@ Three toggles decide the shape: *Copy mode* first on **General** (#1694 OR42 ite
 - **Card:** `inline → <folder>/<file>`.
 - `CATALOG_VERSION` 76→77: a pre-C2a build refuses the Path type at the schema.
 
+**Built (C2b, #1600): Inline rows, a rows Copy's source**, the Inline row's other half: rows as a JSON array of objects, copied into any sink a rows Copy writes (a table, or a delimited, JSON, JSON Lines or Parquet file).
+- **Fields:** the Source tab's *Use* gains **Inline rows** on any Copy whose source connection is bound, whatever its kind (`inline`, an inline source kind, `Node.inlineDatasets.source = {kind: 'inline', config: {content}}`). **Rows** (`content`, ⓕ) is a JSON array of objects, one per row. A whole-value `${}` resolves to the value itself, so `${nodes.lookup1.output.rows}` copies a Lookup's rows. Lookup and Get metadata do not offer it.
+- **Save refuses** literal rows that are not valid JSON, not an array, or hold an item that is not an object, and any key but `content`; rows holding `${}` are checked when the run resolves them, before dispatch, and refused with `dataset_param_invalid`. An empty array is valid and copies zero rows.
+- **The run** reads the rows from the node, not from a store: `connectors/inline-rows.ts` stands in for the source store's reader in `copy.ts`, and the sink half is unchanged. The columns are every key any row has, in the order they first appear, and a key a row leaves out reads as null (ADF's reading of a missing JSON property). An object or array value reaches the sink as its JSON text, as a JSON file's does. A string reaches a date column only through a date format, and Inline rows declare none, so map a date as text. There is no Dynamic range or Load Incremental on Inline rows: `copy.ts` refuses both, as on any source without them. The dispatch records the source address as the bound store's kind with the store `inline rows` and no object, so it never matches the sink; the sink's address is recorded as before. The dataset snapshot records the resolved rows, bounded, and withheld on a secure node.
+- **Preview:** *Preview data* and the Copy panel's preview read the rows themselves, with no store opened; rows holding `${}` say they have a value only when the pipeline runs.
+- **Not a saved dataset kind:** `inline` is in `DatasetKindSchema` so a resolved source has a kind, but `SAVED_DATASET_KINDS` leaves it out: the Datasets page does not offer it and `POST`/`PATCH /api/datasets` refuse it.
+- **Card:** `inline rows → <sink>`.
+- **Deliberate difference from ADF:** ADF's Copy has no inline rows source; its nearest is a Lookup or Web output fed through a dataflow. This is the spec's Inline row, which replaces Write File for rows.
+- `CATALOG_VERSION` 78→79: a pre-C2b build refuses the kind at the node schema.
+
 **Incremental** (Load = Incremental) uses a watermark column: Watermark column `[▾ source columns]`, one of:
 - **Watermark from** *Automatic*: studio stores the highest value the last *successful* run copied, per activity. This is the default.
 - **Watermark from** *Expression*: the old watermark ⓕ, for example from a Lookup on a control table.
@@ -1047,6 +1057,25 @@ Sources: [Set variable](https://learn.microsoft.com/azure/data-factory/control-f
 | Until | Exit when ⓕ, Max rounds, Timeout |
 | LLM call, Agent task | General tab (§3); tabs as today. Their `capture` setting folds into §5's capture level |
 
+### 4.9 The ADF page behind each `?` (OR38 #1573 S4)
+
+Each catalog entry names its ADF page in `docsUrl`, and the node panel's `?` links it as *Azure Data Factory docs*. `null` means ADF has no such activity. `catalog/__tests__/docs-url.test.ts` fails on an entry that names neither. Containers carry it in the web palette (`CONTAINER_PALETTE`). The links have no locale segment, so Learn serves the reader's language.
+
+| Type | Learn page | Where studio differs |
+|---|---|---|
+| `copy`, `copy_files` | [Copy activity](https://learn.microsoft.com/azure/data-factory/copy-activity-overview) | §4.1: one Copy for rows and files as-is, Inline rows, Load Incremental, Reliable log mode by default, integer-only partitions |
+| `lookup`, `file_read` | [Lookup](https://learn.microsoft.com/azure/data-factory/control-flow-lookup-activity) | §4.2: Whole file as text, 1 MiB byte cap in place of ADF's 4 MB |
+| `get_metadata`, `file_list` | [Get Metadata](https://learn.microsoft.com/azure/data-factory/control-flow-get-metadata-activity) | §4.3: Child items can recurse, and "wait until" is ADF's Validation |
+| `delete`, `file_delete` | [Delete](https://learn.microsoft.com/azure/data-factory/delete-activity) | §4.4 |
+| `script` | [Script](https://learn.microsoft.com/azure/data-factory/transform-data-using-script) | §4.5: SQLite and PostgreSQL; it also covers ADF's Stored Procedure |
+| `web`, `http_request` | [Web](https://learn.microsoft.com/azure/data-factory/control-flow-web-activity) | §4.6: Web also does ADF's Webhook, as "wait for callback" |
+| `webhook` | [Webhook](https://learn.microsoft.com/azure/data-factory/control-flow-webhook-activity) | Retired into Web (§4.6) |
+| `set_variable`, `append_variable` | [Set Variable](https://learn.microsoft.com/azure/data-factory/control-flow-set-variable-activity), [Append Variable](https://learn.microsoft.com/azure/data-factory/control-flow-append-variable-activity) | §4.7: Append is an Operation of Set variable |
+| `execute_pipeline` | [Execute Pipeline](https://learn.microsoft.com/azure/data-factory/control-flow-execute-pipeline-activity) | §4.8: Follow live / Follow latest / Pin binding |
+| `if`, `switch`, `filter`, `wait`, `fail` | [If Condition](https://learn.microsoft.com/azure/data-factory/control-flow-if-condition-activity), [Switch](https://learn.microsoft.com/azure/data-factory/control-flow-switch-activity), [Filter](https://learn.microsoft.com/azure/data-factory/control-flow-filter-activity), [Wait](https://learn.microsoft.com/azure/data-factory/control-flow-wait-activity), [Fail](https://learn.microsoft.com/azure/data-factory/control-flow-fail-activity) | §4.8 |
+| ForEach, Until containers | [ForEach](https://learn.microsoft.com/azure/data-factory/control-flow-for-each-activity), [Until](https://learn.microsoft.com/azure/data-factory/control-flow-until-activity) | §4.8: Until is studio's `loop` kind |
+| `llm_call`, `agent_task`, `file_write`, `file_move`, Stage | none (`null`) | Studio's own. `file_write` and `file_move` are retired into Copy (§8) |
+
 ---
 
 ## 5. Logging, the same for every activity
@@ -1072,7 +1101,7 @@ The **capture level** (workspace setting, overridable per pipeline and per activ
 
 | Capability | File system (fs) | SQLite | Postgres | HTTP | S3 / Blob / SFTP | MySQL / SQL Server / Snowflake |
 |---|---|---|---|---|---|---|
-| Copy source, rows | ✓ delimited, excel, JSON, JSON Lines, Parquet, gzip (OR14) | ✓ table, query | ✓ table, query | T (JSON response as rows) | OR13 | OR15 |
+| Copy source, rows | ✓ delimited, excel, JSON, JSON Lines, Parquet, gzip (OR14); ✓ inline rows on any store (C2b) | ✓ table, query | ✓ table, query | T (JSON response as rows) | OR13 | OR15 |
 | Copy sink, rows | ✓ delimited, JSON, JSON Lines, Parquet, gzip (OR14): Overwrite, or Append as a new file | ✓ append/overwrite/truncate/upsert (C3a), pre-copy script, batch size (C3b), auto-create (C3c) | ✓ same | — | OR13 | OR15 |
 | Copy, files as-is | ✓ copy/move (single file); **T** folder, wildcard, list, delete-after; ✓ inline content as a file (C2a) | — | — | T (download to file) | OR13 | — |
 | Lookup | ✓ | ✓ | ✓ | (use Web) | OR13 | OR15 |
@@ -1094,7 +1123,7 @@ The matrix is generated from adapter capability declarations, and **OR39 #1574 m
 | C0 | General tab for all activities: description, state + mark as, **enforced timeout**, user properties as monitor columns | F3 timeout |
 | C1 | **Copy: Files as-is**. Folder/wildcard/list/recursive/modified-between source; preserve/flatten/merge; if-exists; after-copy keep/delete/move. Lower file_copy and file_move. Split: **C1a** the `copy_files` type, its fs engine, the fs `writable` permission and the dock toggle; **C1b** the `file_copy`/`file_move` lowering with output aliases (§8), and both retired from the palette (moved forward from C13, since their lowering exists) | part of OR30 #1478 |
 | C1q | **Copy + Lookup: database source Use Table · Query, inline** (operator ask 2026-10-14; §4.1's Database row had no slice). Split: **C1q-a** the engine — `Node.inlineDatasets.source` {kind table/query, config}, `datasetIds.source` optional beside it, save rules, dispatch, portability (`CATALOG_VERSION` 38); **C1q-b** the dock's Source block (Use Saved dataset · Table · Query, the literal SQL statement with ⤢, the `:name` bind values table with ⓕ values), the same block on Lookup, and the watermark-journey e2e; **C1q-c** Preview, the table dropdown, Query timeout, `:name`-derived rows (*Import from statement*) and a type per bind value (all built; C1q complete) | — |
-| C2 | Copy: inline source + file sink (rows → delimited). Lower file_write. Split: **C2a** Files as-is · Inline content, the `file_write` lowering and Write file retired from the palette (built); **C2b** a rows Copy from inline rows (a JSON array), into any sink, OR14's file writers included | OR14 writer dependency |
+| C2 | Copy: inline source + file sink (rows → delimited). Lower file_write. Split: **C2a** Files as-is · Inline content, the `file_write` lowering and Write file retired from the palette (built); **C2b** a rows Copy from inline rows (a JSON array), into any sink, OR14's file writers included (built) | OR14 writer dependency |
 | C3 | Copy: database sink. Truncate, upsert (keys), auto-create from mapping, pre-copy script, batch size. Split: **C3a** Write behaviour Truncate then insert and Upsert with Key columns (built); **C3b** Pre-copy script and Batch size (built); **C3c** *Auto-create from mapping* (built) | OR15 upsert/auto-create |
 | C4 | Copy: mapping redesign (x → y rows from imported schemas, map-by-name default, type conversion settings, ƒx whole mapping, additional columns) | depends on OR10 import |
 | C5 | Copy: incremental (watermark Automatic / Expression; files modified-since-last-success). Split: **C5a** a rows Copy from a database source, Automatic and Expression (built); **C5b** a Files as-is copy, *Modified since last successful run* (built; C5 complete) | OR15 incremental |

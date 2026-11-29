@@ -5,7 +5,10 @@ import {
   RUN_PAGE_SIZES,
   type RunPageSize,
   PendingExternalWaitListSchema,
+  FireResultSchema,
   RerunAcceptedSchema,
+  RerunFromActivityRequestSchema,
+  RerunRequestSchema,
   RunAnnotationsResponseSchema,
   RunCancelAcceptedSchema,
   RunDetailSchema,
@@ -16,6 +19,7 @@ import {
   RunEventSchema,
   type CompleteExternalWaitBody,
   type PendingExternalWait,
+  type FireResult,
   type RerunAccepted,
   type RunCancelAccepted,
   type Run,
@@ -379,6 +383,48 @@ export function rerunFromFailed(id: string, signal?: AbortSignal): Promise<Rerun
   return apiFetch(`/api/runs/${encodeURIComponent(id)}/rerun-from-failed`, {
     method: 'POST',
     schema: RerunAcceptedSchema,
+    signal,
+  });
+}
+
+/**
+ * #1484 OR35 M4 — rerun `id` from `activityId`
+ * (`POST /api/runs/:id/rerun-from-activity`): that activity and everything
+ * after it run again, on the work the run did before it. Same params and
+ * version, like a rerun from failed, and the same `202 { runId }` and `409`
+ * refusals, plus one for an activity the version that ran does not have.
+ */
+export function rerunFromActivity(
+  id: string,
+  activityId: string,
+  signal?: AbortSignal,
+): Promise<RerunAccepted> {
+  return apiFetch(`/api/runs/${encodeURIComponent(id)}/rerun-from-activity`, {
+    method: 'POST',
+    body: RerunFromActivityRequestSchema.parse({ activityId }),
+    schema: RerunAcceptedSchema,
+    signal,
+  });
+}
+
+/**
+ * #1484 OR35 M4 — the plain Rerun (`POST /api/runs/:id/rerun`): a fresh run of
+ * the version that ran, with its params, and `params` over them when given.
+ *
+ * Resolves with the launcher's `FireResult`, as the editor's Run does: `started`
+ * names the new run; `skipped` says why nothing started (the pipeline's cap).
+ * A refusal (ended? archived? a param that will not resolve) is an `ApiError`
+ * with the server's own sentence.
+ */
+export function rerunRun(
+  id: string,
+  params?: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<FireResult> {
+  return apiFetch(`/api/runs/${encodeURIComponent(id)}/rerun`, {
+    method: 'POST',
+    body: RerunRequestSchema.parse(params === undefined ? {} : { params }),
+    schema: FireResultSchema,
     signal,
   });
 }

@@ -1,6 +1,6 @@
 import { requiredConnectorCells } from './connector-cells.js';
 import { copyEndpoints } from './copy-endpoints.js';
-import { dynamicFields } from './dynamic-fields.js';
+import { dynamicFields, LITERAL_ONLY_CELLS } from './dynamic-fields.js';
 
 /**
  * #1574 OR39 — every matrix cell id, in one place, for the ADF parity doc to
@@ -53,6 +53,8 @@ export function copyCellIds(): string[] {
   return [
     ...sources.flatMap((s) => sinks.map((t) => `copy/${s}→${t}`)),
     ...sinks.map((t) => `copy/parallel→${t}`),
+    // #1600 OR41 C2b — Inline rows, read by no store, into every sink.
+    ...sinks.map((t) => `copy/inline→${t}`),
   ];
 }
 
@@ -62,6 +64,7 @@ export function allCellIds(): Map<string, string> {
   for (const id of requiredConnectorCells()) ids.set(id, CELL_FILES.connector);
   for (const id of copyCellIds()) ids.set(id, CELL_FILES.copy);
   for (const f of dynamicFields()) ids.set(`dynamic/${f}`, CELL_FILES.dynamic);
+  for (const f of Object.keys(LITERAL_ONLY_CELLS)) ids.set(`dynamic/${f}`, CELL_FILES.dynamic);
   for (const name of CONTROL_CELL_NAMES) ids.set(`control/${name}`, CELL_FILES.control);
   return ids;
 }

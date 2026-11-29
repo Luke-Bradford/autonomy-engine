@@ -612,3 +612,13 @@ export function restoreConfirmMessage({
     'Every existing version is kept — nothing is overwritten or deleted.'
   );
 }
+
+/**
+ * #1573 OR38 S2 — the version "Compare with…" starts on: the one saved just before, or for
+ * the first version, the one after it.
+ */
+export function defaultCompareWith(entries: readonly VersionEntry[], version: number): number {
+  const others = entries.map((e) => e.version).filter((v) => v !== version);
+  const before = others.filter((v) => v < version);
+  return before.length > 0 ? Math.max(...before) : Math.min(...others);
+}

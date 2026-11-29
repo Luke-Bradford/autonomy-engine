@@ -55,16 +55,19 @@ export const LOOKUP_OVER_LIMIT_OPTIONS = optionTitles(lookupOverLimitSchema, {
 export const lookupConfigSchema = z.object({
   firstRowOnly: presented(z.boolean().default(false), {
     title: 'First row only',
+    dynamic: true,
     description: 'Returns one row, as firstRow. Off returns every row, as rows.',
   }),
   // #1600 C7d — a node may ask for up to ADF's 5000; the run is held to the
   // workspace's Lookup max rows (Settings) as well, whichever is lower.
   maxRows: presented(z.number().int().min(1).max(LOOKUP_ROW_CEILING_MAX).default(LOOKUP_ROW_CAP), {
     title: 'Max rows',
+    dynamic: true,
     description: `Held to the workspace's Lookup max rows in Settings (${LOOKUP_ROW_CAP} unless changed). Not used with First row only.`,
   }),
   overLimit: presented(lookupOverLimitSchema.default('truncate'), {
     title: 'When over the limit',
+    dynamic: true,
     description: 'More than Max rows, or more data than a lookup may hold.',
     options: LOOKUP_OVER_LIMIT_OPTIONS,
   }),

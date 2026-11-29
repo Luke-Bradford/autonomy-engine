@@ -11,7 +11,11 @@ import { presented, singleLine } from '../schemas/field-presentation.js';
 
 /** A UTC instant (`2026-10-13T00:00:00Z`). A `${}` is checked at dispatch instead. */
 export const instant = (title: string, description: string) =>
-  presented(singleLine(z.iso.datetime({ offset: true })).optional(), { title, description });
+  presented(singleLine(z.iso.datetime({ offset: true })).optional(), {
+    title,
+    description,
+    dynamic: true,
+  });
 
 /** A `${}` value is decided at dispatch, so a save-time rule skips it. */
 const literal = (v: unknown): v is string => typeof v === 'string' && !v.includes('${');

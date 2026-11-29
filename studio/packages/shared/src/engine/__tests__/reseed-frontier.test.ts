@@ -451,3 +451,93 @@ describe('RS4 — reseedFrontier: a copied call node links the child run that pr
     expect(r.childLinks).toEqual([]);
   });
 });
+
+describe('#1484 OR35 M4 — reseedFrontier from a chosen activity', () => {
+  const ok = { status: 'success' as const };
+
+  it('a→b→c, all succeeded, from b copies {a} and re-runs b and c', () => {
+    const eng = engine(
+      [node('a'), node('b'), node('c')],
+      [edge('a', 'b', 'success'), edge('b', 'c', 'success')],
+    );
+    const r = eng.reseedFrontier(
+      state({ nodes: { a: 'success', b: 'success', c: 'success' }, ...ok }),
+      { from: 'b' },
+    );
+    expect(r.frontier).toEqual(['a']);
+  });
+
+  it('keeps a successful side branch that is not downstream of the chosen activity', () => {
+    // a → b, a → c → d: rerunning b leaves c and d alone.
+    const eng = engine(
+      [node('a'), node('b'), node('c'), node('d')],
+      [edge('a', 'b', 'success'), edge('a', 'c', 'success'), edge('c', 'd', 'success')],
+    );
+    const r = eng.reseedFrontier(
+      state({ nodes: { a: 'success', b: 'success', c: 'success', d: 'success' }, ...ok }),
+      { from: 'b' },
+    );
+    expect(r.frontier).toEqual(['a', 'c', 'd']);
+  });
+
+  it('re-runs a join downstream of the chosen activity even when its other input is copied', () => {
+    const eng = engine(
+      [node('a'), node('b'), node('j')],
+      [edge('a', 'j', 'success'), edge('b', 'j', 'success')],
+    );
+    const r = eng.reseedFrontier(
+      state({ nodes: { a: 'success', b: 'success', j: 'success' }, ...ok }),
+      { from: 'b' },
+    );
+    expect(r.frontier).toEqual(['a']);
+  });
+
+  it('re-runs a node downstream by an edge that was not taken in the source run', () => {
+    // b's failure path h was skipped in R1, but the rerun of b may take it.
+    const eng = engine(
+      [node('a'), node('b'), node('h'), node('k')],
+      [edge('a', 'b', 'success'), edge('b', 'h', 'failure'), edge('a', 'k', 'success')],
+    );
+    const r = eng.reseedFrontier(
+      state({ nodes: { a: 'success', b: 'success', h: 'skipped', k: 'success' }, ...ok }),
+      { from: 'b' },
+    );
+    expect(r.frontier).toEqual(['a', 'k']);
+  });
+
+  it('an activity inside a container re-runs the whole container and its downstream', () => {
+    const eng = engine(
+      [node('a'), node('inner'), node('after')],
+      [edge('a', 'loop', 'success'), edge('loop', 'after', 'success')],
+      [{ id: 'loop', kind: 'foreach', children: ['inner'], items: '[1]' } as Container],
+    );
+    const r = eng.reseedFrontier(
+      state({
+        nodes: { a: 'success', inner: 'success', after: 'success' },
+        containers: { loop: cs('success') },
+        ...ok,
+      }),
+      { from: 'inner' },
+    );
+    expect(r.frontier).toEqual(['a']);
+    expect(r.copiedContainers).toEqual({});
+  });
+
+  it('a chosen container re-runs itself and its downstream', () => {
+    const eng = engine(
+      [node('a'), node('inner'), node('after')],
+      [edge('a', 'loop', 'success'), edge('loop', 'after', 'success')],
+      [{ id: 'loop', kind: 'foreach', children: ['inner'], items: '[1]' } as Container],
+    );
+    const r = eng.reseedFrontier(
+      state({
+        nodes: { a: 'success', inner: 'success', after: 'success' },
+        containers: { loop: cs('success') },
+        ...ok,
+      }),
+      { from: 'loop' },
+    );
+    expect(r.frontier).toEqual(['a']);
+    expect(r.copiedContainers).toEqual({});
+  });
+});

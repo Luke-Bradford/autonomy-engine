@@ -189,6 +189,24 @@ describe('datasets routes', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  // #1600 OR41 C2b — Inline rows live in a Copy node, in no store.
+  it('refuses a saved dataset of kind inline, on create and on patch', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/datasets',
+      payload: { ...body, kind: 'inline', config: { content: '[]' } },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toMatch(/Inline rows are written in a Copy activity/);
+    const created = await app.inject({ method: 'POST', url: '/api/datasets', payload: body });
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/api/datasets/${created.json<{ id: string }>().id}`,
+      payload: { kind: 'inline' },
+    });
+    expect(patched.statusCode).toBe(400);
+  });
+
   // #2 L13b — the recorded Zod gotcha: `.default([])` applies even through
   // `.partial()`, so a PATCH that omits `parameters` must NOT reset the stored
   // allowlist. This is the failure that would permanently break every pipeline

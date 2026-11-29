@@ -146,6 +146,7 @@ export const getMetadataConfigSchema = z
     // dispatch by `getMetadataKindIssue`.
     path: presented(singleLine(z.string()).min(1).optional(), {
       title: 'File or folder path',
+      dynamic: true,
       description:
         "Absolute, or relative to the connection's first allowed folder. Leave empty to read a delimited or Excel dataset chosen as Source dataset instead.",
     }),
@@ -153,16 +154,19 @@ export const getMetadataConfigSchema = z
     // which outputs are filled, and stay literal as ADF's checkbox grid does.
     fieldList: presented(z.array(fieldSchema).min(1, 'tick at least one field'), {
       title: 'Field list',
+      dynamic: true,
       description:
         "Each ticked field fills the output of the same name; the rest are null. With Exists ticked, a missing path or dataset file gives false instead of failing. A file's Structure and Column count are read through its dataset.",
       options: GET_METADATA_FIELD_TITLES,
     }),
     childFilter: presented(singleLine(z.string()).min(1).default('*'), {
       title: 'Filter',
+      dynamic: true,
       description: 'Child items whose name matches this wildcard (* and ?).',
     }),
     childType: presented(childTypeSchema.default('all'), {
       title: 'Child entries',
+      dynamic: true,
       description: 'Which entries Child items lists. All includes links and other entries too.',
       options: optionTitles(childTypeSchema, {
         all: 'All',
@@ -173,6 +177,7 @@ export const getMetadataConfigSchema = z
     // C8e. Off by default: the lowered `file_list` (C8b) never recursed.
     recursive: presented(z.boolean().default(false), {
       title: 'Include subfolders',
+      dynamic: true,
       description:
         "Also lists every subfolder's contents, each named by its path, e.g. 2026/a.csv.",
     }),
@@ -186,6 +191,7 @@ export const getMetadataConfigSchema = z
     ),
     waitUntil: presented(waitUntilSchema.default('off'), {
       title: 'Wait until',
+      dynamic: true,
       description:
         "Check the path, or the Source dataset's file or table, again on a timer until this holds, then read the ticked fields (ADF's Validation). A missing file, folder or table counts as not yet, and a table is not empty once it has a row. The run waits without holding a worker.",
       options: optionTitles(waitUntilSchema, {
@@ -197,6 +203,7 @@ export const getMetadataConfigSchema = z
     }),
     minimumSize: presented(z.number().int().min(1).optional(), {
       title: 'Minimum bytes',
+      dynamic: true,
       description:
         'The file must be at least this many bytes. A folder at the path fails the node.',
     }),
@@ -204,6 +211,7 @@ export const getMetadataConfigSchema = z
       z.number().int().min(1).max(86_400).default(WAIT_UNTIL_CHECK_EVERY_DEFAULT),
       {
         title: 'Check every (seconds)',
+        dynamic: true,
         description: "Seconds between checks. ADF's Sleep, default 10.",
       },
     ),
@@ -211,6 +219,7 @@ export const getMetadataConfigSchema = z
       z.number().int().min(1).max(WAIT_UNTIL_GIVE_UP_MAX).default(WAIT_UNTIL_GIVE_UP_DEFAULT),
       {
         title: 'Give up after (seconds)',
+        dynamic: true,
         description: `Fail the node if the condition still does not hold this long after the first check. ADF's Timeout, default 43200 (12 hours), at most 7 days and ${MAX_WAIT_UNTIL_CHECKS} checks.`,
       },
     ),

@@ -130,11 +130,13 @@ const scriptInputShape = <B extends z.ZodType>(bindValue: B) =>
     .object({
       runAsOneTransaction: presented(z.boolean().default(false), {
         title: 'Run as one transaction',
+        dynamic: true,
         description:
           'Runs every block in one transaction, so a failure undoes them all. Off, each block commits as it finishes, and a failure leaves the blocks before it applied.',
       }),
       captureResultSets: presented(scriptCaptureSchema.default('firstRows'), {
         title: 'Capture result sets',
+        dynamic: true,
         description:
           "How many of each Query block's rows its result set keeps, up to 1 MiB across the script. Every row is still counted in rowCount.",
         options: optionTitles(scriptCaptureSchema, {
@@ -145,6 +147,7 @@ const scriptInputShape = <B extends z.ZodType>(bindValue: B) =>
       // C10b-2b — ADF's `logSettings` (absent is logging off); PostgreSQL only.
       captureMessages: presented(z.boolean().default(false), {
         title: 'Capture messages',
+        dynamic: true,
         description:
           "Keeps the server's notices and warnings (RAISE NOTICE) in outputLogs, up to 1 MiB, when the script succeeds. A failed script writes them to its run log.",
       }),
@@ -154,6 +157,7 @@ const scriptInputShape = <B extends z.ZodType>(bindValue: B) =>
         z.number().int().positive().max(SCRIPT_MAX_BLOCK_TIMEOUT_SECONDS).optional(),
         {
           title: 'Timeout per block',
+          dynamic: true,
           unit: 'seconds',
           description:
             "Limits each statement the script runs: every block, and its BEGIN and COMMIT. Blank uses the connection's Statement timeout (30 s unless set there); a longer value has no effect.",
@@ -212,6 +216,9 @@ const scriptInputShape = <B extends z.ZodType>(bindValue: B) =>
           .max(SCRIPT_MAX_BLOCKS),
         {
           title: 'Script blocks',
+          dynamic: {
+            literalOnly: "SQL stays literal. Give its values in each block's parameters.",
+          },
           description:
             'Run in order on the connection. A Query block returns rows; a Non-query block changes data or schema.',
         },

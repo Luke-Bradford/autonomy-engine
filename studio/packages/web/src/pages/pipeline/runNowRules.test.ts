@@ -6,6 +6,7 @@ import {
   debugDisabledReason,
   debugStartedText,
   runDisabledReason,
+  rerunRows,
   runNowRows,
   runTitle,
 } from './runNowRules';
@@ -23,6 +24,17 @@ describe('runNowRows', () => {
       city: 'Leeds',
       count: '',
       dry: 'false',
+      opts: '{"a":1}',
+    });
+  });
+});
+
+describe('rerunRows (#1484 OR35 M4)', () => {
+  it("shows the run's own values over the defaults, and a default where the run set none", () => {
+    expect(rerunRows(params, { count: 3, dry: true, dropped: 'x' })).toEqual({
+      city: 'Leeds',
+      count: '3',
+      dry: 'true',
       opts: '{"a":1}',
     });
   });

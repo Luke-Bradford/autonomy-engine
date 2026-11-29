@@ -28,6 +28,7 @@ import type { createCanvasStore } from './canvasStore';
 import { ConnectionTables } from './ConnectionTables';
 import { ReadFormat } from './ReadFormat';
 import { SourcePreview } from './SourcePreview';
+import { PickableInput } from './PickableInput';
 import { DraftNumberField } from './DraftNumberField';
 import { parseTimeoutSeconds } from '../triggers/formFields';
 import {
@@ -49,6 +50,7 @@ const USE_LABELS: Record<Use, string> = {
   table: 'Table',
   query: 'Query',
   delimited: 'File (delimited text)',
+  inline: 'Inline rows',
 };
 
 const PARAM_COLUMNS = bindColumns(true);
@@ -62,6 +64,7 @@ const FIELDS: Record<InlineDatasetKind, ReadonlyMap<string, ConfigField>> = {
   table: fieldsOf('table'),
   query: fieldsOf('query'),
   delimited: fieldsOf('delimited'),
+  inline: fieldsOf('inline'),
 };
 
 function fieldsOf(kind: InlineDatasetKind): ReadonlyMap<string, ConfigField> {
@@ -145,7 +148,7 @@ export function InlineSourceEditor({
         label="Use"
         about={{
           name: 'Use',
-          note: 'Saved dataset binds a dataset from Manage. Table and Query read the source connection directly, with no saved dataset.',
+          note: 'Saved dataset binds a dataset from Manage. Table, Query and File read the source connection directly, with no saved dataset. Inline rows are written here, as JSON, and read from no connection.',
         }}
       >
         {(id, describedBy) => (
@@ -182,6 +185,9 @@ export function InlineSourceEditor({
       )}
       {inline?.kind === 'delimited' && (
         <DelimitedFields inline={inline} write={write} connectionId={connectionId} />
+      )}
+      {inline?.kind === 'inline' && (
+        <InlineRowsFields inline={inline} write={write} picker={picker} />
       )}
       {mismatch !== null && (
         <p className="contract-advisory" role="status">
@@ -504,6 +510,55 @@ function QueryFields({
     </>
   );
 }
+
+/**
+ * #1600 OR41 C2b — Inline rows: the rows themselves, a JSON array of objects,
+ * with ⓕ so an earlier activity's rows can be copied (`${nodes.x.output.rows}`).
+ * Save checks literal rows (`inlineRowsContentIssue`); dynamic rows are checked
+ * when the run resolves them.
+ */
+function InlineRowsFields({
+  inline,
+  write,
+  picker,
+}: {
+  inline: InlineDataset;
+  write: (next: InlineDataset, coalesceKey?: string) => void;
+  picker: FieldPicker | undefined;
+}) {
+  const f = field('inline', 'content');
+  const title = configFieldTitle(f);
+  return (
+    <PickableInput
+      value={text(inline.config['content'])}
+      onChange={(content) => write({ kind: 'inline', config: { content } }, 'content')}
+      placeholder='[{"id": 1, "name": "Ada"}]'
+      picker={picker}
+      pickerName={title}
+      target={INLINE_ROWS_TARGET}
+      about={about(f)}
+      required
+    >
+      <span>
+        {title}
+        <RequiredMark />
+      </span>
+    </PickableInput>
+  );
+}
+
+/** Where the ⓕ flyout places Inline rows' content. */
+const INLINE_ROWS_TARGET: PickerTarget = {
+  place: (n, v) => {
+    const source = n.inlineDatasets?.source;
+    if (source === undefined) return n;
+    return {
+      ...n,
+      inlineDatasets: { source: { ...source, config: { ...source.config, content: v } } },
+    };
+  },
+  baseline: 'stored',
+};
 
 /** Where the ⓕ flyout places a bind value: the inline source's `parameters`, by its stored name. */
 function bindTarget(name: string): PickerTarget {

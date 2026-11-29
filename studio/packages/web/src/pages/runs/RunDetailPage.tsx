@@ -8,17 +8,31 @@ import {
   useState,
 } from 'react';
 import { computeRunUsage, TERMINAL_RUN_ROW_STATUS } from '@autonomy-studio/shared';
-import type { PipelineVersion, Run, RunStatus } from '@autonomy-studio/shared';
+import type { PipelineVersion, RerunKind, Run, RunStatus } from '@autonomy-studio/shared';
 import { useNavigate } from 'react-router';
 import { useStore } from 'zustand';
 import { uiStore } from '../../stores/uiStore';
 import { useLatestSearchParams } from '../../lib/useLatestSearchParams';
-import { cancelRun, getRun, getRunDetail, rerunFromFailed } from '../../api/runs';
+import {
+  cancelRun,
+  getRun,
+  getRunDetail,
+  rerunFromActivity,
+  rerunFromFailed,
+  rerunRun,
+} from '../../api/runs';
 import { messageOf } from '../../api/client';
 import { owesCallback } from './externalWaits';
 import { PendingCallbacks } from './PendingCallbacks';
-import { canRerunFromFailed, RERUN_COST_WARNING } from './rerunAction';
+import {
+  canRerun,
+  canRerunFromFailed,
+  RERUN_COST_WARNING,
+  rerunActivityOptions,
+  rerunFromActivityQuestion,
+} from './rerunAction';
 import { RerunHistory } from './RerunHistory';
+import { RerunParamsPanel } from '../pipeline/RunNowPanel';
 import { canCancelRun, cancelConfirmMessage } from './cancelAction';
 import { runDetailPath } from './runPath';
 import { useRunStream, type StreamPhase } from './useRunStream';
@@ -124,8 +138,12 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const [names, setNames] = useState<RunHeaderNames | null>(null);
   useShellLabel(names?.pipeline ? `${names.pipeline} · run ${shortId(runId)}` : undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [rerunning, setRerunning] = useState(false);
+  /* Which rerun this mount has in flight, if any: one at a time, so both
+     buttons wait while either request is open. */
+  const [rerunning, setRerunning] = useState<RerunKind | null>(null);
   const [rerunError, setRerunError] = useState<string | null>(null);
+  /* #1484 OR35 M4 — whether the Rerun with params… form is open. */
+  const [paramsOpen, setParamsOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [confirm, confirmDialog] = useConfirm();
@@ -179,8 +197,8 @@ export function RunDetailPage({ runId }: { runId: string }) {
    * disabled with nothing said.
    */
   const onRerun = async () => {
-    if (rerunning) return;
-    setRerunning(true);
+    if (rerunning !== null) return;
+    setRerunning('from_failed');
     setRerunError(null);
     try {
       const { runId: newRunId } = await rerunFromFailed(runId);
@@ -188,7 +206,57 @@ export function RunDetailPage({ runId }: { runId: string }) {
     } catch (err: unknown) {
       if (!live.current) return;
       setRerunError(messageOf(err));
-      setRerunning(false);
+      setRerunning(null);
+    }
+  };
+
+  /**
+   * #1484 OR35 M4 — the plain Rerun: a fresh run of the version that ran, with
+   * its params. The same settle rules as `onRerun` above. It answers a
+   * `FireResult`, so a `skipped` (the pipeline is at its cap) is said with the
+   * server's reason, as a refusal is, and the button comes back.
+   */
+  const onRerunFull = async () => {
+    if (rerunning !== null) return;
+    setRerunning('full');
+    setRerunError(null);
+    try {
+      const result = await rerunRun(runId);
+      if (!live.current) return;
+      if (result.outcome === 'started' && result.runId !== undefined) {
+        void navigate(runDetailPath(result.runId));
+        return;
+      }
+      setRerunError(result.reason ?? 'The rerun did not start.');
+      setRerunning(null);
+    } catch (err: unknown) {
+      if (!live.current) return;
+      setRerunError(messageOf(err));
+      setRerunning(null);
+    }
+  };
+
+  /**
+   * #1484 OR35 M4 — rerun from the activity picked in the header. Asked first,
+   * since it reruns paid work; then the same settle rules as `onRerun`.
+   */
+  const onRerunFromActivity = async (activityId: string, label: string) => {
+    if (rerunning !== null) return;
+    const ok = await confirm({
+      message: rerunFromActivityQuestion(label),
+      confirmLabel: 'Rerun from here',
+      tone: 'primary',
+    });
+    if (!ok || !live.current) return;
+    setRerunning('from_activity');
+    setRerunError(null);
+    try {
+      const { runId: newRunId } = await rerunFromActivity(runId, activityId);
+      if (live.current) void navigate(runDetailPath(newRunId));
+    } catch (err: unknown) {
+      if (!live.current) return;
+      setRerunError(messageOf(err));
+      setRerunning(null);
     }
   };
 
@@ -424,6 +492,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
   ]);
   /* A container has no node label, so the banner names one by its container
      label, as the editor does. */
+  const rerunOptions = useMemo(() => (doc === null ? [] : rerunActivityOptions(doc)), [doc]);
   const containerNames = useMemo(
     () => (doc === null ? null : containerLabels(doc.containers)),
     [doc],
@@ -691,6 +760,66 @@ export function RunDetailPage({ runId }: { runId: string }) {
         counting={countingLive}
         actions={
           <>
+            {/* #1484 OR35 M4 — the plain Rerun, on any run that has ended. */}
+            {canRerun(status) && (
+              <button
+                type="button"
+                onClick={() => void onRerunFull()}
+                disabled={rerunning !== null}
+              >
+                {rerunning === 'full' ? 'Starting rerun…' : 'Rerun'}
+              </button>
+            )}
+            {/* #1484 OR35 M4 — Rerun with params…: the same rerun, with the
+                values edited first. Only where the version that ran takes
+                params; the form opens under the button and moves nothing. */}
+            {canRerun(status) && run !== null && doc !== null && doc.params.length > 0 && (
+              <span className="run-now-anchor">
+                <button
+                  type="button"
+                  aria-expanded={paramsOpen}
+                  disabled={rerunning !== null}
+                  onClick={() => setParamsOpen((o) => !o)}
+                >
+                  Rerun with params…
+                </button>
+                {paramsOpen && (
+                  <RerunParamsPanel
+                    runId={runId}
+                    params={doc.params}
+                    sourceParams={run.params}
+                    onClose={() => setParamsOpen(false)}
+                    onStarted={(newRunId) => {
+                      if (live.current) void navigate(runDetailPath(newRunId));
+                    }}
+                  />
+                )}
+              </span>
+            )}
+            {/* #1484 OR35 M4 — Rerun from activity…, on any run that has ended
+                and whose version resolved. A select so the header stays one
+                band; picking asks first, then the value goes back to the
+                placeholder. */}
+            {canRerun(status) && rerunOptions.length > 0 && (
+              <select
+                aria-label="Rerun from activity"
+                value=""
+                disabled={rerunning !== null}
+                onChange={(e) => {
+                  const picked = rerunOptions.find((o) => o.id === e.target.value);
+                  if (picked !== undefined) void onRerunFromActivity(picked.id, picked.label);
+                }}
+              >
+                <option value="">
+                  {rerunning === 'from_activity' ? 'Starting rerun…' : 'Rerun from activity…'}
+                </option>
+                {rerunOptions.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            )}
             {/* RS2 — the rerun action, offered only on a run that FAILED. The
                 spec's cost warning is the button's accessible description and
                 its `?` help (#1484 principle 1: explanations live in help, not
@@ -700,10 +829,10 @@ export function RunDetailPage({ runId }: { runId: string }) {
                 <button
                   type="button"
                   onClick={() => void onRerun()}
-                  disabled={rerunning}
+                  disabled={rerunning !== null}
                   aria-describedby="rerun-cost-warning"
                 >
-                  {rerunning ? 'Starting rerun…' : 'Rerun from failed'}
+                  {rerunning === 'from_failed' ? 'Starting rerun…' : 'Rerun from failed'}
                 </button>
                 <HelpDisclosure
                   label="About rerunning from the failure"

@@ -5,7 +5,7 @@ import { LOOKUP_OVER_LIMIT_OPTIONS, lookupOverLimitSchema } from './lookup-confi
 // #1396 — the human labels the node panel shows. Built per field (each call
 // returns a fresh instance), so no two activities share a tagged schema.
 const filePath = (title: string, description: string) =>
-  presented(singleLine(z.string()).min(1), { title, description });
+  presented(singleLine(z.string()).min(1), { title, description, dynamic: true });
 const IN_ROOTS = "Must sit inside one of the connection's allowed folders.";
 
 /**
@@ -35,6 +35,7 @@ export const fileReadConfigSchema = z.object({
   path: filePath('File path', IN_ROOTS),
   overLimit: presented(lookupOverLimitSchema.default('fail'), {
     title: 'When over the limit',
+    dynamic: true,
     description:
       "A file larger than the connection's Largest file read. Fails unless set to Truncate and warn.",
     options: LOOKUP_OVER_LIMIT_OPTIONS,
@@ -46,6 +47,7 @@ export const fileWriteConfigSchema = z.object({
   path: filePath('File path', IN_ROOTS),
   content: presented(z.string(), {
     title: 'Content',
+    dynamic: true,
   }),
 });
 

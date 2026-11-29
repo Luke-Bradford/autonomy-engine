@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Node, RefSuggestion } from '@autonomy-studio/shared';
 import { Toolbar } from '../../lib/PageHeader';
 import { CheckboxField } from '../../lib/form/CheckboxField';
@@ -6,9 +6,11 @@ import {
   configFieldTitle,
   fieldSize,
   describeNumberRule,
+  dynamicState,
   emptyControlValue,
   enumDefaultLabel,
   enumOptionLabel,
+  isExpressionInput,
   isRowKind,
   isRowList,
   numberKeypad,
@@ -225,6 +227,7 @@ export function ConfigFieldControl({
   target,
   validation,
   actions,
+  headExtra,
 }: {
   field: ConfigField;
   value: FieldInput;
@@ -253,6 +256,11 @@ export function ConfigFieldControl({
    * columns*), in the list's toolbar beside its Add button. Ignored elsewhere.
    */
   actions?: ReactNode;
+  /**
+   * #1573 S3 — drawn after the `?` in the label's head row: the ƒx toggle of
+   * the typed field this text control stands in for, while it is in ƒx mode.
+   */
+  headExtra?: ReactNode;
 }) {
   const shown = name ?? field.name;
   // A cell's `name` already says where it sits; only a top-level field is titled.
@@ -275,11 +283,17 @@ export function ConfigFieldControl({
   // the key, or just a rule its error line states on a bad value, was noise.
   // Where there is a note it still leads with the rule and ends with the key.
   const description = titled?.description;
+  // #1573 S3 — ADF's "Add dynamic content", as the catalog declares it for
+  // this field. A cell follows its row list, which has no toggle.
+  const dynamic = cell ? null : dynamicState(field);
+  const literalOnly = dynamic?.dynamic === false ? dynamic.reason : undefined;
   const hintBody =
-    description === undefined ? null : (
+    description === undefined && literalOnly === undefined ? null : (
       <>
         {rule !== null && <>{rule}. </>}
-        {description} <code>{field.name}</code>
+        {description !== undefined && <>{description} </>}
+        {literalOnly !== undefined && <>Literal only: {literalOnly} </>}
+        <code>{field.name}</code>
       </>
     );
   // With no `?`, a titled label still carries its key, on hover.
@@ -327,6 +341,19 @@ export function ConfigFieldControl({
     functionOptions,
   } = useCaretInsert<HTMLInputElement | HTMLTextAreaElement>();
   const text = typeof value === 'string' ? value : '';
+  // #1573 S3 — ƒx mode: on when the toggle is pressed, or when the field holds
+  // `${}` text (stored, or put back by Reset), the derived-state pattern below.
+  const [fx, setFx] = useState(() => dynamic?.dynamic === true && isExpressionInput(value));
+  if (!fx && dynamic?.dynamic === true && isExpressionInput(value)) setFx(true);
+  // The swap remounts the head row, so a pressed toggle would drop focus to
+  // the page: it is put back on the toggle, from where Tab reaches the box.
+  const fxRef = useRef<HTMLButtonElement>(null);
+  const refocusFx = useRef(false);
+  useEffect(() => {
+    if (!refocusFx.current) return;
+    refocusFx.current = false;
+    fxRef.current?.focus();
+  }, [fx]);
   const [sawLineBreak, setSawLineBreak] = useState(false);
   // React's derived-state pattern: latch during render, never un-latch. A
   // render-phase set re-renders BEFORE anything commits, so a value that
@@ -340,6 +367,60 @@ export function ConfigFieldControl({
   const unit = !cell && (field.kind === 'number' || oneLine) ? field.label?.unit : undefined;
   const shownLabel =
     unit === undefined ? label : <UnitLabel title={field.label?.title ?? field.name} unit={unit} />;
+
+  // #1573 S3 — the ƒx toggle, named for its field so each one is reachable.
+  // Pressed, it swaps the typed control for one line of `${}` text with the
+  // reference picker; released, the field is emptied back to its literal
+  // control. A literal-only field's is disabled, its reason in the `?`.
+  const fxToggle =
+    dynamic === null || isRowKind(field.kind) ? undefined : (
+      <button
+        type="button"
+        ref={fxRef}
+        className="fx-toggle"
+        aria-label={`Dynamic content for ${label}`}
+        aria-pressed={fx}
+        disabled={!dynamic.dynamic}
+        title={
+          dynamic.dynamic
+            ? fx
+              ? 'Use a literal value'
+              : 'Add dynamic content'
+            : `Literal only: ${dynamic.reason}`
+        }
+        onClick={() => {
+          refocusFx.current = true;
+          setFx(!fx);
+          onChange(fx ? emptyControlValue(field) : typeof value === 'string' ? value : '');
+        }}
+      >
+        ƒx
+      </button>
+    );
+  const headHelp =
+    fxToggle === undefined && headExtra === undefined ? (
+      help
+    ) : (
+      <>
+        {help}
+        {fxToggle}
+        {headExtra}
+      </>
+    );
+
+  if (fx && dynamic?.dynamic === true) {
+    return (
+      <ConfigFieldControl
+        field={{ ...field, kind: 'text', singleLine: true }}
+        value={text}
+        onChange={onChange}
+        {...(picker === undefined ? {} : { picker })}
+        {...(target === undefined ? {} : { target })}
+        {...(validation === undefined ? {} : { validation })}
+        headExtra={fxToggle}
+      />
+    );
+  }
 
   if (isRowKind(field.kind)) {
     return (
@@ -372,6 +453,7 @@ export function ConfigFieldControl({
         onChange={onChange}
         {...(hintBody === null ? {} : { about: hintBody, noteId: hintId })}
         {...(describedBy === undefined ? {} : { describedBy })}
+        {...(fxToggle === undefined ? {} : { after: fxToggle })}
       />
     );
   }
@@ -422,7 +504,7 @@ export function ConfigFieldControl({
     return (
       <LabelledControl
         className="config-field"
-        help={help}
+        help={headHelp}
         label={
           <>
             {seen(label)}
@@ -471,7 +553,7 @@ export function ConfigFieldControl({
     return (
       <LabelledControl
         className="config-field"
-        help={help}
+        help={headHelp}
         label={
           <>
             {seen(numberField ? shownLabel : `${label} — number`)}
@@ -514,7 +596,7 @@ export function ConfigFieldControl({
   return (
     <LabelledControl
       className="config-field"
-      help={help}
+      help={headHelp}
       label={
         <>
           {seen(format === null ? shownLabel : `${label} — ${format}`)}

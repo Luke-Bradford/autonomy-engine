@@ -45,6 +45,7 @@ describe('VersionHistoryPanel', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -66,6 +67,7 @@ describe('VersionHistoryPanel', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -90,6 +92,7 @@ describe('VersionHistoryPanel', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -105,6 +108,7 @@ describe('VersionHistoryPanel', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -123,6 +127,7 @@ describe('VersionHistoryPanel', () => {
         onPreview={onPreview}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -144,6 +149,7 @@ describe('VersionHistoryPanel', () => {
         onPreview={onPreview}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -163,6 +169,7 @@ describe('VersionHistoryPanel', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -182,6 +189,7 @@ describe('VersionHistoryPanel — the column (#1475 OR27)', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={onClose}
       />,
     );
@@ -197,6 +205,7 @@ describe('VersionHistoryPanel — the column (#1475 OR27)', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={onClose}
       />,
     );
@@ -217,6 +226,7 @@ describe('VersionHistoryPanel — the column (#1475 OR27)', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -237,6 +247,7 @@ describe('VersionHistoryPanel — the active tag (#979)', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -255,6 +266,7 @@ describe('VersionHistoryPanel — the active tag (#979)', () => {
         onPreview={vi.fn()}
         pipelineName="Demo"
         onClone={vi.fn()}
+        onCompare={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -497,6 +509,7 @@ describe('VersionHistoryPanel — Clone vN as new pipeline (#1569 OR37)', () => 
           onPreview={vi.fn()}
           pipelineName="Demo"
           onClone={onClone}
+          onCompare={vi.fn()}
           onClose={vi.fn()}
         />
       </MemoryRouter>,
@@ -567,5 +580,72 @@ describe('VersionHistoryPanel — Clone vN as new pipeline (#1569 OR37)', () => 
     const item = await chooseRowAction(user, 'v1', 'Clone v1 as new pipeline…');
     expect(item).not.toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('textbox', { name: 'New pipeline name' })).toBeInTheDocument();
+  });
+});
+
+describe('VersionHistoryPanel — Compare with… (#1573 OR38 S2)', () => {
+  function renderPanel(entries: VersionEntry[], onCompare = vi.fn()) {
+    render(
+      <MemoryRouter>
+        <VersionHistoryPanel
+          entries={entries}
+          previewing={null}
+          locked={null}
+          onPreview={vi.fn()}
+          pipelineName="Demo"
+          onClone={vi.fn()}
+          onCompare={onCompare}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    return onCompare;
+  }
+  const three = () => [
+    entry({ id: 'plv_3', version: 3, isHead: true }),
+    entry({ id: 'plv_2', version: 2 }),
+    entry({ id: 'plv_1', version: 1 }),
+  ];
+
+  it('starts on the version saved before, compares the one picked, and hands focus back to the ⋯', async () => {
+    const user = userEvent.setup();
+    const onCompare = renderPanel(three());
+
+    await chooseRowAction(user, 'v3', 'Compare with…');
+    const other = screen.getByRole('combobox', { name: 'Compare v3 with' });
+    expect(other).toHaveValue('2');
+    expect(other).toHaveFocus();
+    expect(
+      within(other)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['v2', 'v1']);
+    await user.selectOptions(other, '1');
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
+
+    expect(onCompare).toHaveBeenCalledTimes(1);
+    const [version, picked, returnFocus] = onCompare.mock.calls[0] as [number, number, () => void];
+    expect([version, picked]).toEqual([3, 1]);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    returnFocus();
+    expect(screen.getByRole('button', { name: 'Actions for v3' })).toHaveFocus();
+  });
+
+  it('starts the first version on the one after it, and Escape cancels', async () => {
+    const user = userEvent.setup();
+    const onCompare = renderPanel(three());
+
+    await chooseRowAction(user, 'v1', 'Compare with…');
+    expect(screen.getByRole('combobox', { name: 'Compare v1 with' })).toHaveValue('2');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(onCompare).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing to compare a lone version with', async () => {
+    const user = userEvent.setup();
+    renderPanel([entry({ isHead: true })]);
+    const item = await chooseRowAction(user, 'v1', 'Compare with…');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
   });
 });

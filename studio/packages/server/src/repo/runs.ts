@@ -6,6 +6,7 @@ import {
   exists,
   gte,
   inArray,
+  isNull,
   lt,
   ne,
   or,
@@ -891,7 +892,15 @@ export function findLiveRerunOf(
   const row = db
     .select({ id: runs.id, status: runs.status })
     .from(runs)
-    .where(and(eq(runs.rerunOf, sourceRunId), inArray(runs.status, [...LIVE_RUN_STATUSES])))
+    .where(
+      and(
+        eq(runs.rerunOf, sourceRunId),
+        // #1484 OR35 M4 — a plain Rerun resumes nothing, so it is not this guard's
+        // double bill: only another rerun from failed blocks one.
+        or(isNull(runs.rerunKind), ne(runs.rerunKind, 'full')),
+        inArray(runs.status, [...LIVE_RUN_STATUSES]),
+      ),
+    )
     .orderBy(asc(runs.startedAt), asc(sql`rowid`))
     .get();
   return row ?? null;

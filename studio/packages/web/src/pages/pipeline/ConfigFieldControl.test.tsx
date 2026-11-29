@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ConfigFieldControl } from './ConfigFieldControl';
-import type { ConfigField } from './configForm';
+import type { ConfigField, FieldInput } from './configForm';
 
 const noop = (): void => undefined;
 
@@ -821,5 +822,118 @@ describe('ConfigFieldControl — a set of choices (#1600 C8a, #1736)', () => {
     );
     fireEvent.click(boxes(container)[1]!);
     expect(changes).toEqual(['exists\nchildItems']);
+  });
+});
+
+// #1573 S3 — ADF's "Add dynamic content": a typed field the catalog declares
+// dynamic has an ƒx toggle that swaps its control for one line of `${}` text;
+// a literal-only field shows the toggle disabled, with the reason in its `?`.
+describe('ConfigFieldControl — ƒx dynamic content (#1573 S3)', () => {
+  const mode: ConfigField = {
+    name: 'mode',
+    kind: 'enum',
+    optional: true,
+    enumOptions: ['append', 'overwrite'],
+    label: { title: 'Write behaviour', dynamic: true },
+  };
+
+  function Harness({ field, initial }: { field: ConfigField; initial: FieldInput }) {
+    const [value, setValue] = useState<FieldInput>(initial);
+    return (
+      <>
+        <ConfigFieldControl field={field} value={value} onChange={setValue} />
+        <output data-testid="held">{JSON.stringify(value)}</output>
+      </>
+    );
+  }
+  const held = () => JSON.parse(screen.getByTestId('held').textContent ?? 'null') as unknown;
+
+  it('switches an enum to expression text and back', () => {
+    render(<Harness field={mode} initial="append" />);
+    const fx = screen.getByRole('button', { name: 'Dynamic content for Write behaviour' });
+    expect(fx.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByLabelText('Write behaviour').tagName).toBe('SELECT');
+
+    fireEvent.click(fx);
+    const pressed = screen.getByRole('button', { name: 'Dynamic content for Write behaviour' });
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    // The swap keeps focus on the toggle, so a keyboard user is not dropped.
+    expect(document.activeElement).toBe(pressed);
+    const line = screen.getByLabelText('Write behaviour') as HTMLInputElement;
+    expect(line.tagName).toBe('INPUT');
+    expect(line.className).toContain('config-field-line');
+    fireEvent.change(line, { target: { value: '${params.mode}' } });
+    expect(held()).toBe('${params.mode}');
+
+    fireEvent.click(pressed);
+    expect(screen.getByLabelText('Write behaviour').tagName).toBe('SELECT');
+    expect(held()).toBe('');
+  });
+
+  it('opens a stored expression in ƒx mode', () => {
+    render(<Harness field={mode} initial="${params.mode}" />);
+    expect(
+      screen
+        .getByRole('button', { name: 'Dynamic content for Write behaviour' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect((screen.getByLabelText('Write behaviour') as HTMLInputElement).value).toBe(
+      '${params.mode}',
+    );
+  });
+
+  it('lets a number field hold ${add(1, 2)}', () => {
+    const batch: ConfigField = {
+      name: 'writeBatchSize',
+      kind: 'number',
+      optional: true,
+      label: { title: 'Batch size', unit: 'rows', dynamic: true },
+    };
+    render(<Harness field={batch} initial="" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dynamic content for Batch size (rows)' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Batch size/ }), {
+      target: { value: '${add(1, 2)}' },
+    });
+    expect(held()).toBe('${add(1, 2)}');
+  });
+
+  it('puts the toggle beside a checkbox too', () => {
+    const skip: ConfigField = {
+      name: 'skipIncompatibleRows',
+      kind: 'boolean',
+      optional: true,
+      label: { title: 'Skip incompatible rows', dynamic: true },
+    };
+    render(<Harness field={skip} initial={true} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Dynamic content for Skip incompatible rows' }),
+    );
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(held()).toBe('');
+  });
+
+  it('disables the toggle on a literal-only field and says why in its help', () => {
+    const load: ConfigField = {
+      name: 'load',
+      kind: 'enum',
+      optional: true,
+      enumOptions: ['full', 'incremental'],
+      label: { title: 'Load', dynamic: { literalOnly: 'It decides which fields apply.' } },
+    };
+    const { container } = render(<Harness field={load} initial="full" />);
+    const fx = screen.getByRole('button', { name: 'Dynamic content for Load' });
+    expect((fx as HTMLButtonElement).disabled).toBe(true);
+    expect(container.textContent).toContain('Literal only: It decides which fields apply.');
+  });
+
+  it('draws no toggle on a text field, which takes ${} through its picker', () => {
+    const url: ConfigField = {
+      name: 'url',
+      kind: 'text',
+      optional: false,
+      label: { title: 'URL', dynamic: true },
+    };
+    render(<Harness field={url} initial="" />);
+    expect(screen.queryByRole('button', { name: /Dynamic content/ })).toBeNull();
   });
 });

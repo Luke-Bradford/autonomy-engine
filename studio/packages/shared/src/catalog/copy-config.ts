@@ -644,6 +644,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // #1600 OR41 C3c — before Write behaviour, in ADF's order.
       tableOption: presented(copyTableOptionSchema.default('none'), {
         title: 'Table option',
+        dynamic: true,
         description:
           "Auto-create from mapping creates the table from the mapping's sink columns and types " +
           'when it does not exist, before the Pre-copy script. Every column is nullable, with ' +
@@ -655,6 +656,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       }),
       mode: presented(copyWriteModeSchema.default('append'), {
         title: 'Write behaviour',
+        dynamic: true,
         description:
           'Append adds the rows. Overwrite deletes the rows, then inserts, in one transaction. ' +
           'Truncate then insert empties the table with TRUNCATE (on PostgreSQL it needs the ' +
@@ -673,6 +675,9 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // (`validateCopyMappingIdentifiers`), as it does a mapping's sink.
       keyColumns: presented(z.array(z.string().min(1)).optional(), {
         title: 'Key columns',
+        dynamic: {
+          literalOnly: 'Column names stay literal, so an expression never names a column.',
+        },
         description:
           'The sink columns that identify a row for Upsert, each a mapped sink column. Empty ' +
           "uses the table's primary key. A row whose key is NULL fails the copy, because a NULL " +
@@ -684,6 +689,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // never become SQL. Its values bind through `preCopyScriptParameters`.
       preCopyScript: presented(literalText(z.string().min(1)).optional(), {
         title: 'Pre-copy script',
+        dynamic: { literalOnly: 'SQL stays literal. Give its values in Pre-copy bind values.' },
         description:
           "One SQL statement, run once before the rows inside the copy's transaction, so a " +
           'failed copy undoes it, and before Write behaviour. Literal: write :name and give ' +
@@ -691,12 +697,14 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       }),
       preCopyScriptParameters: presented(z.record(z.string().min(1), bindValue).optional(), {
         title: 'Pre-copy bind values',
+        dynamic: true,
       }),
       // #1600 OR41 C3b — ADF's `writeBatchSize`. The pump passes batches through
       // one for one, so this is the rows per read AND per write batch. Empty is
       // `COPY_DEFAULT_BATCH_ROWS`, today's batch, so a stored copy is unchanged.
       writeBatchSize: presented(z.number().int().min(1).max(COPY_MAX_BATCH_ROWS).optional(), {
         title: 'Batch size',
+        dynamic: true,
         unit: 'rows',
         description: `Read and written per batch, 1 to ${COPY_MAX_BATCH_ROWS}. Empty is ${COPY_DEFAULT_BATCH_ROWS}.`,
       }),
@@ -713,6 +721,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // #1573). Off writes exactly the statements a copy wrote before C6d.
       skipIncompatibleRows: presented(z.boolean().default(false), {
         title: 'Skip incompatible rows',
+        dynamic: true,
         description:
           'Skips and logs a row the sink rejects (a duplicate key, NOT NULL, CHECK, a value the ' +
           "column cannot hold) instead of failing. A trigger's rejection still fails. Not with " +
@@ -725,6 +734,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // studio folds the pattern into the Copy, and Expression keeps ADF's.
       load: presented(copyLoadSchema.default('full'), {
         title: 'Load',
+        dynamic: true,
         description:
           'Incremental copies only the rows whose watermark column is above the old ' +
           'watermark, up to the highest value the source holds now. With Overwrite or ' +
@@ -734,6 +744,9 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // Literal, as the partition column is: §8 keeps an identifier out of expressions.
       watermarkColumnName: presented(literalText(singleLine(z.string().min(1))).optional(), {
         title: 'Watermark column',
+        dynamic: {
+          literalOnly: 'Column names stay literal, so an expression never names a column.',
+        },
         description:
           'A column that only grows, such as a last-modified time or an increasing ID. Rows ' +
           'whose value is NULL, a row committed late with a value at or below the last ' +
@@ -741,6 +754,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       }),
       watermarkFrom: presented(copyWatermarkFromSchema.default('automatic'), {
         title: 'Watermark from',
+        dynamic: true,
         description:
           'Automatic stores the highest value each committed copy read, per activity and ' +
           'source, and the next run starts above it. Expression takes the old watermark from ' +
@@ -752,6 +766,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       }),
       watermarkOld: presented(bindValue.optional(), {
         title: 'Old watermark',
+        dynamic: true,
         description:
           'The copy reads rows above this value. It is compared in the source store, in the ' +
           "column's type. A null value copies every row up to the highest value.",
@@ -762,6 +777,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // date columns and the primary key as the default column are not built.
       partitionOption: presented(copyPartitionOptionSchema.default('none'), {
         title: 'Partition option',
+        dynamic: true,
         description:
           'Dynamic range reads a PostgreSQL table in ranges of an integer column, at once. ' +
           'The rows land in one transaction, in no fixed order.',
@@ -773,18 +789,23 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // Literal, as Key columns are: §8 keeps an identifier out of expressions.
       partitionColumnName: presented(literalText(singleLine(z.string().min(1))).optional(), {
         title: 'Partition column',
+        dynamic: {
+          literalOnly: 'Column names stay literal, so an expression never names a column.',
+        },
         description:
           'An integer column (smallint, integer or bigint) to split the reads on. A unique ' +
           'column, such as the primary key, splits them evenly.',
       }),
       partitionLowerBound: presented(z.number().int().optional(), {
         title: 'Partition lower bound',
+        dynamic: true,
         description:
           "Sets the ranges' stride, not a filter: rows below it are still copied. Empty is the " +
           "column's lowest value.",
       }),
       partitionUpperBound: presented(z.number().int().optional(), {
         title: 'Partition upper bound',
+        dynamic: true,
         description:
           "Sets the ranges' stride, not a filter: rows above it are still copied. Empty is the " +
           "column's highest value.",
@@ -798,6 +819,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // Literal, like Skip incompatible rows. Off commits exactly as before C6e.
       validateDataConsistency: presented(z.boolean().default(false), {
         title: 'Verify after copy',
+        dynamic: true,
         description:
           'Before the copy commits, checks that the rows read equal the rows written plus the ' +
           'rows skipped. If they differ, the copy fails and is rolled back, so a trigger or rule ' +
@@ -872,6 +894,7 @@ export const copyInputSchema = copyInputShape(
   // given, and only this authored variant is ever rendered by a form.
   presented(CopyMappingSchema, {
     title: 'Column mapping',
+    dynamic: true,
   }),
   z.string(),
 );

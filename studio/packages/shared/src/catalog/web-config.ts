@@ -80,11 +80,13 @@ export const webConfigSchema = z
     // URL sends nothing and the node only waits (the superRefine below).
     url: presented(singleLine(z.string()).optional(), {
       title: 'Request URL',
+      dynamic: true,
       description:
         "The address to call, joined to the connection's base URL when it is relative. With Wait for callback on and this empty, nothing is sent and the activity only waits.",
     }),
     method: presented(methodSchema.default('GET'), {
       title: 'Method',
+      dynamic: true,
       options: optionTitles(methodSchema, {
         GET: 'GET',
         POST: 'POST',
@@ -96,35 +98,44 @@ export const webConfigSchema = z
     }),
     headers: presented(z.record(z.string(), z.string()).optional(), {
       title: 'Request headers',
+      dynamic: true,
     }),
     body: presented(z.string().optional(), {
       title: 'Body',
+      dynamic: true,
       description: 'The payload sent with POST, PUT, PATCH or DELETE. GET and HEAD send none.',
     }),
     [HTTP_SECRET_HEADERS_FIELD]: presented(httpSecretHeadersSchema, {
       title: 'Secret headers',
+      dynamic: {
+        literalOnly: 'It names secrets from the Secrets page, never a value from an expression.',
+      },
       description:
         'Headers whose values come from stored secrets, sent last and never echoed. Not sent on a redirect to another origin.',
     }),
     // On for a new node, as in ADF. A lowered `http_request` sets it off (§8).
     failOnHttpError: presented(z.boolean().default(true), {
       title: 'Fail on HTTP error',
+      dynamic: true,
       description:
         'Fail when the response status is 400 or above. Off, every status succeeds and is read from the status output.',
     }),
     successStatusCodes: presented(z.array(z.number().int().min(100).max(599)).optional(), {
       title: 'Treat as success',
+      dynamic: true,
       description: 'Status codes that succeed even though Fail on HTTP error is on, e.g. [404].',
     }),
     httpRequestTimeoutSeconds: presented(
       z.number().int().min(1).max(WEB_MAX_REQUEST_TIMEOUT_SECONDS).optional(),
       {
         title: 'HTTP request timeout',
+        dynamic: true,
         description: `Seconds the whole exchange may take, 1 to ${WEB_MAX_REQUEST_TIMEOUT_SECONDS}. Empty uses the connection's timeout, or ${DEFAULT_HTTP_TIMEOUT_MS / 1000}. ADF's httpRequestTimeout.`,
       },
     ),
     parseAs: presented(parseAsSchema.default('json'), {
       title: 'Parse as',
+      dynamic: true,
       description:
         'JSON reads the body into a value; an empty body is null. Text keeps it a string. An error status let through keeps a body that is not JSON as text.',
       options: optionTitles(parseAsSchema, { json: 'JSON', text: 'Text' }),
@@ -133,11 +144,13 @@ export const webConfigSchema = z
       z.number().int().min(1).max(WEB_MAX_RESPONSE_BYTES).default(WEB_DEFAULT_MAX_RESPONSE_BYTES),
       {
         title: 'Max size (bytes)',
+        dynamic: true,
         description: `The largest response body read, up to ${WEB_MAX_RESPONSE_BYTES}. ADF's limit, 4 MB, by default.`,
       },
     ),
     whenOverLimit: presented(whenOverLimitSchema.default('fail'), {
       title: 'When over the limit',
+      dynamic: true,
       description:
         'Fail, or keep the first Max size bytes, set truncated and warn. Truncate needs Parse as Text.',
       options: optionTitles(whenOverLimitSchema, { fail: 'Fail', truncate: 'Truncate' }),
@@ -146,22 +159,26 @@ export const webConfigSchema = z
     // decides whether the node parks, so it is not dynamic content.
     waitForCallback: presented(z.boolean().default(false), {
       title: 'Wait for callback',
+      dynamic: true,
       description: `Wait until studio's callback URL is called; its JSON body is the callback output. With a Request URL, ${WEB_CALLBACK_URI_KEY} is added to the JSON body; without one, nothing is sent. ADF's Webhook activity.`,
     }),
     callbackTimeoutSeconds: presented(
       z.number().int().min(1).max(WEB_MAX_CALLBACK_TIMEOUT_SECONDS).optional(),
       {
         title: 'Callback timeout',
+        dynamic: true,
         description: `Seconds to wait for the callback after the request succeeds (or from the start, with no Request URL), 1 to ${WEB_MAX_CALLBACK_TIMEOUT_SECONDS}. Empty waits ${WEB_DEFAULT_CALLBACK_TIMEOUT_SECONDS}. A wait that runs out fails the activity.`,
       },
     ),
     reportStatusOnCallback: presented(z.boolean().default(false), {
       title: 'Report status on callback',
+      dynamic: true,
       description:
         'A callback whose StatusCode is 400 or above fails the activity, with its Error.ErrorCode and Error.Message.',
     }),
     retryOnThrottle: presented(z.boolean().default(true), {
       title: 'Retry on 429 and 503',
+      dynamic: true,
       description:
         "A 429 or 5xx is retried under the activity's retry policy, after the server's Retry-After when it sends one. Off, a 429 or 503 fails without retrying; any other 5xx is still retried.",
     }),

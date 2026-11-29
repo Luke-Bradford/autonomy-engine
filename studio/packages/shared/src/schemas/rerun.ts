@@ -21,3 +21,16 @@ export const RerunAcceptedSchema = z.object({
   runId: z.string().min(1),
 });
 export type RerunAccepted = z.infer<typeof RerunAcceptedSchema>;
+
+/**
+ * #1484 OR35 M4 — the body of `POST /api/runs/:id/rerun-from-activity`: the
+ * activity of the version that ran to start again from. No params, for the
+ * rerun-from-failed reason above: the upstream work it reuses ran under the
+ * source's params. The `202` answers `RerunAcceptedSchema`.
+ */
+export const RerunFromActivityRequestSchema = z
+  .object({
+    activityId: z.string().min(1),
+  })
+  .strict();
+export type RerunFromActivityRequest = z.infer<typeof RerunFromActivityRequestSchema>;

@@ -1,6 +1,7 @@
 import {
   ArrowClockwiseRegular,
   ArrowRepeatAllRegular,
+  ArrowStepInRightRegular,
   BotRegular,
   BracesRegular,
   BugRegular,
@@ -67,6 +68,7 @@ export const DATASET_KIND_ICONS: Record<DatasetKind, FluentIcon> = {
   json: BracesRegular,
   jsonl: DocumentBulletListRegular,
   parquet: DocumentDatabaseRegular,
+  inline: EditRegular,
 };
 
 export const TRIGGER_MODE_ICONS: Record<TriggerMode, FluentIcon> = {
@@ -92,5 +94,7 @@ export const RUN_TRIGGERED_BY_ICONS: Record<RunTriggeredByKind, FluentIcon> = {
   editor: EditRegular,
   debug: BugRegular,
   rerun: ArrowClockwiseRegular,
+  rerun_full: ArrowRepeatAllRegular,
+  rerun_activity: ArrowStepInRightRegular,
   call: FlowchartRegular,
 };

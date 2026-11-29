@@ -78,11 +78,30 @@ export interface ReseedService {
    *   no longer resolves (deleted/unparseable) — a rerun cannot re-pin it.
    */
   rerunFromFailed(sourceRunId: string): Promise<{ runId: string; drive: Promise<void> }>;
+  /**
+   * #1484 OR35 M4 — rerun `sourceRunId` from `activityId`: the same reseed, with
+   * the chosen activity and everything downstream of it left off the frontier
+   * (`ReseedFrontierOptions.from`), so they run again on the successful work
+   * upstream. Unlike a rerun from failed, the source may have succeeded: it only
+   * has to have ended. Params and globals are the source's, as for a rerun from
+   * failed, because upstream outputs are reused. Same one-live-rerun guard.
+   * @throws {RerunNotEligibleError} as `rerunFromFailed` (except a successful
+   *   source), or when the version that ran has no activity `activityId`.
+   * @throws {DocUnresolvableError} as `rerunFromFailed`.
+   */
+  rerunFromActivity(
+    sourceRunId: string,
+    activityId: string,
+  ): Promise<{ runId: string; drive: Promise<void> }>;
 }
 
+/** Which reseed a producer call makes; `from_activity` names the activity. */
+type ReseedMode = { kind: 'from_failed' } | { kind: 'from_activity'; activityId: string };
+
 /**
- * The source run cannot be rerun-from-failed RIGHT NOW: it is missing, has no
- * event log, did not terminate in a failure, or (#896) already has a rerun in
+ * The source run cannot be rerun this way RIGHT NOW: it is missing, has no
+ * event log, did not terminate in a failure (rerun from failed) or at all, names
+ * no such activity (rerun from activity), or (#896) already has a rerun in
  * flight. Client-safe — carries the id + a short reason, never run contents. The
  * route maps it to `409` (a conflict with the request).
  *
@@ -99,7 +118,7 @@ export class RerunNotEligibleError extends Error {
     public readonly sourceRunId: string,
     public readonly reason: string,
   ) {
-    super(`run '${sourceRunId}' cannot be rerun-from-failed: ${reason}`);
+    super(`run '${sourceRunId}' cannot be rerun: ${reason}`);
     this.name = 'RerunNotEligibleError';
   }
 }
@@ -107,168 +126,191 @@ export class RerunNotEligibleError extends Error {
 export function createReseedService(deps: DriveDeps): ReseedService {
   const { db } = deps;
   return {
-    async rerunFromFailed(sourceRunId: string): Promise<{ runId: string; drive: Promise<void> }> {
-      // 1. The source run must exist, have a log, and have FAILED. The LOG decides
-      // terminality (#443) — never a re-fold. `success` is deliberately excluded:
-      // rerun-from-failed resumes from a failure; a fully-successful run would copy
-      // its entire graph and finish immediately (a simple rerun's job, F11).
-      const sourceLog = loadEngineLog(db, sourceRunId);
-      const sourceEvents = sourceLog.map((entry) => entry.event);
-      if (sourceEvents.length === 0) {
-        throw new RerunNotEligibleError(sourceRunId, 'the run has no event log');
-      }
-      const terminal = terminalFactFromLog(sourceEvents);
-      if (terminal === null) {
-        throw new RerunNotEligibleError(sourceRunId, 'the run has not terminated');
-      }
-      if (terminal === 'success') {
-        throw new RerunNotEligibleError(sourceRunId, 'the run succeeded (nothing to resume from)');
-      }
-
-      const source = getRun(db, sourceRunId);
-      if (source === null) {
-        // Raced a deletion between the log read and here.
-        throw new RerunNotEligibleError(sourceRunId, 'the run no longer exists');
-      }
-
-      // 1b. #896 — at most ONE live rerun per source run. A rerun re-executes every
-      // node from the failure onward, so a second one of the same source is a second
-      // bill for work already under way. The client cannot own this guard: its
-      // in-flight flag is component state on a page keyed by run id, so navigating
-      // away mid-flight and back re-arms the button — and a second tab or a `curl`
-      // never had the flag at all. Nor would an idempotency KEY fix it, since the
-      // remount that loses the flag loses a client-minted key with it; a key that
-      // survived would have to be derived from the source run id, which is this.
-      //
-      // Checked HERE, before the expensive part, deliberately. Nothing in this
-      // method awaits between the check and `createRun` below — every step is
-      // synchronous (better-sqlite3, one connection, one process; the method is
-      // `async` only to satisfy the interface) — so two calls cannot interleave and
-      // an early check is exactly as atomic as one inside the transaction, while
-      // sparing a duplicate click a full log replay + frontier projection. It also
-      // has to precede `resolveDoc`: "your rerun is already running" is actionable,
-      // and must not be masked by an unresolvable-version message that is not.
-      const liveRerun = findLiveRerunOf(db, sourceRunId);
-      if (liveRerun !== null) {
-        throw new RerunNotEligibleError(
-          sourceRunId,
-          `a rerun of it is already in progress ('${liveRerun.id}', ${liveRerun.status})`,
-        );
-      }
-
-      // 2. Resolve the SAME immutable version R1 pinned; build the engine + project
-      // R1's state. `resolveDoc` throws `DocUnresolvableError` if the version is
-      // gone/unparseable — a rerun cannot re-pin it, so let it propagate (409).
-      const doc = deps.resolveDoc(source.pipelineVersionId);
-      const engine = buildEngine(doc);
-      const sourceState = engine.projectRunState(sourceEvents);
-
-      // 3. The PURE frontier over R1's projection (strict successful prefix).
-      const reseed = engine.reseedFrontier(sourceState);
-      const { frontier, copiedOutputs, copiedContainers, childLinks, copiedInactive } = reseed;
-      // #1673 — the user properties R1 recorded for each copied node, so the
-      // rerun's reused rows show what the work it reused ran with. Display only:
-      // a projection that throws costs the reused rows their cells, never the rerun.
-      let copiedUserProperties: ReturnType<typeof copiedUserPropertiesOf> = {};
-      try {
-        copiedUserProperties = copiedUserPropertiesOf(
-          projectActivityRuns(doc, engine, sourceLog).rows,
-          frontier,
-        );
-      } catch (err) {
-        deps.log?.warn?.(
-          { err, sourceRunId },
-          'rerun: the source run’s activity runs would not project; reused rows show no user properties',
-        );
-      }
-      // #844 V5 (spec V-D7) — exactly the COPIED nodes' variable writes, in R1's
-      // log order (R1's own carried writes first, for a rerun of a rerun).
-      const copiedVariableWrites = copiedVariableWritesOf(
-        sourceEvents,
-        copiedIdsOf(reseed, doc.containers ?? []),
-      );
-
-      // 4. `resolveRunParams` reproduces R1's resolved params (same version, same
-      // raw params) for the `run.started` payload — computed BEFORE the tx (pure).
-      const resolvedParams = resolveRunParams(doc, source.params);
-      const sourceTctx = sourceEvents.find((e) => e.type === 'run.triggerContext');
-      const globals = rerunGlobals(db, source, sourceEvents);
-
-      // 5+6. Create R2 and append the whole reseed pair in ONE transaction, so a
-      // crash can never leave a `pending` R2 row with no log (or a lone
-      // `run.started{rerunOf}` half-state — RS1's crash-safety invariant). The row
-      // is created + its status synced to the folded state ALL in-tx; the boot
-      // reconciler scans `running` rows, so a crash after commit recovers R2. `bus`
-      // is `undefined` in-tx — a rolled-back event must never reach a subscriber;
-      // the committed records are published after commit. Replay R1's
-      // `run.triggerContext` event VERBATIM (swap runId) so `${trigger.*}` reuses
-      // R1's fire-time facts.
-      const { runId, records } = db.transaction(() => {
-        const r2 = createRun(db, {
-          ownerId: source.ownerId,
-          pipelineVersionId: source.pipelineVersionId,
-          triggerId: null,
-          parentRunId: null,
-          params: source.params,
-          // RS6 — durable lineage: the row records the rerun-from-failed link in
-          // the SAME tx as the `run.started{rerunOf}` event appended below, so
-          // the row projection and the event log can never disagree.
-          rerunOf: sourceRunId,
-        });
-        const tctx: [] | [EngineEvent] =
-          sourceTctx !== undefined && sourceTctx.type === 'run.triggerContext'
-            ? [{ ...sourceTctx, runId: r2.id }]
-            : [];
-        const started: EngineEvent = {
-          type: 'run.started',
-          runId: r2.id,
-          pipelineVersionId: source.pipelineVersionId,
-          startedAt: new Date(r2.startedAt).toISOString(),
-          params: resolvedParams,
-          ...(globals !== undefined ? { globals } : {}),
-          rerunOf: sourceRunId,
-        };
-        // The schema keeps `copiedVariableWrites` optional for OLD logs only; a new
-        // reseed must always write it, so this writer's type requires it.
-        const reseeded: Extract<EngineEvent, { type: 'run.reseeded' }> & {
-          copiedVariableWrites: VariableWrite[];
-        } = {
-          type: 'run.reseeded',
-          runId: r2.id,
-          sourceRunId,
-          frontier,
-          copiedOutputs,
-          copiedContainers,
-          // RS4 — omitted when no call node was copied, so a reseed with none
-          // logs exactly the shape it did before the field existed.
-          ...(childLinks.length > 0 ? { childLinks } : {}),
-          copiedVariableWrites,
-          // #1669 — likewise omitted when no copied node is inactive.
-          ...(copiedInactive.length > 0 ? { copiedInactive } : {}),
-          // #1673 — likewise omitted when no copied node recorded any.
-          ...(Object.keys(copiedUserProperties).length > 0 ? { copiedUserProperties } : {}),
-        };
-
-        const { records: recs } = foldOutOfBand(
-          db,
-          engine,
-          engine.seedState(),
-          [...tctx, started, reseeded],
-          deps.log,
-        );
-        return { runId: r2.id, records: recs };
-      });
-
-      // 7. AFTER commit: feed the live-tail bus, then drive R2 IN THE BACKGROUND
-      // (fire-and-forget, the manual-fire convention — the caller does not block on
-      // the whole rerun). `resume` re-derives the dispatch beyond the frontier (a
-      // settled `ready` node carries its `currentAttemptId`, so `onResumed` re-emits
-      // it; copied frontier successes carry none and are skipped — no double
-      // execution). `driveRun` owns its own faults, so `drive` never rejects.
-      const drive = publishThenDrive(deps, records);
-      return { runId, drive };
-    },
+    rerunFromFailed: (sourceRunId) => reseed(sourceRunId, { kind: 'from_failed' }),
+    rerunFromActivity: (sourceRunId, activityId) =>
+      reseed(sourceRunId, { kind: 'from_activity', activityId }),
   };
+
+  async function reseed(
+    sourceRunId: string,
+    mode: ReseedMode,
+  ): Promise<{ runId: string; drive: Promise<void> }> {
+    // 1. The source run must exist, have a log, and have ended. The LOG decides
+    // terminality (#443) — never a re-fold. `success` is excluded for a rerun
+    // from failed: it resumes from a failure, and a fully-successful run would
+    // copy its entire graph and finish immediately (a simple rerun's job, F11).
+    // A rerun from activity has its own starting point, so a success is fine.
+    const sourceLog = loadEngineLog(db, sourceRunId);
+    const sourceEvents = sourceLog.map((entry) => entry.event);
+    if (sourceEvents.length === 0) {
+      throw new RerunNotEligibleError(sourceRunId, 'the run has no event log');
+    }
+    const terminal = terminalFactFromLog(sourceEvents);
+    if (terminal === null) {
+      throw new RerunNotEligibleError(sourceRunId, 'the run has not terminated');
+    }
+    if (terminal === 'success' && mode.kind === 'from_failed') {
+      throw new RerunNotEligibleError(sourceRunId, 'the run succeeded (nothing to resume from)');
+    }
+
+    const source = getRun(db, sourceRunId);
+    if (source === null) {
+      // Raced a deletion between the log read and here.
+      throw new RerunNotEligibleError(sourceRunId, 'the run no longer exists');
+    }
+
+    // 1b. #896 — at most ONE live rerun per source run. A rerun re-executes every
+    // node from the failure onward, so a second one of the same source is a second
+    // bill for work already under way. The client cannot own this guard: its
+    // in-flight flag is component state on a page keyed by run id, so navigating
+    // away mid-flight and back re-arms the button — and a second tab or a `curl`
+    // never had the flag at all. Nor would an idempotency KEY fix it, since the
+    // remount that loses the flag loses a client-minted key with it; a key that
+    // survived would have to be derived from the source run id, which is this.
+    //
+    // Checked HERE, before the expensive part, deliberately. Nothing in this
+    // method awaits between the check and `createRun` below — every step is
+    // synchronous (better-sqlite3, one connection, one process; the method is
+    // `async` only to satisfy the interface) — so two calls cannot interleave and
+    // an early check is exactly as atomic as one inside the transaction, while
+    // sparing a duplicate click a full log replay + frontier projection. It also
+    // has to precede `resolveDoc`: "your rerun is already running" is actionable,
+    // and must not be masked by an unresolvable-version message that is not.
+    const liveRerun = findLiveRerunOf(db, sourceRunId);
+    if (liveRerun !== null) {
+      throw new RerunNotEligibleError(
+        sourceRunId,
+        `a rerun of it is already in progress ('${liveRerun.id}', ${liveRerun.status})`,
+      );
+    }
+
+    // 2. Resolve the SAME immutable version R1 pinned; build the engine + project
+    // R1's state. `resolveDoc` throws `DocUnresolvableError` if the version is
+    // gone/unparseable — a rerun cannot re-pin it, so let it propagate (409).
+    const doc = deps.resolveDoc(source.pipelineVersionId);
+    if (
+      mode.kind === 'from_activity' &&
+      !doc.nodes.some((n) => n.id === mode.activityId) &&
+      !(doc.containers ?? []).some((c) => c.id === mode.activityId)
+    ) {
+      throw new RerunNotEligibleError(
+        sourceRunId,
+        `the version it ran has no activity '${mode.activityId}'`,
+      );
+    }
+    const engine = buildEngine(doc);
+    const sourceState = engine.projectRunState(sourceEvents);
+
+    // 3. The PURE frontier over R1's projection (strict successful prefix), less
+    // the chosen activity and its downstream for a rerun from activity.
+    const reseed = engine.reseedFrontier(
+      sourceState,
+      mode.kind === 'from_activity' ? { from: mode.activityId } : {},
+    );
+    const { frontier, copiedOutputs, copiedContainers, childLinks, copiedInactive } = reseed;
+    // #1673 — the user properties R1 recorded for each copied node, so the
+    // rerun's reused rows show what the work it reused ran with. Display only:
+    // a projection that throws costs the reused rows their cells, never the rerun.
+    let copiedUserProperties: ReturnType<typeof copiedUserPropertiesOf> = {};
+    try {
+      copiedUserProperties = copiedUserPropertiesOf(
+        projectActivityRuns(doc, engine, sourceLog).rows,
+        frontier,
+      );
+    } catch (err) {
+      deps.log?.warn?.(
+        { err, sourceRunId },
+        'rerun: the source run’s activity runs would not project; reused rows show no user properties',
+      );
+    }
+    // #844 V5 (spec V-D7) — exactly the COPIED nodes' variable writes, in R1's
+    // log order (R1's own carried writes first, for a rerun of a rerun).
+    const copiedVariableWrites = copiedVariableWritesOf(
+      sourceEvents,
+      copiedIdsOf(reseed, doc.containers ?? []),
+    );
+
+    // 4. `resolveRunParams` reproduces R1's resolved params (same version, same
+    // raw params) for the `run.started` payload — computed BEFORE the tx (pure).
+    const resolvedParams = resolveRunParams(doc, source.params);
+    const sourceTctx = sourceEvents.find((e) => e.type === 'run.triggerContext');
+    const globals = rerunGlobals(db, source, sourceEvents);
+
+    // 5+6. Create R2 and append the whole reseed pair in ONE transaction, so a
+    // crash can never leave a `pending` R2 row with no log (or a lone
+    // `run.started{rerunOf}` half-state — RS1's crash-safety invariant). The row
+    // is created + its status synced to the folded state ALL in-tx; the boot
+    // reconciler scans `running` rows, so a crash after commit recovers R2. `bus`
+    // is `undefined` in-tx — a rolled-back event must never reach a subscriber;
+    // the committed records are published after commit. Replay R1's
+    // `run.triggerContext` event VERBATIM (swap runId) so `${trigger.*}` reuses
+    // R1's fire-time facts.
+    const { runId, records } = db.transaction(() => {
+      const r2 = createRun(db, {
+        ownerId: source.ownerId,
+        pipelineVersionId: source.pipelineVersionId,
+        triggerId: null,
+        parentRunId: null,
+        params: source.params,
+        // RS6 — durable lineage: the row records the rerun-from-failed link in
+        // the SAME tx as the `run.started{rerunOf}` event appended below, so
+        // the row projection and the event log can never disagree.
+        rerunOf: sourceRunId,
+        rerunKind: mode.kind,
+      });
+      const tctx: [] | [EngineEvent] =
+        sourceTctx !== undefined && sourceTctx.type === 'run.triggerContext'
+          ? [{ ...sourceTctx, runId: r2.id }]
+          : [];
+      const started: EngineEvent = {
+        type: 'run.started',
+        runId: r2.id,
+        pipelineVersionId: source.pipelineVersionId,
+        startedAt: new Date(r2.startedAt).toISOString(),
+        params: resolvedParams,
+        ...(globals !== undefined ? { globals } : {}),
+        rerunOf: sourceRunId,
+      };
+      // The schema keeps `copiedVariableWrites` optional for OLD logs only; a new
+      // reseed must always write it, so this writer's type requires it.
+      const reseeded: Extract<EngineEvent, { type: 'run.reseeded' }> & {
+        copiedVariableWrites: VariableWrite[];
+      } = {
+        type: 'run.reseeded',
+        runId: r2.id,
+        sourceRunId,
+        frontier,
+        copiedOutputs,
+        copiedContainers,
+        // RS4 — omitted when no call node was copied, so a reseed with none
+        // logs exactly the shape it did before the field existed.
+        ...(childLinks.length > 0 ? { childLinks } : {}),
+        copiedVariableWrites,
+        // #1669 — likewise omitted when no copied node is inactive.
+        ...(copiedInactive.length > 0 ? { copiedInactive } : {}),
+        // #1673 — likewise omitted when no copied node recorded any.
+        ...(Object.keys(copiedUserProperties).length > 0 ? { copiedUserProperties } : {}),
+      };
+
+      const { records: recs } = foldOutOfBand(
+        db,
+        engine,
+        engine.seedState(),
+        [...tctx, started, reseeded],
+        deps.log,
+      );
+      return { runId: r2.id, records: recs };
+    });
+
+    // 7. AFTER commit: feed the live-tail bus, then drive R2 IN THE BACKGROUND
+    // (fire-and-forget, the manual-fire convention — the caller does not block on
+    // the whole rerun). `resume` re-derives the dispatch beyond the frontier (a
+    // settled `ready` node carries its `currentAttemptId`, so `onResumed` re-emits
+    // it; copied frontier successes carry none and are skipped — no double
+    // execution). `driveRun` owns its own faults, so `drive` never rejects.
+    const drive = publishThenDrive(deps, records);
+    return { runId, drive };
+  }
 }
 
 /**

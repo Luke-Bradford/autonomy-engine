@@ -667,3 +667,77 @@ describe('#844 V5 — rerun-from-failed carries the copied nodes’ variable wri
     expect(getRun(db, third.runId)!.status).toBe('success');
   });
 });
+
+describe('#1484 OR35 M4 — rerun from a chosen activity', () => {
+  function dispatchedIds(events: EngineEvent[]): string[] {
+    return events
+      .filter(
+        (e): e is Extract<EngineEvent, { type: 'node.dispatched' }> => e.type === 'node.dispatched',
+      )
+      .map((e) => e.nodeId);
+  }
+
+  it('reruns a successful run from b: copies a, runs b and c again', async () => {
+    const { db } = freshDb();
+    const pvId = seedVersion(
+      db,
+      [node('a'), node('b'), node('c')],
+      [edge('a', 'b'), edge('b', 'c')],
+    );
+    const r1 = await seedRun(db, pvId, {});
+    expect(getRun(db, r1)!.status).toBe('success');
+
+    const svc = createReseedService(deps(db, {}));
+    const { runId: r2, drive } = await svc.rerunFromActivity(r1, 'b');
+    await drive;
+
+    const r2Events = loadEngineEvents(db, r2);
+    const reseeded = r2Events.find((e) => e.type === 'run.reseeded') as Extract<
+      EngineEvent,
+      { type: 'run.reseeded' }
+    >;
+    expect(reseeded.frontier).toEqual(['a']);
+    expect(dispatchedIds(r2Events)).toEqual(['b', 'c']);
+    expect(getRun(db, r2)).toMatchObject({
+      status: 'success',
+      rerunOf: r1,
+      rerunKind: 'from_activity',
+    });
+  });
+
+  it('refuses an activity the version that ran does not have', async () => {
+    const { db } = freshDb();
+    const pvId = seedVersion(db, [node('a')]);
+    const r1 = await seedRun(db, pvId, {});
+    const svc = createReseedService(deps(db, {}));
+    await expect(svc.rerunFromActivity(r1, 'nope')).rejects.toThrow(RerunNotEligibleError);
+    await expect(svc.rerunFromActivity(r1, 'nope')).rejects.toThrow(/no activity 'nope'/);
+  });
+
+  it('refuses a run that has not ended', async () => {
+    const { db } = freshDb();
+    const pvId = seedVersion(db, [node('a')]);
+    const r1 = await seedRun(db, pvId, { nodes: { a: { hang: true } } });
+    const svc = createReseedService(deps(db, {}));
+    await expect(svc.rerunFromActivity(r1, 'a')).rejects.toThrow(/has not terminated/);
+  });
+
+  it('shares the one-live-rerun guard with rerun from failed', async () => {
+    const { db } = freshDb();
+    const pvId = seedVersion(db, [node('a'), node('b')], [edge('a', 'b')]);
+    const r1 = await seedRun(db, pvId, { nodes: { b: { outcome: 'failure' } } });
+    // A live rerun from activity of r1 blocks a rerun from failed, and the reverse.
+    const live = createRun(db, {
+      ownerId: 'local',
+      pipelineVersionId: pvId,
+      triggerId: null,
+      parentRunId: null,
+      params: {},
+      rerunOf: r1,
+      rerunKind: 'from_activity',
+    });
+    const svc = createReseedService(deps(db, {}));
+    await expect(svc.rerunFromFailed(r1)).rejects.toThrow(new RegExp(live.id));
+    await expect(svc.rerunFromActivity(r1, 'a')).rejects.toThrow(/already in progress/);
+  });
+});

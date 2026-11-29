@@ -9,9 +9,10 @@ import type {
   PipelineVersion,
 } from '@autonomy-studio/shared';
 import { debugPipelineDraft, runPipelineVersion } from '../../api/pipelines';
+import { rerunRun } from '../../api/runs';
 import { LabelledControl } from '../../lib/LabelledControl';
 import { JsonEditor } from '../../lib/form/JsonEditor';
-import { runNowRows } from './runNowRules';
+import { rerunRows, runNowRows } from './runNowRules';
 import { useRunParams } from './useRunParams';
 import { RequiredMark } from '../../lib/form/RequiredMark';
 
@@ -92,20 +93,59 @@ export function DebugRunPanel({
   );
 }
 
+/**
+ * #1484 OR35 M4 — the run monitor's Rerun with params…: the Run form over the
+ * version that ran, prefilled with the values the run had (`rerunRows`). It
+ * posts to the plain Rerun (`rerunRun`), which lays what is sent over the
+ * run's own params, so a value left blank keeps the run's.
+ */
+export function RerunParamsPanel({
+  runId,
+  params,
+  sourceParams,
+  onStarted,
+  onClose,
+}: {
+  runId: string;
+  params: readonly Param[];
+  sourceParams: Readonly<Record<string, unknown>>;
+  onStarted: (runId: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <RunParamsForm
+      heading="Rerun with params"
+      params={params}
+      initialRows={() => rerunRows(params, sourceParams)}
+      blankHint="Leave a value blank to keep this run's value."
+      note={undefined}
+      submitLabel="Start rerun"
+      start={(values) => rerunRun(runId, values)}
+      onStarted={(result) => onStarted(result.runId)}
+      onClose={onClose}
+    />
+  );
+}
+
+/** What the form says a blank value means, unless its caller says otherwise. */
+const BLANK_USES_DEFAULT = 'Leave a value blank to use its default.';
+
 /** One labelled control per param, with its type, `required` and description. */
 export function RunParamsFields({
   params,
   rows,
   onChange,
+  blankHint = BLANK_USES_DEFAULT,
 }: {
   params: readonly Param[];
   rows: Readonly<Record<string, string>>;
   onChange: (name: string, value: string) => void;
+  blankHint?: string;
 }) {
   if (params.length === 0) return <p className="page-hint">This pipeline takes no parameters.</p>;
   return (
     <>
-      <p className="page-hint">Leave a value blank to use its default.</p>
+      <p className="page-hint">{blankHint}</p>
       {params.map((p, i) => (
         <LabelledControl
           key={p.name}
@@ -145,19 +185,26 @@ export function RunParamsFields({
 function RunParamsForm<R extends FireResult>({
   heading,
   params,
+  initialRows = () => runNowRows(params),
+  blankHint,
   note,
+  submitLabel = 'Start run',
   start,
   onStarted,
   onClose,
 }: {
   heading: string;
   params: readonly Param[];
+  /** The rows the form opens with; the version's defaults unless given. */
+  initialRows?: () => Record<string, string>;
+  blankHint?: string;
   note: string | undefined;
+  submitLabel?: string;
   start: (params: Record<string, unknown>) => Promise<R>;
   onStarted: (result: R & { runId: string }) => void;
   onClose: () => void;
 }) {
-  const [rows, setRows] = useState(() => runNowRows(params));
+  const [rows, setRows] = useState(initialRows);
   const { set, error, starting, submit } = useRunParams({
     params,
     rows,
@@ -183,7 +230,7 @@ function RunParamsForm<R extends FireResult>({
     >
       <h2>{heading}</h2>
       {note !== undefined && <p className="page-hint">{note}</p>}
-      <RunParamsFields params={params} rows={rows} onChange={set} />
+      <RunParamsFields params={params} rows={rows} onChange={set} blankHint={blankHint} />
       {error !== null && (
         <p className="form-error" role="alert">
           {error}
@@ -199,7 +246,7 @@ function RunParamsForm<R extends FireResult>({
           // eslint-disable-next-line jsx-a11y/no-autofocus
           autoFocus={params.length === 0}
         >
-          {starting ? 'Starting…' : 'Start run'}
+          {starting ? 'Starting…' : submitLabel}
         </button>
         <button type="button" onClick={onClose}>
           Cancel

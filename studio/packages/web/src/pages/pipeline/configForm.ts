@@ -4,6 +4,7 @@ import { keyToWords, midSentence } from '../../lib/words';
 import { titleWithUnit } from '../../lib/form/unit';
 import {
   enumValuesOf,
+  interpolationMode,
   SecretRefSchema,
   canonicalStringify,
   isAddressableOutputName,
@@ -928,9 +929,43 @@ export function deriveConfigFields(schema: z.ZodType): ConfigField[] | null {
   });
 }
 
+/**
+ * #1573 S3 — the typed controls ADF's "Add dynamic content" switches to
+ * expression text. A text field takes `${}` already, through its picker; a row
+ * list, a set of choices and JSON keep their own controls.
+ */
+const DYNAMIC_KINDS: ReadonlySet<ConfigFieldKind> = new Set(['number', 'boolean', 'enum']);
+
+/**
+ * #1573 S3 — what a field's ƒx toggle offers, read from the catalog's
+ * declaration (`presented({ dynamic })`), the same one the save gate reads:
+ * `{dynamic: true}` for a field whose value a `${}` may stand for, `{dynamic:
+ * false, reason}` for a literal-only one, or `null` where no toggle is drawn
+ * (a text field, or a field with no declaration).
+ */
+export function dynamicState(
+  field: Pick<ConfigField, 'kind' | 'label'>,
+): { dynamic: true } | { dynamic: false; reason: string } | null {
+  const declared = field.label?.dynamic;
+  if (declared === undefined) return null;
+  if (declared !== true) return { dynamic: false, reason: declared.literalOnly };
+  return DYNAMIC_KINDS.has(field.kind) ? { dynamic: true } : null;
+}
+
+/** #1573 S3 — whether `value` is text holding a `${}`, which dispatch resolves. */
+export function isExpressionInput(value: unknown): value is string {
+  return typeof value === 'string' && interpolationMode(value).mode !== 'literal';
+}
+
+/** #1573 S3 — a typed field whose control holds `value` as `${}` text. */
+function heldAsExpression(field: ConfigField, value: unknown): boolean {
+  return dynamicState(field)?.dynamic === true && isExpressionInput(value);
+}
+
 /** Render a stored config value into its control, refusing what it cannot represent. */
 export function formatFieldValue(field: ConfigField, value: unknown): FieldRender {
   if (value === undefined) return { ok: true, value: emptyControlValue(field) };
+  if (heldAsExpression(field, value)) return { ok: true, value: value as string };
 
   switch (field.kind) {
     case 'outputSchema':
@@ -1196,6 +1231,18 @@ export function parseFieldInput(field: ConfigField, raw: FieldInput): FieldParse
   }
 
   if (isRowList(raw)) return { ok: false, message: 'expected a single value, not a row list' };
+
+  // #1573 S3 — a typed field in ƒx mode: its `${}` text is stored as written,
+  // and the save gate judges it. Its dispatch resolves it to the typed value.
+  if (heldAsExpression(field, raw)) return { ok: true, omit: false, value: raw };
+  if (field.kind === 'boolean' && typeof raw === 'string') {
+    // A literal typed into a dynamic box: the value it names, or empty.
+    if (raw.trim() === 'true' || raw.trim() === 'false') {
+      return { ok: true, omit: false, value: raw.trim() === 'true' };
+    }
+    if (raw.trim() === '' && field.optional) return { ok: true, omit: true };
+    return { ok: false, message: 'must be true, false or a ${} expression' };
+  }
 
   if (field.kind === 'boolean') {
     if (typeof raw !== 'boolean') return { ok: false, message: 'expected a checkbox value' };
@@ -1571,6 +1618,9 @@ export function schemaPrecheckCandidate(
   const out = { ...candidate };
   for (const f of fields ?? []) {
     if (f.authoredAsExpression && typeof out[f.name] === 'string') delete out[f.name];
+    // #1573 S3 — a typed field's `${}` text, which the schema types as what it
+    // resolves to: the save gate's to judge, as above.
+    else if (heldAsExpression(f, out[f.name])) delete out[f.name];
   }
   return out;
 }

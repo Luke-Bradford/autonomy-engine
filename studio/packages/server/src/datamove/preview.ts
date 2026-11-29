@@ -32,6 +32,7 @@ import {
 } from '../limits.js';
 import { runBounded } from '../util/bounded-attempt.js';
 import { resolveInlineSource } from './inline-source.js';
+import { inlineRowsSource } from '../connectors/inline-rows.js';
 
 const previewLimit = pLimit(PREVIEW_CONCURRENCY);
 
@@ -263,6 +264,13 @@ function checkInline(
   const { inline, connection } = args;
   const literalIssue = inlineLiteralIssue(inline.kind, inline.config);
   if (literalIssue !== null) return { error: literalIssue };
+  // #1600 C2b — dynamic content has no value until a run resolves it.
+  const content = inline.config['content'];
+  if (inline.kind === 'inline' && typeof content === 'string' && content.includes('${')) {
+    return {
+      error: 'the rows hold dynamic content, which has a value only when the pipeline runs',
+    };
+  }
   return resolveInlineSource(inline, connection.kind);
 }
 
@@ -297,6 +305,7 @@ async function readRows<R extends { ok: boolean }>(
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+  if (args.dataset.kind === 'inline') return readInlineRows(args.dataset, coercion, toResult);
   const raw: Readonly<Record<string, unknown>>[] = [];
   return readThroughStore(
     args,
@@ -312,6 +321,42 @@ async function readRows<R extends { ok: boolean }>(
       const shown = prefixOf(outputs);
       return toResult(shown, raw.slice(0, shown.rows.length), coercion);
     },
+  );
+}
+
+/**
+ * #1600 OR41 C2b — Inline rows' first rows, read by the copy's own Inline rows
+ * reader rather than a store's Lookup: the rows are in the request, so there is
+ * no store to open and no slot to hold.
+ */
+async function readInlineRows<R extends { ok: boolean }>(
+  dataset: ResolvedDataset,
+  coercion: CoercionOptions,
+  toResult: (
+    shown: Extract<DatasetPreviewResult, { ok: true }>,
+    raw: Readonly<Record<string, unknown>>[],
+    coercion: CoercionOptions,
+  ) => R | Refusal,
+): Promise<R | Refusal> {
+  const reader = inlineRowsSource([]);
+  const raw: Record<string, unknown>[] = [];
+  try {
+    for await (const batch of reader.readBatches({
+      dataset,
+      signal: undefined,
+      batchRows: PREVIEW_ROW_CAP + 1,
+    })) {
+      raw.push(...batch);
+      break;
+    }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+  const rows = raw.slice(0, PREVIEW_ROW_CAP);
+  return toResult(
+    { ok: true, rows, truncated: raw.length > rows.length, columns: [] },
+    rows,
+    coercion,
   );
 }
 

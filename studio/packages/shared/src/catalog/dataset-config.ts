@@ -515,6 +515,51 @@ export const jsonlDatasetConfigSchema = jsonFileDatasetConfigSchema(
 );
 
 /**
+ * #1600 OR41 C2b — `inline`: Inline rows, catalogue §4.1's Inline source in a
+ * rows Copy. `content` is a JSON array of objects, one per row, and takes ⓕ,
+ * so an earlier activity's rows (`${nodes.lookup.output.rows}`) can be copied
+ * into any sink. Stored as text; a whole-value `${}` resolves to the array
+ * itself, so the run reads either (`inlineRowsOf`).
+ */
+export const inlineRowsDatasetConfigSchema = z.object({
+  content: presented(z.string(), {
+    title: 'Rows',
+    description:
+      'A JSON array of objects, one object per row, such as [{"id": 1, "name": "Ada"}]. Each key is a source column. It may be dynamic content, such as an earlier activity’s rows.',
+  }),
+});
+
+/**
+ * #1600 OR41 C2b — Inline rows' `content` as rows, or why it is not: a JSON
+ * array (as text, or already an array when a whole-value `${}` resolved to one)
+ * whose every item is an object. An empty array is zero rows. The ONE reading,
+ * for the save gate (literal content), dispatch (resolved content) and the
+ * reader.
+ */
+export function inlineRowsOf(
+  content: unknown,
+): { rows: readonly Record<string, unknown>[] } | { error: string } {
+  let value = content;
+  if (typeof content === 'string') {
+    try {
+      value = JSON.parse(content);
+    } catch (err) {
+      return {
+        error: `the rows are not valid JSON (${err instanceof Error ? err.message : String(err)})`,
+      };
+    }
+  }
+  if (!Array.isArray(value)) {
+    return { error: 'the rows must be a JSON array of objects, such as [{"id": 1}]' };
+  }
+  const bad = value.findIndex((v) => typeof v !== 'object' || v === null || Array.isArray(v));
+  if (bad !== -1) {
+    return { error: `row ${bad + 1} is not a JSON object, so it names no columns` };
+  }
+  return { rows: value as Record<string, unknown>[] };
+}
+
+/**
  * #1405 OR14 — `parquet`: a Parquet file on an `fs` store. Only a path: the
  * file carries its own column names, types, nulls and compression. A copy
  * writes each column with the type its mapping declares (`file-sink.ts`).
@@ -570,6 +615,7 @@ export const DATASET_CONFIG_SCHEMAS: Record<DatasetKind, z.ZodObject> = {
   json: jsonDatasetConfigSchema,
   jsonl: jsonlDatasetConfigSchema,
   parquet: parquetDatasetConfigSchema,
+  inline: inlineRowsDatasetConfigSchema,
 };
 
 /**
@@ -601,6 +647,9 @@ export const DATASET_NON_OVERRIDABLE_CONFIG_KEYS: Record<DatasetKind, readonly s
   json: [],
   jsonl: [],
   parquet: [],
+  // #1600 C2b — never a saved dataset, so never overridden; nothing in it
+  // reaches SQL or a path.
+  inline: [],
 };
 
 /** Whether `key` is one no per-dispatch override may set on a `kind` dataset. */
@@ -648,6 +697,8 @@ export const IMPLEMENTED_DATASET_KINDS: ReadonlySet<DatasetKind> = new Set<Datas
   'json',
   'jsonl',
   'parquet',
+  // #1600 OR41 C2b — `connectors/inline-rows.ts`, a rows Copy's own reader.
+  'inline',
 ]);
 
 /** Whether a reader exists for `kind` (`IMPLEMENTED_DATASET_KINDS`). */
@@ -745,6 +796,21 @@ export function inlineLiteralIssue(
 }
 
 /**
+ * #1600 OR41 C2b — why Inline rows' literal `content` is not rows, or `null`.
+ * Content holding a `${}` is judged at dispatch, once it has resolved; the rest
+ * is judged at save, so a typo is told to the author rather than a run.
+ */
+export function inlineRowsContentIssue(
+  kind: DatasetKind,
+  config: Record<string, unknown>,
+): string | null {
+  const content = config['content'];
+  if (kind !== 'inline' || typeof content !== 'string' || content.includes('${')) return null;
+  const read = inlineRowsOf(content);
+  return 'error' in read ? `the inline rows are not valid: ${read.error}` : null;
+}
+
+/**
  * #1478 OR30 — the inline source kinds an activity reads: its own source kinds
  * (`datasetKinds.source`) that have an inline form, with an inline FILE for
  * Copy alone. Get metadata addresses a file by its own path, so an inline
@@ -756,13 +822,26 @@ export function inlineSourceKindsFor(
   activityType: string,
   sourceKinds: readonly DatasetKind[],
 ): InlineDatasetKind[] {
-  return INLINE_DATASET_KINDS.filter(
-    (k) => sourceKinds.includes(k) && (k !== 'delimited' || activityType === COPY_ACTIVITY_TYPE),
+  return INLINE_DATASET_KINDS.filter((k) =>
+    // #1600 C2b — Inline rows read no store, so they follow no source kind of
+    // the activity's: they are a rows Copy's own.
+    k === 'inline'
+      ? activityType === COPY_ACTIVITY_TYPE
+      : sourceKinds.includes(k) && (k !== 'delimited' || activityType === COPY_ACTIVITY_TYPE),
   );
 }
 
-/** Every kind, in the enum's own order — the form's kind picker reads this. */
+/** Every kind, in the enum's own order. */
 export const DATASET_KINDS: readonly DatasetKind[] = DatasetKindSchema.options;
+
+/**
+ * #1600 OR41 C2b — the kinds a SAVED dataset may be: every kind but Inline
+ * rows, which live in a node and in no store. The form's kind picker reads this,
+ * and `routes/datasets.ts` refuses the rest.
+ */
+export const SAVED_DATASET_KINDS: readonly DatasetKind[] = DATASET_KINDS.filter(
+  (k) => k !== 'inline',
+);
 
 /**
  * #1145 — which store kinds a dataset of each kind can actually live in.
@@ -823,6 +902,9 @@ export const DATASET_CONNECTION_KINDS: Record<DatasetKind, readonly ConnectionKi
   json: ['fs'],
   jsonl: ['fs'],
   parquet: ['fs'],
+  // #1600 OR41 C2b — Inline rows read no store: a rows Copy binds its source
+  // end to any store it can dispatch on, and reads nothing from it.
+  inline: ['sqlite', 'postgres', 'fs'],
 };
 
 /**

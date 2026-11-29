@@ -1840,6 +1840,38 @@ describe('validateDoc — inlineDatasets (#1600 OR41 C1q)', () => {
     ).toMatch(/node\.g: an inline delimited source is not valid for activity 'get_metadata'/);
   });
 
+  // #1600 OR41 C2b — Inline rows: the rows themselves, with ⓕ.
+  it('accepts Inline rows on a Copy, literal or dynamic, and refuses rows that are not rows', () => {
+    const rows = (id: string, content: string, type = 'copy'): Node =>
+      node(
+        id,
+        { mapping: [{ source: 'id', sink: 'id', type: 'integer' }] },
+        {
+          type,
+          inlineDatasets: { source: { kind: 'inline', config: { content } } },
+          datasetIds: { sink: 'ds_sink' },
+        },
+      );
+    expect(validateDoc(doc([rows('a', '[{"id": 1}, {"id": 2}]')]))).toEqual([]);
+    expect(validateDoc(doc([rows('e', '[]')]))).toEqual([]);
+    const params: Param[] = [{ name: 'rows', type: 'json', required: true }];
+    const dynamic = doc([rows('d', '${params.rows}')], [], [], params);
+    expect(validateDoc(dynamic)).toEqual([]);
+    expect(validateRefs(dynamic)).toEqual([]);
+    // A reference to nothing is refused, as in any ⓕ field.
+    expect(validateRefs(doc([rows('u', '${params.nope}')])).join(' ')).toMatch(/nope/);
+    expect(validateDoc(doc([rows('j', '[{"id": 1}')])).join(' ')).toMatch(
+      /node\.j: the inline rows are not valid: the rows are not valid JSON/,
+    );
+    expect(validateDoc(doc([rows('o', '{"id": 1}')])).join(' ')).toMatch(
+      /node\.o: the inline rows are not valid: the rows must be a JSON array of objects/,
+    );
+    // A rows Copy's alone: a Lookup reads a store.
+    expect(validateDoc(doc([rows('l', '[]', 'lookup')])).join(' ')).toMatch(
+      /node\.l: an inline inline source is not valid for activity 'lookup'/,
+    );
+  });
+
   it("refuses '${' in the SQL text — the statement stays literal", () => {
     const d = doc([node('n', {}, query({ sql: "SELECT * FROM t WHERE a = '${params.a}'" }))]);
     expect(validateDoc(d).join(' ')).toMatch(/node\.n: an inline query's SQL stays literal/);

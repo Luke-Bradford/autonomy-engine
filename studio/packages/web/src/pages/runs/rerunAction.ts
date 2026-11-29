@@ -1,4 +1,11 @@
-import type { RunStatus } from '@autonomy-studio/shared';
+import {
+  TERMINAL_RUN_ROW_STATUS,
+  type Container,
+  type Node,
+  type RunStatus,
+} from '@autonomy-studio/shared';
+import { activityLabels } from '../pipeline/activityLabel';
+import { containerLabels } from '../pipeline/containerRules';
 
 /**
  * RS — whether the run monitor OFFERS "rerun from failed", and the cost warning
@@ -73,6 +80,15 @@ export function canRerunFromFailed(status: RunStatus): boolean {
 }
 
 /**
+ * #1484 OR35 M4 — whether the monitor offers the plain Rerun: on any run that
+ * has ended, success included, since it copies nothing. The server refuses a
+ * live run with the same rule (`TERMINAL_RUN_ROW_STATUS`).
+ */
+export function canRerun(status: RunStatus): boolean {
+  return TERMINAL_RUN_ROW_STATUS.has(status);
+}
+
+/**
  * Required by the rerun spec ("Cost, audit, monitor"): *"The rerun UI warns
  * 'may incur additional cost.'"*
  *
@@ -84,3 +100,35 @@ export function canRerunFromFailed(status: RunStatus): boolean {
  */
 export const RERUN_COST_WARNING =
   'Nodes before the failure are reused, not re-run. Everything from the failure onward runs again, so this may incur additional cost.';
+
+/**
+ * #1484 OR35 M4 — the activities "Rerun from activity…" offers, from the
+ * version that ran: its top-level activities, then its containers, each by the
+ * name the rest of the page uses. A container's child is not offered: the
+ * server reruns its whole container from it, so the container is what to name.
+ * The server decides eligibility; this only lists what exists.
+ */
+export function rerunActivityOptions(doc: {
+  nodes: Node[];
+  containers?: Container[];
+}): { id: string; label: string }[] {
+  const containers = doc.containers ?? [];
+  const children = new Set(containers.flatMap((c) => c.children));
+  const nodeLabels = activityLabels(doc.nodes);
+  const boxLabels = containerLabels(containers);
+  return [
+    ...doc.nodes
+      .filter((n) => !children.has(n.id))
+      .map((n) => ({ id: n.id, label: nodeLabels.get(n.id) ?? n.id })),
+    ...containers.map((c) => ({ id: c.id, label: boxLabels.get(c.id) ?? c.id })),
+  ];
+}
+
+/** The question asked before a rerun from activity, cost warning included. */
+export function rerunFromActivityQuestion(label: string): string {
+  return (
+    `Rerun from "${label}"?\n\n` +
+    `"${label}" and everything after it run again. The work before it is reused, ` +
+    'so this may incur additional cost.'
+  );
+}

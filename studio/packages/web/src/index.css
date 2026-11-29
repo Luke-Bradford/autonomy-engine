@@ -5546,6 +5546,23 @@ textarea[data-grow='edit'],
   font-family: var(--font-mono);
 }
 
+/* #1573 S3 — ADF's "Add dynamic content": ƒx beside a typed field's label.
+   Pressed, the field is one line of `${}` text; the state is carried by
+   `aria-pressed` and by an accent border, not by colour alone. Disabled on a
+   literal-only field, whose reason is in the field's `?`. */
+.fx-toggle {
+  min-height: var(--control-h);
+  padding: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  font-style: italic;
+}
+
+.fx-toggle[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 .row-table .expression-picker-toggle {
   align-self: stretch;
   font-family: var(--font-mono);
@@ -6484,6 +6501,172 @@ textarea[data-grow='edit'],
   overflow-y: auto;
   /* #1594 OR40 S6s — its panel, padding, gap and heading are the Activities
      column's (the rule shared with `.activity-toolbox`). */
+}
+
+/* #1573 OR38 — the Code view: the version-history column's frame, wider,
+   since a JSON line is long. The editor fills the height between the help and
+   the actions; the problems list scrolls on its own. */
+.pipeline-code {
+  flex-basis: clamp(320px, 32vw, 520px);
+  min-width: 260px;
+  overflow: hidden;
+}
+
+.pipeline-code__editor {
+  flex: 1 1 auto;
+  min-height: 160px;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  font-family: var(--font-mono);
+}
+
+.pipeline-code__editor:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pipeline-code__gutter {
+  flex: none;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-1) var(--space-1) 0;
+  min-width: 48px;
+  text-align: right;
+  color: var(--muted);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.pipeline-code__gutter > div[data-mark='refused'] {
+  color: var(--error);
+  font-weight: var(--weight-strong);
+}
+
+.pipeline-code__gutter > div[data-mark='issue'] {
+  color: var(--warning);
+  font-weight: var(--weight-strong);
+}
+
+.pipeline-code__mark {
+  margin-right: var(--space-1);
+}
+
+.pipeline-code__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  white-space: pre;
+  overflow: auto;
+}
+
+.pipeline-code__summary,
+.pipeline-code__note,
+.pipeline-code__status {
+  margin: 0;
+}
+
+.pipeline-code__status:empty {
+  display: none;
+}
+
+.pipeline-code__problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.pipeline-code__problems li[data-kind='refused'] > span {
+  color: var(--error);
+}
+
+.pipeline-code__actions,
+.pipeline-code__modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* #1573 OR38 S2 — two Code view texts side by side. Scrolls inside its
+   region, both ways: a JSON line is not wrapped, as in the editor. */
+.code-diff {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.code-diff:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.code-diff table {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.code-diff th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.code-diff td {
+  padding: 0 var(--space-2);
+  vertical-align: top;
+}
+
+.code-diff__num {
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.code-diff__text {
+  white-space: pre;
+  color: var(--text);
+}
+
+/* A changed line carries a bar at its edge, in the palette's own token (a
+   tint would be a `color-mix()`, a colour no theme owns; see `.flow-node.selected`).
+   The text keeps full contrast, and the change's kind is also in the cell's
+   hidden word and its side, so it is not colour alone. */
+.code-diff__text[data-mark='removed'] {
+  box-shadow: inset 3px 0 0 var(--error);
+}
+
+.code-diff__text[data-mark='added'] {
+  box-shadow: inset 3px 0 0 var(--success);
+}
+
+.code-diff__fold {
+  color: var(--muted);
+  font-style: italic;
+  padding: var(--space-1) var(--space-2);
+  border-block: 1px dashed var(--border);
 }
 
 .version-history-list {

@@ -164,8 +164,10 @@ describe('inline source preview (#1600 C1q-c)', () => {
 describe('the Use choice (#1478)', () => {
   it('offers a file on an fs connection to Copy alone, and Table and Query on a database', () => {
     const copySource = ['table', 'query', 'delimited', 'excel'] as const;
-    expect(inlineUseKinds('copy', copySource, 'fs')).toEqual(['delimited']);
-    expect(inlineUseKinds('copy', copySource, 'sqlite')).toEqual(['table', 'query']);
+    // #1600 C2b — Inline rows read no store, so a Copy offers them on any.
+    expect(inlineUseKinds('copy', copySource, 'fs')).toEqual(['delimited', 'inline']);
+    expect(inlineUseKinds('copy', copySource, 'sqlite')).toEqual(['table', 'query', 'inline']);
+    expect(inlineUseKinds('copy', copySource, 'postgres')).toEqual(['table', 'query', 'inline']);
     expect(inlineUseKinds('lookup', copySource, 'fs')).toEqual([]);
     expect(inlineUseKinds('get_metadata', ['table', 'delimited'], 'fs')).toEqual([]);
     expect(inlineUseKinds('copy', copySource, undefined)).toEqual([]);
@@ -177,6 +179,7 @@ describe('the Use choice (#1478)', () => {
       config: { path: '', header: true },
     });
     expect(blankInlineSource('table')).toEqual({ kind: 'table', config: { table: '' } });
+    expect(blankInlineSource('inline')).toEqual({ kind: 'inline', config: { content: '' } });
   });
 });
 

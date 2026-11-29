@@ -441,6 +441,12 @@ export const PREFLIGHT_STORE_CONCURRENCY = 4;
 const storeLimit = pLimit(PREFLIGHT_STORE_CONCURRENCY);
 
 /**
+ * #1600 OR41 C2b — the `store` an Inline rows source records as its address
+ * (`node.dispatched.datasetAddresses.source`): the rows were in the node.
+ */
+export const INLINE_ROWS_ADDRESS_STORE = 'inline rows';
+
+/**
  * Merge a resource's resolved per-dispatch overrides over its stored config and
  * judge the result against the kind's schema — the step the connection and
  * dataset gates share once `firstParamOverrideViolation` has passed (#1306).
@@ -2007,12 +2013,21 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       // now fails at dispatch with a `dataset_address_*` code instead of inside
       // the adapter with activity events. Same `permanent` verdict, earlier and
       // better named.
-      const sourceAddress = await resolveDatasetAddressFor(
-        adapter,
-        connectionConfig,
-        datasets.source,
-        secret,
-      );
+      // #1600 OR41 C2b — Inline rows live in the node, in no store, so their
+      // address says so: the bound store's kind and no object, which never
+      // matches a sink (`sameDatasetAddress`'s rule 3). The sink's address is
+      // still resolved and recorded below.
+      const sourceAddress: Awaited<ReturnType<typeof resolveDatasetAddressFor>> =
+        datasets.source.kind === 'inline'
+          ? {
+              address: {
+                kind: adapter.kind,
+                store: INLINE_ROWS_ADDRESS_STORE,
+                storeIdentity: null,
+                object: null,
+              },
+            }
+          : await resolveDatasetAddressFor(adapter, connectionConfig, datasets.source, secret);
       if ('error' in sourceAddress) {
         yield preflightFailure(
           runId,

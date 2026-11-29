@@ -45,17 +45,20 @@ export const sessionLogConfigFields = {
   // §4.1's default: warnings, to the run log.
   logLevel: presented(logLevelSchema.default('warning'), {
     title: 'Session log',
+    dynamic: true,
     description:
       'Warnings logs what was skipped or kept, and any failure. Everything also logs each item or batch handled.',
     options: optionTitles(logLevelSchema, { off: 'Off', warning: 'Warnings', info: 'Everything' }),
   }),
   logTo: presented(logToSchema.default('run'), {
     title: 'Write to',
+    dynamic: true,
     description: `Run log keeps up to ${SESSION_LOG_RUN_MAX_LINES} lines with the run, in its Logs tab. Folder writes every line to a CSV file.`,
     options: optionTitles(logToSchema, { run: 'Run log', folder: 'Folder' }),
   }),
   logFolder: presented(singleLine(z.string()).min(1).optional(), {
     title: 'Log folder',
+    dynamic: true,
     description:
       "The folder the CSV file is written to, on the same connection. Absolute, or relative to the connection's first allowed folder. It must exist.",
   }),
@@ -69,6 +72,7 @@ export const sessionLogConfigFields = {
  */
 export const sessionLogConnectionFolderField = presented(singleLine(z.string()).min(1).optional(), {
   title: 'Log folder',
+  dynamic: true,
   description:
     "The folder the CSV file is written to, on the log connection. Absolute, or relative to that connection's first allowed folder. It must exist.",
 });
@@ -90,6 +94,7 @@ export type SessionLogMode = z.infer<typeof logModeSchema>;
  */
 export const sessionLogModeField = presented(logModeSchema.default('reliable'), {
   title: 'Log mode',
+  dynamic: true,
   description:
     'Reliable writes the log after each file or batch, and stops the copy if it cannot. Best effort writes it in batches and keeps copying, so the file can miss lines.',
   options: optionTitles(logModeSchema, { bestEffort: 'Best effort', reliable: 'Reliable' }),
