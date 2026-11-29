@@ -29,7 +29,8 @@ import { byName, noWildcardMatch, wildcardPathOf } from './file-wildcard.js';
 import { wildcardMatcher } from './fs-select.js';
 import { runLookupActivity } from './lookup.js';
 import { runS3Delete } from './s3-delete.js';
-import { runS3FilesCopy } from './s3-files-copy.js';
+import { runRemoteFilesCopy } from './remote-files-copy.js';
+import { s3FilesStore } from './s3-files-copy.js';
 import { doS3GetMetadata } from './s3-metadata.js';
 import {
   S3_DATASET_KINDS,
@@ -69,7 +70,8 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * delimited dataset's (`s3-metadata.ts`).
  *
  * S3d (#1404): Copy · Files as-is from s3 to fs or s3, and from fs to s3
- * (`s3-files-copy.ts`).
+ * (`remote-files-copy.ts`, with S3's store in `s3-files-copy.ts`); S4e (#1404)
+ * adds azure_blob at either end.
  *
  * Not yet, and refused rather than half-done: the other file formats.
  */
@@ -306,7 +308,11 @@ export const s3Adapter: ConnectorAdapter = {
     }
 
     if (ctx.activityType === COPY_FILES_ACTIVITY_TYPE) {
-      yield* runS3FilesCopy(ctx, { kind: 's3', config, target }, sinkSecret ?? null);
+      yield* runRemoteFilesCopy(
+        ctx,
+        { kind: 'store', store: s3FilesStore(config, target) },
+        sinkSecret ?? null,
+      );
       return;
     }
 

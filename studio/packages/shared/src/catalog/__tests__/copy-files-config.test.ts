@@ -93,9 +93,9 @@ describe('copy_files config', () => {
     expect(entry).toMatchObject({
       title: 'Copy data',
       inPalette: false,
-      // #1404 OR13 S3d — s3 at either end.
-      connectionKinds: ['fs', 's3'],
-      sinkConnectionKinds: ['fs', 's3'],
+      // #1404 OR13 S3d, S4e — an object store at either end.
+      connectionKinds: ['fs', 's3', 'azure_blob'],
+      sinkConnectionKinds: ['fs', 's3', 'azure_blob'],
       idempotent: false,
     });
     expect(entry.datasetKinds).toBeUndefined();

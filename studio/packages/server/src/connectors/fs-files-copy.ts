@@ -955,7 +955,7 @@ async function changedSince(
 /**
  * Refuse to delete or move a source that changed after it was read
  * (`changedSince`). The copy fails and the file stays where it is.
- * Exported for its unit test and for `s3-files-copy.ts` (#1404 S3d).
+ * Exported for its unit test and for `remote-files-copy.ts` (#1404 S3d).
  */
 export async function unchangedSince(s: SourceFile, stamp: ReadStamp | undefined): Promise<void> {
   if ((await changedSince(s, stamp)) !== undefined) {

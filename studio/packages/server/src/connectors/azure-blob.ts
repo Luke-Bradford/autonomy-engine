@@ -1,5 +1,6 @@
 import {
   COPY_ACTIVITY_TYPE,
+  COPY_FILES_ACTIVITY_TYPE,
   DEFAULT_MAX_LIST_ENTRIES,
   DELETE_ACTIVITY_TYPE,
   GET_METADATA_ACTIVITY_TYPE,
@@ -25,6 +26,7 @@ import {
   type AzureBlobTarget,
 } from './azure-blob-client.js';
 import { runAzureBlobDelete } from './azure-blob-delete.js';
+import { azureBlobFilesStore } from './azure-blob-files-copy.js';
 import { doAzureBlobGetMetadata } from './azure-blob-metadata.js';
 import { refuseForeignSink, writeRowsToSink } from './copy-sink.js';
 import { runCopyActivity } from './copy.js';
@@ -40,6 +42,7 @@ import {
 import { byName, noWildcardMatch, wildcardPathOf } from './file-wildcard.js';
 import { wildcardMatcher } from './fs-select.js';
 import { runLookupActivity } from './lookup.js';
+import { runRemoteFilesCopy } from './remote-files-copy.js';
 import type { SourceIo } from './source-io.js';
 import type { ActivityContext, ActivityEvent, ConnectorAdapter } from './types.js';
 import { COPY_BATCH_ROWS } from '../limits.js';
@@ -65,9 +68,12 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * S4d (#1404): Get metadata reads a blob's or a folder's facts, or a
  * delimited dataset's (`azure-blob-metadata.ts`).
  *
- * Not yet, and refused rather than half-done: Copy · Files as-is,
- * service-principal sign-in and the other file formats. Each is a later slice
- * of #1404.
+ * S4e (#1404): Copy · Files as-is from azure_blob to fs, s3 or azure_blob, and
+ * into azure_blob from fs or s3 (`remote-files-copy.ts`, with Azure's store in
+ * `azure-blob-files-copy.ts`).
+ *
+ * Not yet, and refused rather than half-done: service-principal sign-in and
+ * the other file formats. Each is a later slice of #1404.
  */
 
 function parseConfig(config: Record<string, unknown>): AzureBlobConnectionConfig {
@@ -277,6 +283,15 @@ export const azureBlobAdapter: ConnectorAdapter = {
       return;
     }
 
+    if (ctx.activityType === COPY_FILES_ACTIVITY_TYPE) {
+      yield* runRemoteFilesCopy(
+        ctx,
+        { kind: 'store', store: azureBlobFilesStore(config, target) },
+        sinkSecret ?? null,
+      );
+      return;
+    }
+
     if (ctx.activityType === LOOKUP_ACTIVITY_TYPE) {
       yield* runLookupActivity(ctx, source);
       return;
@@ -302,7 +317,7 @@ export const azureBlobAdapter: ConnectorAdapter = {
 
     yield failed(
       'permanent',
-      `an azure_blob connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Delete and Get metadata`,
+      `an azure_blob connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Copy · Files as-is, Delete and Get metadata`,
     );
   },
 };

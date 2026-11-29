@@ -758,7 +758,12 @@
 // A pre-S4d build refuses a Get metadata bound to an azure_blob connection at
 // the catalog's connection-kind check, so it is refused at import rather than
 // half-loaded.
-export const CATALOG_VERSION = 88;
+// BUMP 88→89 for #1404 OR13 S4e: `azure_blob` joins `copy_files.connectionKinds`
+// and `sinkConnectionKinds`, so Copy · Files as-is runs to and from Azure Blob.
+// A pre-S4e build refuses a Files as-is copy bound to an azure_blob connection
+// at the catalog's connection-kind check, so it is refused at import rather
+// than half-loaded.
+export const CATALOG_VERSION = 89;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
