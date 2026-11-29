@@ -73,9 +73,9 @@ test.describe('#1573 S3 — ƒx dynamic content', () => {
       await pane.getByRole('tab', { name: 'Sink', exact: true }).click();
       await expect(pane.getByRole('combobox', { name: 'Write behaviour' })).toBeVisible();
       // A literal-only field shows its toggle disabled.
-      await pane.getByRole('tab', { name: 'Source', exact: true }).click();
-      await expect(pane.getByRole('button', { name: 'Dynamic content for Load' })).toBeDisabled();
-      await pane.getByRole('tab', { name: 'Sink', exact: true }).click();
+      await expect(
+        pane.getByRole('button', { name: 'Dynamic content for Pre-copy script' }),
+      ).toBeDisabled();
 
       // By keyboard: the toggle presses with Space and keeps focus, and Tab
       // reaches the expression box.

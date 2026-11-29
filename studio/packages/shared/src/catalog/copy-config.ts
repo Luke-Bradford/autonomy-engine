@@ -734,7 +734,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       // studio folds the pattern into the Copy, and Expression keeps ADF's.
       load: presented(copyLoadSchema.default('full'), {
         title: 'Load',
-        dynamic: { literalOnly: 'It decides which fields apply.' },
+        dynamic: true,
         description:
           'Incremental copies only the rows whose watermark column is above the old ' +
           'watermark, up to the highest value the source holds now. With Overwrite or ' +
@@ -754,7 +754,7 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       }),
       watermarkFrom: presented(copyWatermarkFromSchema.default('automatic'), {
         title: 'Watermark from',
-        dynamic: { literalOnly: 'It decides which fields apply.' },
+        dynamic: true,
         description:
           'Automatic stores the highest value each committed copy read, per activity and ' +
           'source, and the next run starts above it. Expression takes the old watermark from ' +

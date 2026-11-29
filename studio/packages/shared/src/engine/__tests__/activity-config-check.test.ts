@@ -245,7 +245,7 @@ describe('dynamic-content declarations at save (#1573 S3)', () => {
   });
 
   it.each([
-    ['copy', { ...goodCopy, load: '${params.mode}' }, 'load', 'It decides which fields apply.'],
+    ['copy_files', { sourcePath: 'in', load: '${params.mode}' }, 'load', 'It decides which'],
     ['script', { blocks: '${params.mode}' }, 'blocks', 'SQL stays literal.'],
     [
       'http_request',
@@ -260,9 +260,9 @@ describe('dynamic-content declarations at save (#1573 S3)', () => {
   });
 
   it('refuses a ${} written inside a literal-only string, not only a whole one', () => {
-    expect(activityNodeErrors(node('copy', { ...goodCopy, load: 'full${params.mode}' }))).toEqual([
-      expect.stringContaining("node 'n1': config.load: It decides which fields apply."),
-    ]);
+    expect(
+      activityNodeErrors(node('llm_call', { prompt: 'hi', outputMode: 'te${params.mode}' })),
+    ).toEqual([expect.stringContaining("node 'n1': config.outputMode: It decides this step's")]);
   });
 
   it('leaves expressions inside a literal-only row list to its own rules', () => {
