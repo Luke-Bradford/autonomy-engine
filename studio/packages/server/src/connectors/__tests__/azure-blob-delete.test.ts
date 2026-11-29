@@ -171,6 +171,14 @@ describe('#1404 OR13 S4c — Delete on Azure Blob', () => {
     expect(left(prefix)).toEqual(['in-other/a.txt', 'in/sub']);
   });
 
+  it('#1404 S4d: keeps an ADLS Gen2 directory named as a file, which is not one', async () => {
+    const prefix = seeded();
+    blob.putDirectory(`${prefix}/in/dir`);
+    const outputs = await outputsOf(prefix, { pathType: 'file', path: 'in/dir' });
+    expect(outputs).toMatchObject({ filesDeleted: 0 });
+    expect(left(prefix)).toContain('in/dir');
+  });
+
   it('deletes only the blobs last modified in the window, and keeps one outside it', async () => {
     const prefix = `del${++seq}`;
     blob.put(`${prefix}/in/old.txt`, 'o', new Date('2026-01-01T00:00:00Z'));
@@ -320,6 +328,9 @@ describe('#1404 OR13 S4c — the Azure Blob client for Delete', () => {
       key: `${prefix}/when.txt`,
       size: 4,
       lastModified: at.getTime(),
+      // #1404 S4d — and its creation time, and that it is not a directory.
+      created: at.getTime(),
+      directory: false,
     });
     await azureBlobDelete(target(), `${prefix}/when.txt`, undefined);
     expect(await azureBlobProperties(target(), `${prefix}/when.txt`, undefined)).toBeNull();

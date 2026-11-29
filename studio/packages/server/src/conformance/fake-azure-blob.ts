@@ -9,7 +9,9 @@ import { sharedKeyAuthorization } from '../connectors/azure-blob-client.js';
  * markers; and, for the sink (#1404 S4b), Get Blob Properties (HEAD), Put
  * Blob, Put Block and Put Block List, with `If-None-Match: *` refused as Azure
  * refuses it (409 `BlobAlreadyExists`); and, for Delete (#1404 S4c), Delete
- * Blob, each blob's `Last-Modified`, and ADLS Gen2 directory entries. It CHECKS every request's authorisation — a Shared Key signature
+ * Blob, each blob's `Last-Modified`, and ADLS Gen2 directory entries; and,
+ * for Get metadata (#1404 S4d), each blob's `x-ms-creation-time` and a
+ * directory's own properties. It CHECKS every request's authorisation — a Shared Key signature
  * against the one account key it holds, or a SAS token's `sig` against the one
  * token it issued — so a wrong secret is refused as Azure refuses it (403
  * `AuthenticationFailed`).
@@ -165,11 +167,15 @@ function listXml(
 export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzureBlob> {
   const blobs = new Map<string, Buffer>();
   const modified = new Map<string, Date>();
+  const created = new Map<string, Date>();
   const directories = new Set<string>();
   const store = (name: string, body: Buffer, at = new Date()): void => {
     blobs.set(name, body);
     // Azure keeps whole seconds.
-    modified.set(name, new Date(Math.floor(at.getTime() / 1000) * 1000));
+    const when = new Date(Math.floor(at.getTime() / 1000) * 1000);
+    modified.set(name, when);
+    // An overwrite keeps the blob's creation time, as Azure does.
+    if (!created.has(name)) created.set(name, when);
   };
   const facts = (name: string) => ({
     size: blobs.get(name)?.length ?? 0,
@@ -245,7 +251,14 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
         'content-length': body?.length ?? 0,
         ...(body === undefined
           ? { 'x-ms-error-code': 'BlobNotFound' }
-          : { 'last-modified': facts(name).modified.toUTCString() }),
+          : {
+              'last-modified': facts(name).modified.toUTCString(),
+              'x-ms-creation-time': (created.get(name) ?? new Date(0)).toUTCString(),
+              // As a hierarchical namespace answers for a directory (#1404 S4d).
+              ...(directories.has(name)
+                ? { 'x-ms-resource-type': 'directory', 'x-ms-meta-hdi_isfolder': 'true' }
+                : {}),
+            }),
       });
       res.end();
       return;
@@ -257,6 +270,7 @@ export async function startFakeAzureBlob(container = 'bench'): Promise<FakeAzure
       }
       blobs.delete(name);
       modified.delete(name);
+      created.delete(name);
       directories.delete(name);
       res.writeHead(202);
       res.end();

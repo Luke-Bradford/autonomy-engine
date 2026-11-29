@@ -32,7 +32,11 @@ export function runAzureBlobDelete(
       prefix: config.prefix,
       writable: config.writable,
       label: (key) => azureBlobLabel(target, key),
-      head: (key, s) => azureBlobProperties(target, key, s),
+      // An ADLS Gen2 directory named as a file is not one: nothing to delete.
+      head: async (key, s) => {
+        const props = await azureBlobProperties(target, key, s);
+        return props === null || props.directory ? null : props;
+      },
       list: (folder, options) => azureBlobListObjects(target, folder, options),
       remove: (key, s) => azureBlobDelete(target, key, s),
     },

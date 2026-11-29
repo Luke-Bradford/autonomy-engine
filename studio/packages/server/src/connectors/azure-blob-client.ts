@@ -24,7 +24,9 @@ import {
  * connection probe and a wildcard's folder); and what the copy sink needs
  * (#1404 S4b): whether a blob exists, and an upload that places it whole;
  * and what Delete needs (#1404 S4c): a listing with each blob's size and
- * modified time, a blob's properties, and Delete Blob.
+ * modified time, a blob's properties, and Delete Blob; and what Get metadata
+ * needs (#1404 S4d): a listing that keeps subfolders, and a one-blob folder
+ * probe.
  *
  * Two ways to authorise, as the connection's `auth` says:
  * - `shared_key` (the default): the secret is the storage account key, and
@@ -376,6 +378,15 @@ export async function azureBlobListFolder(
   return listed.map((o) => o.key);
 }
 
+/** The options of a folder listing. */
+interface AzureBlobListOptions {
+  readonly recursive: boolean;
+  readonly maxEntries: number;
+  readonly signal: AbortSignal | undefined;
+  /** Blobs per page; only a test sets it. */
+  readonly pageSize?: number;
+}
+
 /**
  * #1404 OR13 S4c — the blobs in `folder`, with their size and modified time,
  * in Azure's name order: directly in it, or (`recursive`) at every depth below
@@ -385,15 +396,25 @@ export async function azureBlobListFolder(
 export async function azureBlobListObjects(
   target: AzureBlobTarget,
   folder: string,
-  options: {
-    readonly recursive: boolean;
-    readonly maxEntries: number;
-    readonly signal: AbortSignal | undefined;
-    /** Blobs per page; only a test sets it. */
-    readonly pageSize?: number;
-  },
+  options: AzureBlobListOptions,
 ): Promise<AzureBlobListed[]> {
-  const listed: AzureBlobListed[] = [];
+  return (await azureBlobListEntries(target, folder, options)).objects;
+}
+
+/**
+ * #1404 OR13 S4d — {@link azureBlobListObjects}, and the subfolders: each
+ * `BlobPrefix` Azure folded the listing into, and each ADLS Gen2 directory
+ * entry, as a name ending in `/`. A recursive listing folds nothing, so its
+ * subfolders are the directory entries alone: the caller derives the rest from
+ * the names.
+ */
+export async function azureBlobListEntries(
+  target: AzureBlobTarget,
+  folder: string,
+  options: AzureBlobListOptions,
+): Promise<{ objects: AzureBlobListed[]; folders: string[] }> {
+  const objects: AzureBlobListed[] = [];
+  const folders: string[] = [];
   const label = azureBlobLabel(target, folder);
   let entries = 0;
   let marker: string | undefined;
@@ -411,52 +432,89 @@ export async function azureBlobListObjects(
       signal: options.signal,
       what: `listing ${label}`,
     });
-    let body: string;
-    try {
-      body = await response.text();
-    } catch (err) {
-      if (aborted(options.signal)) {
-        throw new DatasetIoError('cancelled', 'dataset read aborted', { cause: err });
+    const body = await listingText(response, label, options.signal);
+    const nameOf = (item: string) =>
+      xmlUnescape(/<Name[^>]*>([^<]*)<\/Name>/.exec(item)?.[1] ?? '');
+    const blobs: AzureBlobListed[] = [];
+    const named: string[] = [];
+    for (const [, item] of body.matchAll(/<Blob>([\s\S]*?)<\/Blob>/g)) {
+      if (/<ResourceType>directory<\/ResourceType>/.test(item!)) {
+        named.push(`${nameOf(item!)}/`);
+        continue;
       }
-      const message = err instanceof Error ? err.message : String(err);
-      throw new DatasetIoError('transient', `listing ${label} failed mid-stream: ${message}`);
-    }
-    const blobs = [...body.matchAll(/<Blob>([\s\S]*?)<\/Blob>/g)]
-      .map((m) => m[1]!)
-      .filter((item) => !/<ResourceType>directory<\/ResourceType>/.test(item))
-      .map((item) => {
-        const size = /<Content-Length>(\d+)<\/Content-Length>/.exec(item)?.[1];
-        const modified = /<Last-Modified>([^<]*)<\/Last-Modified>/.exec(item)?.[1];
-        return {
-          key: xmlUnescape(/<Name[^>]*>([^<]*)<\/Name>/.exec(item)?.[1] ?? ''),
-          size: size === undefined ? 0 : Number(size),
-          lastModified: modified === undefined ? Number.NaN : Date.parse(modified),
-        };
+      const size = /<Content-Length>(\d+)<\/Content-Length>/.exec(item!)?.[1];
+      const modified = /<Last-Modified>([^<]*)<\/Last-Modified>/.exec(item!)?.[1];
+      blobs.push({
+        key: nameOf(item!),
+        size: size === undefined ? 0 : Number(size),
+        lastModified: modified === undefined ? Number.NaN : Date.parse(modified),
       });
-    const prefixes = [...body.matchAll(/<BlobPrefix>/g)].length;
-    entries += blobs.length + prefixes;
+    }
+    for (const [, item] of body.matchAll(/<BlobPrefix>([\s\S]*?)<\/BlobPrefix>/g)) {
+      named.push(nameOf(item!));
+    }
+    entries += blobs.length + named.length;
     if (entries > options.maxEntries) {
       throw new DatasetIoError(
         'permanent',
         `${label} has more than the ${options.maxEntries}-entry list limit`,
       );
     }
-    listed.push(...blobs);
+    objects.push(...blobs);
+    folders.push(...named);
     const next = /<NextMarker>([^<]+)<\/NextMarker>/.exec(body)?.[1];
     marker = next === undefined ? undefined : xmlUnescape(next);
   } while (marker !== undefined);
-  return listed;
+  return { objects, folders };
+}
+
+/** A listing's whole body; a fault mid-body is classified. */
+async function listingText(
+  response: Response,
+  label: string,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  try {
+    return await response.text();
+  } catch (err) {
+    if (aborted(signal)) {
+      throw new DatasetIoError('cancelled', 'dataset read aborted', { cause: err });
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    throw new DatasetIoError('transient', `listing ${label} failed mid-stream: ${message}`);
+  }
+}
+
+/**
+ * #1404 OR13 S4d — whether any blob's name starts with `folder` (a name
+ * prefix ending in `/`): what makes a folder hold something. A directory entry
+ * below it counts. One page of at most one blob.
+ */
+export async function azureBlobFolderHasEntry(
+  target: AzureBlobTarget,
+  folder: string,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  const label = azureBlobLabel(target, folder);
+  const response = await azureBlobSend(target, {
+    method: 'GET',
+    query: { restype: 'container', comp: 'list', maxresults: '1', prefix: folder },
+    signal,
+    what: `listing ${label}`,
+  });
+  return /<Blob>/.test(await listingText(response, label, signal));
 }
 
 /**
  * #1404 OR13 S4c — a blob's size and modified time, by Get Blob Properties (a
- * HEAD), or `null` when no blob is at `blob`.
+ * HEAD), or `null` when no blob is at `blob`. S4d: and its creation time, and
+ * whether it is an ADLS Gen2 directory's own entry rather than a file.
  */
 export async function azureBlobProperties(
   target: AzureBlobTarget,
   blob: string,
   signal: AbortSignal | undefined,
-): Promise<AzureBlobListed | null> {
+): Promise<(AzureBlobListed & { readonly created: number; readonly directory: boolean }) | null> {
   const response = await azureBlobSend(target, {
     method: 'HEAD',
     blob,
@@ -465,11 +523,19 @@ export async function azureBlobProperties(
     accept: [404],
   });
   if (response.status === 404) return null;
-  const modified = response.headers.get('last-modified');
+  const at = (header: string): number => {
+    const value = response.headers.get(header);
+    return value === null ? Number.NaN : Date.parse(value);
+  };
   return {
     key: blob,
     size: Number(response.headers.get('content-length') ?? '0'),
-    lastModified: modified === null ? Number.NaN : Date.parse(modified),
+    lastModified: at('last-modified'),
+    created: at('x-ms-creation-time'),
+    // A hierarchical namespace says so; a flat account marks a folder blob.
+    directory:
+      response.headers.get('x-ms-resource-type') === 'directory' ||
+      response.headers.get('x-ms-meta-hdi_isfolder') === 'true',
   };
 }
 

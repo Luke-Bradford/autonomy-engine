@@ -781,6 +781,11 @@ Sources: [Get Metadata](https://learn.microsoft.com/azure/data-factory/control-f
 - **Differences from a file system:** Created is always null, since S3 keeps no creation time. A folder's Size and Last modified are null, in Child items too. Content MD5 is computed from the object's bytes, not taken from the ETag. *It is not empty* holds for any folder that exists. A wildcard dataset is refused: Get metadata reads one object.
 - `CATALOG_VERSION` 82→83: a pre-S3c build refuses a Get metadata bound to an s3 connection.
 
+**Built (#1404 OR13 S4d, 2026-11-29):** Get metadata on an **azure_blob** connection, by the same rules as S3, through one runner for both stores (`remote-metadata.ts`, `azure-blob-metadata.ts`).
+
+- **Differences from S3:** Created is a blob's creation time, which Azure keeps. An ADLS Gen2 directory is a folder even when it is empty: Get Blob Properties names it, and Child items lists it. *It is not empty* on such a directory checks that a blob is in it. Delete never removes a directory named as a file.
+- `CATALOG_VERSION` 87→88: a pre-S4d build refuses a Get metadata bound to an azure_blob connection.
+
 ### 4.4 Delete
 Source: [Delete](https://learn.microsoft.com/azure/data-factory/delete-activity).
 
@@ -1123,7 +1128,7 @@ The **capture level** (workspace setting, overridable per pipeline and per activ
 | Copy sink, rows | ✓ delimited, JSON, JSON Lines, Parquet, gzip (OR14): Overwrite, or Append as a new file | ✓ append/overwrite/truncate/upsert (C3a), pre-copy script, batch size (C3b), auto-create (C3c) | ✓ same | — | ✓ S3: delimited, gzip, Overwrite or Append as a new object (OR13 S3a); Blob/SFTP OR13 | OR15 |
 | Copy, files as-is | ✓ copy/move (single file); **T** folder, wildcard, list, delete-after; ✓ inline content as a file (C2a) | — | — | T (download to file) | OR13 | — |
 | Lookup | ✓ | ✓ | ✓ | (use Web) | ✓ S3: delimited (OR13 S1); Blob/SFTP OR13 | OR15 |
-| Get metadata | ✓ full field list (C8a), a file dataset's structure and column count (C8c-2); **T** wait | ✓ exists, structure, columns, rows (C8c-1) | ✓ same | — | ✓ S3: an object's or folder's fields, child items, Wait until, a delimited dataset's columns; Created is null (OR13 S3c); Blob/SFTP OR13 | OR15 |
+| Get metadata | ✓ full field list (C8a), a file dataset's structure and column count (C8c-2); **T** wait | ✓ exists, structure, columns, rows (C8c-1) | ✓ same | — | ✓ S3: an object's or folder's fields, child items, Wait until, a delimited dataset's columns; Created is null (OR13 S3c); ✓ Azure Blob: the same, with Created (OR13 S4d); SFTP OR13 | OR15 |
 | Delete | ✓ one file, wildcard, subfolders, dates, empty folders (C9a); session log (C9c) | — (Script) | — (Script) | — | ✓ S3: one object, wildcard, subfolders, dates, run-log session log (OR13 S3b); ✓ Azure Blob: the same (OR13 S4c); SFTP OR13 | — |
 | Script | — | ✓ (C10a) | ✓ (C10b-1, C10b-2a Out parameters, C10b-2b messages and block timeout) | — | — | OR15 |
 | Web | — | — | — | ✓ fail-on-error, cap, parse, Retry-After (C11a); ✓ callback, with or without a URL (C11c) | — | — |

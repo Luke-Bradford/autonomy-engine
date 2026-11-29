@@ -177,6 +177,8 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
     'sink:copy': { sink: 'copy' },
     // #1404 S4c — Delete removes a blob.
     'activity:delete': { run: 'delete', check: (o) => expect(o['filesDeleted']).toBe(1) },
+    // #1404 S4d — Get metadata reads a delimited dataset's blob.
+    'activity:get_metadata': { run: 'get_metadata', check: (o) => expect(o['exists']).toBe(true) },
     'activity:lookup': {
       run: 'lookup',
       check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),

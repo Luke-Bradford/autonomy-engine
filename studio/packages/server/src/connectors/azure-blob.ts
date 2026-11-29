@@ -2,10 +2,13 @@ import {
   COPY_ACTIVITY_TYPE,
   DEFAULT_MAX_LIST_ENTRIES,
   DELETE_ACTIVITY_TYPE,
+  GET_METADATA_ACTIVITY_TYPE,
   LOOKUP_ACTIVITY_TYPE,
   azureBlobConnectionConfigSchema,
   deleteConfigSchema,
   formatZodIssues,
+  getMetadataConfigSchema,
+  getMetadataKindIssue,
   type DatasetAddress,
   type DatasetKind,
 } from '@autonomy-studio/shared';
@@ -22,6 +25,7 @@ import {
   type AzureBlobTarget,
 } from './azure-blob-client.js';
 import { runAzureBlobDelete } from './azure-blob-delete.js';
+import { doAzureBlobGetMetadata } from './azure-blob-metadata.js';
 import { refuseForeignSink, writeRowsToSink } from './copy-sink.js';
 import { runCopyActivity } from './copy.js';
 import { DatasetIoError } from './dataset-io-error.js';
@@ -58,9 +62,12 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * S4c (#1404): Delete removes one blob, or a folder's matches
  * (`azure-blob-delete.ts`).
  *
- * Not yet, and refused rather than half-done: Get metadata, Copy ·
- * Files as-is, service-principal sign-in and the other file formats. Each is a
- * later slice of #1404.
+ * S4d (#1404): Get metadata reads a blob's or a folder's facts, or a
+ * delimited dataset's (`azure-blob-metadata.ts`).
+ *
+ * Not yet, and refused rather than half-done: Copy · Files as-is,
+ * service-principal sign-in and the other file formats. Each is a later slice
+ * of #1404.
  */
 
 function parseConfig(config: Record<string, unknown>): AzureBlobConnectionConfig {
@@ -145,6 +152,59 @@ function sourceFor(config: AzureBlobConnectionConfig, target: AzureBlobTarget): 
       yield* readDelimitedFilesFrom(files, blob.delimited, batchRows ?? COPY_BATCH_ROWS, signal);
     },
   };
+}
+
+/**
+ * #1404 OR13 S4d — Get metadata on a path, or on a delimited dataset chosen on
+ * Source, whose columns its own reader describes.
+ */
+async function getMetadataOn(
+  config: AzureBlobConnectionConfig,
+  target: AzureBlobTarget,
+  ctx: ActivityContext,
+): Promise<ActivityEvent> {
+  const input = getMetadataConfigSchema.safeParse(ctx.input);
+  if (!input.success) {
+    return failed(
+      'permanent',
+      `invalid get_metadata activity config: ${formatZodIssues(input.error.issues)}`,
+    );
+  }
+  const dataset = ctx.datasets?.source;
+  const issue = getMetadataKindIssue(input.data, 'azure_blob', dataset !== undefined);
+  if (issue !== undefined) return failed('permanent', issue);
+  if (dataset === undefined) {
+    // `getMetadataKindIssue` has refused a missing path; never end silently.
+    if (input.data.path === undefined) {
+      return failed('permanent', 'File or folder path is required on an azure_blob connection');
+    }
+    const { path } = input.data;
+    return doAzureBlobGetMetadata(config, target, { ...input.data, path }, ctx.signal);
+  }
+  let blob: ReturnType<typeof blobOf>;
+  try {
+    blob = blobOf(config, dataset);
+  } catch (err) {
+    return failed('permanent', err instanceof Error ? err.message : String(err));
+  }
+  if (blob.wildcard !== null) {
+    return failed(
+      'permanent',
+      "Get metadata reads one blob, and this dataset's path is a wildcard; name one file",
+    );
+  }
+  const { encoding, compression, path } = blob.delimited;
+  const label = azureBlobLabel(target, blob.name);
+  return doAzureBlobGetMetadata(config, target, { ...input.data, path }, ctx.signal, async () =>
+    (
+      await describeDelimitedColumnsFrom(
+        decodeBytes(azureBlobBytes(target, blob.name, ctx.signal), label, encoding, compression),
+        label,
+        blob.delimited,
+        ctx.signal,
+      )
+    ).map((name) => ({ name, type: 'string' })),
+  );
 }
 
 export const azureBlobAdapter: ConnectorAdapter = {
@@ -235,9 +295,14 @@ export const azureBlobAdapter: ConnectorAdapter = {
       return;
     }
 
+    if (ctx.activityType === GET_METADATA_ACTIVITY_TYPE) {
+      yield await getMetadataOn(config, target, ctx);
+      return;
+    }
+
     yield failed(
       'permanent',
-      `an azure_blob connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Delete`,
+      `an azure_blob connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Delete and Get metadata`,
     );
   },
 };
