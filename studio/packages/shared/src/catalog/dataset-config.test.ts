@@ -714,7 +714,13 @@ describe('Inline rows (#1600 OR41 C2b)', () => {
     expect(SAVED_DATASET_KINDS).not.toContain('inline');
     expect(SAVED_DATASET_KINDS).toEqual(DATASET_KINDS.filter((k) => k !== 'inline'));
     // It reads no store, so any store a rows Copy's source end binds holds it.
-    expect([...DATASET_CONNECTION_KINDS.inline].sort()).toEqual(['fs', 'postgres', 's3', 'sqlite']);
+    expect([...DATASET_CONNECTION_KINDS.inline].sort()).toEqual([
+      'azure_blob',
+      'fs',
+      'postgres',
+      's3',
+      'sqlite',
+    ]);
     expect(DATASET_KIND_LABELS.inline).toBe('Inline rows');
   });
 });

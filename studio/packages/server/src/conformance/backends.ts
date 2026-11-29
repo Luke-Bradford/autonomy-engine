@@ -384,21 +384,31 @@ export function benchAzureBlobConfig(blob: FakeAzureBlob, prefix: string): Recor
   };
 }
 
-/** A delimited source store on the fake Blob service (#1404 S4a). Read-only: it is no sink yet. */
-export async function azureBlobStore(h: Harness): Promise<EndpointStore> {
+/** A delimited store on the fake Blob service, under a prefix of its own, writable (#1404 S4b). */
+export async function azureBlobStore(h: Harness): Promise<SinkStore> {
   const blob = await benchAzureBlob();
   const prefix = unique('azure');
   const connectionId = await h.createConnection({
     kind: 'azure_blob',
-    config: benchAzureBlobConfig(blob, prefix),
+    config: { ...benchAzureBlobConfig(blob, prefix), writable: true },
     secret: FAKE_AZURE_BLOB_KEY,
   });
   return {
     connectionId,
+    perItemParam: 'path',
     async plant(fixture) {
       const path = `${unique('src')}.csv`;
       blob.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
       return { kind: 'delimited', config: fileConfig('delimited', path) };
+    },
+    async sinkAddress() {
+      return { kind: 'delimited', config: fileConfig('delimited', `${unique('sink')}.csv`) };
+    },
+    async readBack(address) {
+      const name = `${prefix}/${String(address.config['path'])}`;
+      const body = blob.get(name);
+      if (body === undefined) throw new Error(`the fake Blob service holds no blob at ${name}`);
+      return csvRows(body.toString('utf8'));
     },
   };
 }

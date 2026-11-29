@@ -745,7 +745,11 @@
 // `delimited` datasets on it. A pre-S4a build refuses the unknown kind at the
 // connection schema, so such a pipeline is refused at import rather than
 // half-loaded.
-export const CATALOG_VERSION = 85;
+// BUMP 85→86 for #1404 OR13 S4b: `azure_blob` joins `copy.sinkConnectionKinds`,
+// so a Copy can write a delimited blob to Azure. A pre-S4b build refuses a Copy
+// whose sink is an azure_blob connection at the catalog's sink-kind check (bump
+// 81's precedent), so it is refused at import rather than half-loaded.
+export const CATALOG_VERSION = 86;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

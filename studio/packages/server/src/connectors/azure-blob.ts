@@ -48,9 +48,13 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * whose file name is a wildcard (`in/2026/*.csv`) reads every blob directly in
  * that folder the name matches, in name order, as one source.
  *
- * Not yet, and refused rather than half-done: writing (a sink), Delete, Get
- * metadata, Copy · Files as-is, service-principal sign-in and the other file
- * formats. Each is a later slice of #1404.
+ * S4b (#1404): it is also a SINK store — a rows Copy from any source writes a
+ * delimited blob here (`azure-blob-sink.ts`, through `copy-sink.ts`), when the
+ * connection's `writable` allows it.
+ *
+ * Not yet, and refused rather than half-done: Delete, Get metadata, Copy ·
+ * Files as-is, service-principal sign-in and the other file formats. Each is a
+ * later slice of #1404.
  */
 
 function parseConfig(config: Record<string, unknown>): AzureBlobConnectionConfig {
