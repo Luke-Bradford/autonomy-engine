@@ -13,6 +13,8 @@ import {
  * #1600 OR41 C1a — the config of Copy in **Files as-is** mode (activity
  * catalogue §4.1): bytes copied from one `fs` connection to another, no
  * parsing, no mapping. ADF's equivalent is a Copy over a Binary dataset.
+ * #1404 OR13 S3d — either end may be an `s3` connection, where the paths are
+ * keys under its prefix (`s3-files-copy.ts`).
  *
  * It is its own catalog type (`copy_files`) under the ONE Copy palette item,
  * and the dock's *Copy* toggle switches a node between the two. Two types

@@ -88,13 +88,14 @@ describe('copy_files config', () => {
     expect(issues({ sourcePath: 'in', copyBehavior: 'merge', sinkFileName: 'all' })).toEqual([]);
   });
 
-  it('is a paired fs-to-fs entry with no datasets, kept out of the palette', () => {
+  it('is a paired file-store entry with no datasets, kept out of the palette', () => {
     const entry = getActivity(COPY_FILES_ACTIVITY_TYPE)!;
     expect(entry).toMatchObject({
       title: 'Copy data',
       inPalette: false,
-      connectionKinds: ['fs'],
-      sinkConnectionKinds: ['fs'],
+      // #1404 OR13 S3d — s3 at either end.
+      connectionKinds: ['fs', 's3'],
+      sinkConnectionKinds: ['fs', 's3'],
       idempotent: false,
     });
     expect(entry.datasetKinds).toBeUndefined();

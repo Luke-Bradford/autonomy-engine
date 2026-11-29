@@ -346,6 +346,37 @@ export async function* s3ObjectBytes(
 ): AsyncGenerator<Buffer, void, undefined> {
   const what = `reading s3://${target.bucket}/${key}`;
   const response = await s3Send(target, { method: 'GET', key, signal, what });
+  yield* s3ResponseBytes(response, what, signal);
+}
+
+/**
+ * #1404 OR13 S3d — GET an object, answering 403 (forbidden) or 404 (missing)
+ * as that status rather than a throw, so a files copy can skip it. The bytes
+ * of a 200 are read with {@link s3ResponseBytes}.
+ */
+export async function s3GetObject(
+  target: S3Target,
+  key: string,
+  signal: AbortSignal | undefined,
+): Promise<{ readonly response: Response; readonly what: string } | 403 | 404> {
+  const what = `reading s3://${target.bucket}/${key}`;
+  const response = await s3Send(target, { method: 'GET', key, signal, what, accept: [403, 404] });
+  if (response.status === 403 || response.status === 404) {
+    await response.body?.cancel().catch(() => undefined);
+    return response.status;
+  }
+  return { response, what };
+}
+
+/**
+ * A GET's body as it arrives, checking the abort before each chunk. The body
+ * is cancelled on every early exit, including a consumer's `return()`.
+ */
+export async function* s3ResponseBytes(
+  response: Response,
+  what: string,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<Buffer, void, undefined> {
   const body = response.body;
   if (body === null) return;
   const reader = body.getReader();

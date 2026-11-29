@@ -208,29 +208,29 @@ export interface ReadStamp {
 }
 
 /** A directory that may not exist yet: its deepest existing, confined ancestor plus the rest. */
-interface PlannedDir {
+export interface PlannedDir {
   readonly base: string;
   readonly missing: readonly string[];
   readonly path: string;
 }
 
-class Refusal extends Error {}
+export class Refusal extends Error {}
 
 /** #1600 C6d-2 — why a source is skipped rather than failing the copy. */
-type SkipWhy = 'missing' | 'forbidden';
+export type SkipWhy = 'missing' | 'forbidden';
 /** Classifies a source's open, listing or stat error: a skip, or `undefined` to fail. */
-type Skips = (err: unknown) => SkipWhy | undefined;
+export type Skips = (err: unknown) => SkipWhy | undefined;
 
 const FORBIDDEN_ERRNOS: ReadonlySet<string> = new Set(['EACCES', 'EPERM']);
 
 /** The `FileSkip` message's reason. The missing one is Delete's. */
-const SKIP_WHY: Record<SkipWhy, string> = {
+export const SKIP_WHY: Record<SkipWhy, string> = {
   missing: `${REMOVED_BY_SOMEONE_ELSE} and Skip missing files is on`,
   forbidden: 'permission denied and Skip forbidden files is on',
 };
 
 /** ADF's rule: only a source of several files skips one; one file fails. */
-function skipsFor(cfg: CopyFilesConfig, signal: AbortSignal): Skips {
+export function skipsFor(cfg: CopyFilesConfig, signal: AbortSignal): Skips {
   return (err) => {
     if (cfg.pathType === 'file' || signal.aborted) return undefined;
     if (cfg.skipMissingFiles && isMissingErrno(err)) return 'missing';
@@ -243,13 +243,13 @@ function skipsFor(cfg: CopyFilesConfig, signal: AbortSignal): Skips {
 }
 
 /** Logs a skip, counting it when it is a file. */
-type OnSkip = (rel: string, why: SkipWhy, folder: boolean) => void;
+export type OnSkip = (rel: string, why: SkipWhy, folder: boolean) => void;
 
 function refuse(message: string): never {
   throw new Refusal(message);
 }
 
-const COUNTERS = [
+export const COUNTERS = [
   'filesRead',
   'filesWritten',
   'filesSkipped',
@@ -258,19 +258,19 @@ const COUNTERS = [
   'bytesRead',
   'bytesWritten',
 ] as const;
-type Counters = Record<(typeof COUNTERS)[number], number>;
+export type Counters = Record<(typeof COUNTERS)[number], number>;
 
 /**
  * #1600 C1b — where the copy read from and wrote to, canonical: the source
  * file or folder, and the file written (one file or a merge) or the sink
  * folder. The retired `file_copy`/`file_move` outputs of the same names.
  */
-interface CopyPaths {
+export interface CopyPaths {
   source: string;
   dest: string;
 }
 
-function outputsOf(
+export function outputsOf(
   c: Counters,
   paths: CopyPaths | undefined,
   measure: CopyMeasure,
@@ -357,7 +357,7 @@ async function firstRoot(roots: readonly string[]): Promise<string> {
  * ancestor that exists, confine THAT, and keep the remaining names. The
  * ancestor must be a real directory; `materialize` creates the rest.
  */
-async function planDir(
+export async function planDir(
   roots: readonly string[],
   requested: string | undefined,
 ): Promise<PlannedDir> {
@@ -390,7 +390,7 @@ async function planDir(
  * make a folder is refused before anything is written. Memoised across the
  * plan; `materialize` re-checks at write time.
  */
-function folderCheck(): (base: string, names: readonly string[]) => Promise<void> {
+export function folderCheck(): (base: string, names: readonly string[]) => Promise<void> {
   const known = new Map<string, 'folder' | 'missing'>();
   return async (base, names) => {
     let cur = base;
@@ -460,7 +460,7 @@ function plannedPaths() {
 }
 
 /** Create `names` under the canonical `base` one at a time, each a real directory. */
-async function materialize(
+export async function materialize(
   base: string,
   names: readonly string[],
   changed?: Set<string>,
@@ -504,7 +504,7 @@ async function materialize(
 }
 
 /** The segments of a relative path that stays below its base, or a refusal. */
-function segmentsBelow(base: string, relPath: string, what: string): string[] {
+export function segmentsBelow(base: string, relPath: string, what: string): string[] {
   if (isAbsolute(relPath)) refuse(`${what} '${relPath}' must be relative`);
   const rel = relative(base, resolve(base, relPath));
   if (rel === '' || escapes(rel)) {
@@ -513,7 +513,7 @@ function segmentsBelow(base: string, relPath: string, what: string): string[] {
   return rel.split(sep);
 }
 
-async function selectSources(
+export async function selectSources(
   cfg: CopyFilesConfig,
   source: FsConfig,
   contains: (st: BigIntStats) => boolean,
@@ -808,7 +808,7 @@ async function openable(
   return kept;
 }
 
-interface OpenedSource {
+export interface OpenedSource {
   readonly fh: FileHandle;
   readonly st: BigIntStats;
 }
@@ -818,7 +818,7 @@ interface OpenedSource {
  * Only the open's own error can be a skip (C6d-2): `skips` says why, and the
  * reason is returned. A replaced file is refused, never skipped.
  */
-async function openSource(s: SourceFile, skips: Skips): Promise<OpenedSource | SkipWhy> {
+export async function openSource(s: SourceFile, skips: Skips): Promise<OpenedSource | SkipWhy> {
   let fh: FileHandle;
   try {
     fh = await open(s.abs, fsConstants.O_RDONLY | O_NOFOLLOW);
@@ -840,7 +840,7 @@ async function openSource(s: SourceFile, skips: Skips): Promise<OpenedSource | S
   }
 }
 
-function stampOf(st: BigIntStats, read: number): ReadStamp {
+export function stampOf(st: BigIntStats, read: number): ReadStamp {
   return { dev: st.dev, ino: st.ino, size: st.size, mtimeNs: st.mtimeNs, read };
 }
 
@@ -955,7 +955,7 @@ async function changedSince(
 /**
  * Refuse to delete or move a source that changed after it was read
  * (`changedSince`). The copy fails and the file stays where it is.
- * Exported for its unit test; nothing else calls it.
+ * Exported for its unit test and for `s3-files-copy.ts` (#1404 S3d).
  */
 export async function unchangedSince(s: SourceFile, stamp: ReadStamp | undefined): Promise<void> {
   if ((await changedSince(s, stamp)) !== undefined) {
@@ -969,7 +969,7 @@ export async function unchangedSince(s: SourceFile, stamp: ReadStamp | undefined
  * once After copy is about to remove it, when a power loss could otherwise
  * lose both. So the folder holding the new copy is synced first.
  */
-async function syncDir(path: string): Promise<void> {
+export async function syncDir(path: string): Promise<void> {
   const dir = await open(path, fsConstants.O_RDONLY);
   try {
     await dir.sync();

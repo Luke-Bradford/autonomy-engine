@@ -1,5 +1,6 @@
 import {
   COPY_ACTIVITY_TYPE,
+  COPY_FILES_ACTIVITY_TYPE,
   DEFAULT_MAX_LIST_ENTRIES,
   DELETE_ACTIVITY_TYPE,
   deleteConfigSchema,
@@ -28,6 +29,7 @@ import { byName, noWildcardMatch, wildcardPathOf } from './file-wildcard.js';
 import { wildcardMatcher } from './fs-select.js';
 import { runLookupActivity } from './lookup.js';
 import { runS3Delete } from './s3-delete.js';
+import { runS3FilesCopy } from './s3-files-copy.js';
 import { doS3GetMetadata } from './s3-metadata.js';
 import {
   S3_DATASET_KINDS,
@@ -66,8 +68,10 @@ import { COPY_BATCH_ROWS } from '../limits.js';
  * S3c (#1404): Get metadata reads an object's or a folder's facts, or a
  * delimited dataset's (`s3-metadata.ts`).
  *
- * Not yet, and refused rather than half-done: Copy · Files as-is, and the
- * other file formats.
+ * S3d (#1404): Copy · Files as-is from s3 to fs or s3, and from fs to s3
+ * (`s3-files-copy.ts`).
+ *
+ * Not yet, and refused rather than half-done: the other file formats.
  */
 
 export { S3_DATASET_KINDS };
@@ -301,6 +305,11 @@ export const s3Adapter: ConnectorAdapter = {
       return;
     }
 
+    if (ctx.activityType === COPY_FILES_ACTIVITY_TYPE) {
+      yield* runS3FilesCopy(ctx, { kind: 's3', config, target }, sinkSecret ?? null);
+      return;
+    }
+
     if (ctx.activityType === LOOKUP_ACTIVITY_TYPE) {
       yield* runLookupActivity(ctx, source);
       return;
@@ -326,7 +335,7 @@ export const s3Adapter: ConnectorAdapter = {
 
     yield failed(
       'permanent',
-      `an s3 connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Delete and Get metadata`,
+      `an s3 connection does not run '${ctx.activityType}' yet — it reads delimited datasets for Copy and Lookup, and runs Copy · Files as-is, Delete and Get metadata`,
     );
   },
 };
