@@ -109,6 +109,9 @@
   --row-cell-inset: calc((var(--row-h) - var(--control-h) - var(--border-width)) / 2);
   /* S2b — a glyph in an icon button (the Fluent icons are 1em). */
   --icon-size: 16px;
+  /* #1857 — how far a `--control-h` button overhangs a row sized for an
+     `--icon-size` glyph, above and below: the ƒx toggle beside a field's `?`. */
+  --icon-size-overhang: calc((var(--control-h) - var(--icon-size)) / 2);
   /* S6p — a hub rail link's glyph: Fluent's 20px navigation size. One value in
      both densities, like the rail's fixed 48px and its links' 44px. */
   --icon-size-nav: 20px;
