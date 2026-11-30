@@ -161,14 +161,22 @@ function asCopyFiles(node: Node, config: Record<string, unknown>): Node | undefi
   // The replacement's contract, deep-copied: every retired output name is in
   // it (`RETIRED_LOWERINGS[*].outputs`), so a `${nodes.x.output.dest}` still
   // resolves.
-  const { connectionId, ...rest } = node;
+  // #1857 — keys in `NodeSchema`'s order (`id`, `type`, `config`,
+  // `connectionIds`, then the rest). The Code view prints a node in its own key
+  // order, and a JSON Apply re-parses every node into the schema's; appended
+  // last, `connectionIds` would land after `position` here but before it there,
+  // and "Changes since vN" would show the position block as moved.
+  const { id, type: _retired, config: _old, connectionId, ...rest } = node;
+  void _retired;
+  void _old;
   return {
-    ...rest,
+    id,
     type: COPY_FILES_ACTIVITY_TYPE,
     config: { ...config, outputs: catalogOutputs(replacement) },
     ...(connectionId === undefined
       ? {}
       : { connectionIds: { source: connectionId, sink: connectionId } }),
+    ...rest,
   };
 }
 
