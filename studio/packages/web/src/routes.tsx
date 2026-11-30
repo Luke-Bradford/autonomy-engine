@@ -19,6 +19,7 @@ import { IntegrationsPage } from './pages/IntegrationsPage';
 import { RunsPage } from './pages/runs/RunsPage';
 import { AiActivityPage } from './pages/monitor/AiActivityPage';
 import { AuditPage } from './pages/monitor/AuditPage';
+import { AlertsPage } from './pages/monitor/AlertsPage';
 import { RunDetailRoute } from './pages/runs/RunDetailRoute';
 import { LegacyRunRedirect } from './pages/runs/LegacyRunRedirect';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -178,6 +179,11 @@ export const ROUTES: RouteObject[] = [
             path: 'audit',
             element: <AuditPage />,
             handle: { crumb: sectionLabel('/monitor/audit') } satisfies ShellRouteHandle,
+          },
+          {
+            path: 'alerts',
+            element: <AlertsPage />,
+            handle: { crumb: sectionLabel('/monitor/alerts') } satisfies ShellRouteHandle,
           },
         ],
       },

@@ -95,8 +95,8 @@ These extend UI-epic Monitor (U10–U12) + #1 audit; listed here so they're not 
   accumulator the run-level projection uses; the per-run/rollup consumption surface is a separate,
   still-unbuilt slice (U27). Input shipped 2026-09-26 (#890, `node.dispatched.input`, with the applied parameters on `.params` — see the UI spec's U24 AS BUILT rows).
 - **Run-cost surfacing** — the #2 run-cost projection shown per run + pipeline rollup.
-- **Alerts (later)** — ADF's elapsed-time metric analog (#1 pipeline `policy`); a run-exceeds-
-  duration or run-failed notification. Deferred to a monitoring/alerting spec.
+- **Alerts** — ADF's elapsed-time metric analog (#1 pipeline `policy`); a run-exceeds-
+  duration or run-failed notification. Built by #1402: `2026-11-30-foundation-alerts.md`.
 
 ## How it hangs together
 
@@ -170,7 +170,7 @@ These extend UI-epic Monitor (U10–U12) + #1 audit; listed here so they're not 
   source/sink + column mapping) is the intent, and it is specced in
   `2026-08-14-foundation-data-movement.md` (the M-series). `transform` alone stays deferred, and is a
   non-goal *of that spec* with its reason stated there.
-- No alerting/notification system here (own spec). No UI.
+- No alerting/notification system here (own spec: `2026-11-30-foundation-alerts.md`). No UI.
 
 ## Open questions (for Codex / review)
 

@@ -9,6 +9,9 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import {
+  AlertChannelKindSchema,
+  AlertDeliveryStatusSchema,
+  AlertEventSchema,
   ConnectionKindSchema,
   DatasetKindSchema,
   ExternalAgentOutcomeSchema,
@@ -21,6 +24,9 @@ import {
   VersionBindingSchema,
   WakeupStatusSchema,
   WebhookDeliveryOutcomeSchema,
+  type AlertChannelKind,
+  type AlertDeliveryStatus,
+  type AlertEvent,
   type Concurrency,
   type IntegrationChoices,
   type RunCapture,
@@ -567,6 +573,87 @@ export const workspaceIntegrations = sqliteTable('workspace_integrations', {
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+/**
+ * #1402 OR11 (migration 0058) — alerts: where they go (`alertChannels`), when
+ * they fire (`alertRules`) and each send (`alertDeliveries`, the delivery log).
+ * See `repo/alerts.ts` and `studio/docs/2026-11-30-foundation-alerts.md`.
+ */
+export const alertChannels = sqliteTable(
+  'alert_channels',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull(),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: asEnumTuple(AlertChannelKindSchema.options) })
+      .notNull()
+      .$type<AlertChannelKind>(),
+    config: text('config', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
+    // The NAME of a standalone secret (owner-scoped), resolved at send time.
+    secretName: text('secret_name').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('alert_channels_owner_id_idx').on(table.ownerId)],
+);
+
+export const alertRules = sqliteTable(
+  'alert_rules',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull(),
+    name: text('name').notNull(),
+    pipelineId: text('pipeline_id').references(() => pipelines.id, { onDelete: 'cascade' }),
+    on: text('on', { enum: asEnumTuple(AlertEventSchema.options) })
+      .notNull()
+      .$type<AlertEvent>(),
+    durationMs: integer('duration_ms'),
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => alertChannels.id, { onDelete: 'restrict' }),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('alert_rules_owner_id_idx').on(table.ownerId),
+    index('alert_rules_channel_id_idx').on(table.channelId),
+  ],
+);
+
+export const alertDeliveries = sqliteTable(
+  'alert_deliveries',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull(),
+    ruleId: text('rule_id').references(() => alertRules.id, { onDelete: 'set null' }),
+    ruleName: text('rule_name').notNull(),
+    channelId: text('channel_id').references(() => alertChannels.id, { onDelete: 'set null' }),
+    channelName: text('channel_name').notNull(),
+    channelKind: text('channel_kind', { enum: asEnumTuple(AlertChannelKindSchema.options) })
+      .notNull()
+      .$type<AlertChannelKind>(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    event: text('event', { enum: asEnumTuple(AlertEventSchema.options) })
+      .notNull()
+      .$type<AlertEvent>(),
+    status: text('status', { enum: asEnumTuple(AlertDeliveryStatusSchema.options) })
+      .notNull()
+      .$type<AlertDeliveryStatus>(),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    createdAt: integer('created_at').notNull(),
+    finishedAt: integer('finished_at'),
+  },
+  (table) => [
+    // A rule alerts a run at most once: the claim is INSERT OR IGNORE on this.
+    uniqueIndex('alert_deliveries_rule_id_run_id_idx').on(table.ruleId, table.runId),
+    index('alert_deliveries_owner_created_idx').on(table.ownerId, table.createdAt),
+    index('alert_deliveries_run_id_idx').on(table.runId),
+  ],
+);
 
 /**
  * #1600 OR41 C5a (migration 0050) — a Copy's stored watermark for Load

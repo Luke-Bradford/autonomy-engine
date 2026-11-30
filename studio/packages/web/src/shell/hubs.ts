@@ -130,6 +130,8 @@ export const HUBS: readonly Hub[] = [
       // Manage-resource mutations, which is what makes the placement worth
       // stating rather than leaving to the reader to infer.
       { label: 'Audit', path: '/monitor/audit' },
+      // #1402 OR11 — the alert delivery log: each alert sent and whether it got through.
+      { label: 'Alerts', path: '/monitor/alerts' },
     ],
     Icon: PulseRegular,
     IconActive: PulseFilled,

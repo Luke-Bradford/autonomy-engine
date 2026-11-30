@@ -30,6 +30,7 @@ export * from './workspace-settings.js';
 export * from './secret-ref.js';
 export * from './field-presentation.js';
 export * from './webhook-delivery.js';
+export * from './alert.js';
 export * from './wakeup.js';
 export * from './workspace-git.js';
 export * from './workspace-event.js';
