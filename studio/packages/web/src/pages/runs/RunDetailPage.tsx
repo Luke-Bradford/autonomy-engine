@@ -88,6 +88,7 @@ import { useDisplayTimeZone } from '../../lib/useDisplayTimeZone';
 import { formatTimeOfDay, zoneLabel } from '../../lib/displayTime';
 import { OneLine } from '../../lib/OneLine';
 import { RunStatusPill } from './RunStatusPill';
+import { Skeleton } from '../../lib/Skeleton';
 
 /* The local `message(err)` this file used to declare was one of the twenty-odd
    inline copies `messageOf` was named to replace; `api/client.ts` asks each to
@@ -709,17 +710,20 @@ export function RunDetailPage({ runId }: { runId: string }) {
      run views below). */
   const graphView =
     detailTab !== 'graph' ? null : doc === null ? (
-      <p>
-        {loadError === null
-          ? 'Loading the pipeline graph…'
-          : 'The pipeline graph is unavailable, so there is no node overlay. The event feed is unaffected.'}
-      </p>
+      loadError === null ? (
+        <Skeleton label="Loading the pipeline graph…" shape="canvas" />
+      ) : (
+        <p>
+          The pipeline graph is unavailable, so there is no node overlay. The event feed is
+          unaffected.
+        </p>
+      )
     ) : (
       /* #698 — React Flow loads on demand, so the run metadata, activity
          runs and event feed paint without waiting on it. The boundary is HERE
          rather than at the route for that reason: all of that is useful
          without the graph. */
-      <Suspense fallback={<p className="page-hint">Loading the graph…</p>}>
+      <Suspense fallback={<Skeleton label="Loading the graph…" shape="canvas" />}>
         <RunGraph
           doc={doc}
           overlay={overlay}

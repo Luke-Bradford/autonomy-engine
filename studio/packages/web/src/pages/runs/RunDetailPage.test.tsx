@@ -413,6 +413,15 @@ describe('RunDetailPage', () => {
     expect(screen.getByText('trg_1')).toBeInTheDocument();
   });
 
+  // #1398 OR7 — the Graph tab holds the graph's place with a canvas skeleton.
+  it('shows a canvas skeleton on the Graph tab while the pipeline graph loads', async () => {
+    getRunDetailMock.mockReturnValue(new Promise(() => {}));
+    renderWithRouter(<RunDetailPage runId="run_1" />, '/?rdTab=graph');
+    expect(
+      await graphPanel().findByRole('status', { name: 'Loading the pipeline graph…' }),
+    ).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('falls back to ids when the read-model will not resolve', async () => {
     getRunDetailMock.mockRejectedValue(new Error('gone'));
     vi.mocked(runsApi.getRun).mockResolvedValue(run());

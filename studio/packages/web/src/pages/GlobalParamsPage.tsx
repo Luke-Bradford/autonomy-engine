@@ -50,6 +50,7 @@ import { RowMoreMenu, type RowMenuOrigin } from '../lib/RowMoreMenu';
 import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { OneLine } from '../lib/OneLine';
+import { Skeleton } from '../lib/Skeleton';
 
 /**
  * The open form. `stored` is the global as it was when an EDIT opened — what
@@ -240,7 +241,9 @@ export function GlobalParamsPage() {
       {guard.routeHold}
       <div className={form ? 'drawer-layout-open' : undefined}>
         <div>
-          {globals === null && !loadError && <p>Loading global parameters…</p>}
+          {globals === null && !loadError && (
+            <Skeleton label="Loading global parameters…" shape="table" />
+          )}
 
           {globals !== null && globals.length === 0 && <p>No global parameters yet.</p>}
 

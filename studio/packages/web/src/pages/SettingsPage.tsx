@@ -34,6 +34,7 @@ import { ThemeToggle } from '../theme/ThemeToggle';
 import { PageHeader } from '../lib/PageHeader';
 import { Section } from '../lib/Section';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
+import { Skeleton } from '../lib/Skeleton';
 
 /**
  * How the key got here, in a sentence — one per member of the shared union, as
@@ -165,7 +166,7 @@ function RunDefaults() {
           {error}
         </p>
       )}
-      {settings === null && error === null && <p>Loading…</p>}
+      {settings === null && error === null && <Skeleton label="Loading settings…" shape="list" />}
       {settings !== null && (
         <FieldGrid className="field-stack">
           <FieldCell span="short">
@@ -446,7 +447,9 @@ export function SettingsPage() {
         {/* `null` is "the read has not answered", which is NOT "there is no key"
             — the server cannot start without one. Saying nothing until it
             answers beats rendering a blank status that reads as an absence. */}
-        {masterKey === null && error === null && <p>Loading…</p>}
+        {masterKey === null && error === null && (
+          <Skeleton label="Loading the master key…" shape="list" />
+        )}
 
         {masterKey !== null && (
           <>

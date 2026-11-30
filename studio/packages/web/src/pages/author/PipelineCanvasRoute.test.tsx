@@ -175,6 +175,11 @@ describe('PipelineCanvasRoute', () => {
     // A heading that later swaps to the real name reads as a flicker of the
     // WRONG pipeline, which is worse than a moment of "Loading".
     expect(await screen.findByText(/Loading pipeline/i)).toBeInTheDocument();
+    // #1398 OR7 — said by a canvas skeleton, not a line of text on a blank page.
+    expect(screen.getByRole('status', { name: 'Loading pipeline…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   });
 
   it('calls a 404 what it is, rather than reporting a fault', async () => {

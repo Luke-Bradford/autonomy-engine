@@ -230,6 +230,11 @@ describe('RunsPage', () => {
   it('shows the empty state after loading', async () => {
     renderWithRouter(<RunsPage />);
     expect(await screen.findByText(/No runs yet/i)).toBeInTheDocument();
+    // #1398 OR7 — with the one thing to do about it: go and run a pipeline.
+    expect(screen.getByRole('link', { name: 'Open pipelines' })).toHaveAttribute(
+      'href',
+      '/author/pipelines',
+    );
   });
 
   /**
@@ -1282,6 +1287,11 @@ describe('RunsPage — U26 filter pane', () => {
 
     expect(screen.queryByText('run_old')).not.toBeInTheDocument();
     expect(screen.getByText(/Loading runs/i)).toBeInTheDocument();
+    // #1398 OR7 — a table skeleton holds the rows' place.
+    expect(screen.getByRole('status', { name: 'Loading runs…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   });
 
   /**

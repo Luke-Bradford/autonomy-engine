@@ -145,6 +145,16 @@ describe('ConnectionsPage', () => {
     expect(await screen.findByText(/No connections yet/i)).toBeInTheDocument();
   });
 
+  // #1398 OR7 — the list pages hold their rows' place with a skeleton.
+  it('shows a skeleton while the list loads', async () => {
+    listMock.mockReturnValue(new Promise(() => {}));
+    renderWithRouter(<ConnectionsPage />);
+    expect(await screen.findByRole('status', { name: 'Loading connections…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+  });
+
   it('renders a connection row with its kind', async () => {
     listMock.mockResolvedValue([conn({ name: 'My Claude', kind: 'anthropic_api' })]);
     renderWithRouter(<ConnectionsPage />);

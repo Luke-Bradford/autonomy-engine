@@ -6,6 +6,7 @@ import { describeWorkspaceEvent } from './describeWorkspaceEvent';
 import { When } from '../../lib/When';
 import { PageHeader } from '../../lib/PageHeader';
 import { OneLine } from '../../lib/OneLine';
+import { Skeleton } from '../../lib/Skeleton';
 
 /**
  * #1075 — Monitor › Audit: the workspace's own history.
@@ -86,7 +87,7 @@ export function AuditPage() {
         </p>
       )}
 
-      {loading && error === null && <p className="notice">Loading the audit log…</p>}
+      {loading && error === null && <Skeleton label="Loading the audit log…" shape="table" />}
 
       {/* Suppressed while an error is showing. Both sentences can be true at
           once — the log WAS empty as of the last good read, and the refresh

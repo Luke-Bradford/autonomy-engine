@@ -142,6 +142,11 @@ describe('HomePage', () => {
     renderHome();
 
     expect(screen.getByText('Loading runs…')).toBeInTheDocument();
+    // #1398 OR7 — a table skeleton holds the rows' place.
+    expect(screen.getByRole('status', { name: 'Loading runs…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
     expect(screen.queryByText(/No runs yet/)).not.toBeInTheDocument();
     // The runs table itself must be absent: no rows while the page is pending.
     expect(screen.queryByRole('table')).not.toBeInTheDocument();

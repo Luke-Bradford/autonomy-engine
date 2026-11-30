@@ -43,6 +43,7 @@ import { OneLine } from '../lib/OneLine';
 import { Section } from '../lib/Section';
 import { LabelledControl } from '../lib/LabelledControl';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
+import { Skeleton } from '../lib/Skeleton';
 
 /**
  * #3 G10 / U18 slices 1-2 — Manage → Git (#956, #962).
@@ -167,7 +168,9 @@ export function WorkspaceGitPage() {
         </p>
       )}
 
-      {status === undefined && !loadError && <p>Loading git connection…</p>}
+      {status === undefined && !loadError && (
+        <Skeleton label="Loading git connection…" shape="list" />
+      )}
 
       {status === null && <ConnectForm onConnected={setStatus} />}
 

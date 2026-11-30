@@ -36,6 +36,7 @@ import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { OneLine } from '../lib/OneLine';
+import { Skeleton } from '../lib/Skeleton';
 
 /** #1418 OR25 — why a kind the workspace turned off is greyed in the gallery. */
 const TURNED_OFF_IN_INTEGRATIONS = 'Turned off in Integrations';
@@ -345,7 +346,9 @@ export function ConnectionsPage() {
       {guard.routeHold}
       <div className={drawerOpen ? 'drawer-layout-open' : undefined}>
         <div>
-          {connections === null && !loadError && <p>Loading connections…</p>}
+          {connections === null && !loadError && (
+            <Skeleton label="Loading connections…" shape="table" />
+          )}
 
           {connections !== null && connections.length === 0 && (
             <p>No connections yet. Add one to give your pipelines something to run against.</p>
