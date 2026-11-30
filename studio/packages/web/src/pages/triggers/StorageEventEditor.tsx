@@ -159,6 +159,10 @@ export function StorageEventEditor({
         <code>${'{trigger.body.fileName}'}</code> and <code>${'{trigger.body.folderPath}'}</code>{' '}
         name the file.
       </p>
+      <p className="page-hint">
+        Under Skip if running, a file that arrives while a run is going is skipped and does not
+        start a run later. Choose Queue to run every file.
+      </p>
     </fieldset>
   );
 }
