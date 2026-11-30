@@ -22,6 +22,7 @@ import {
   WakeupStatusSchema,
   WebhookDeliveryOutcomeSchema,
   type Concurrency,
+  type IntegrationChoices,
   type RunCapture,
   type ConnectionKind,
   type DatasetColumn,
@@ -550,6 +551,19 @@ export const workspaceSettings = sqliteTable('workspace_settings', {
   lookupMaxRows: integer('lookup_max_rows').notNull(),
   /** #1567 OR36 A4 (migration 0051) — how much of a run the log keeps. */
   runCapture: text('run_capture', { mode: 'json' }).$type<RunCapture>().notNull(),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/**
+ * #1418 OR25 (migration 0057) — a workspace's integration choices: the option
+ * it picked as each concern's default, and the options it turned off. See
+ * `repo/workspace-integrations.ts`.
+ */
+export const workspaceIntegrations = sqliteTable('workspace_integrations', {
+  ownerId: text('owner_id').primaryKey(),
+  overrides: text('overrides', { mode: 'json' }).$type<IntegrationChoices['overrides']>().notNull(),
+  disabled: text('disabled', { mode: 'json' }).$type<IntegrationChoices['disabled']>().notNull(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });

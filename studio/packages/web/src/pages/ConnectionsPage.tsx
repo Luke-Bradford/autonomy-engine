@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { type ConnectionPublic } from '@autonomy-studio/shared';
 import { messageOf } from '../api/client';
 import { deleteConnection, listConnectionDependents, listConnections } from '../api/connections';
+import { getIntegrationChoices } from '../api/integrations';
 import { listDatasets } from '../api/datasets';
 import { downloadTextFile, exportFileName } from '../api/download';
 import { exportConnection } from '../api/portability';
@@ -35,6 +36,29 @@ import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { OneLine } from '../lib/OneLine';
+
+/** #1418 OR25 — why a kind the workspace turned off is greyed in the gallery. */
+const TURNED_OFF_IN_INTEGRATIONS = 'Turned off in Integrations';
+
+/**
+ * #1418 OR25 — the connection kinds this workspace turned off (Settings ›
+ * Integrations). A failed read is not this page's error: every kind stays on.
+ */
+function useTurnedOffConnectionKinds(): readonly string[] {
+  const [kinds, setKinds] = useState<readonly string[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    getIntegrationChoices(controller.signal).then(
+      (choices) => {
+        if (!controller.signal.aborted) setKinds(choices.disabled.connection_kinds ?? []);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, []);
+  return kinds;
+}
+
 /**
  * Connections page: the first MVP-bar step ("Add a Connection"). Full CRUD
  * over `/api/connections`. Secrets are write-only end to end — the list never
@@ -70,6 +94,7 @@ export function ConnectionsPage() {
    * form (through the guard, via `openFrom`).
    */
   const [choosingKind, setChoosingKind] = useState(false);
+  const turnedOffKinds = useTurnedOffConnectionKinds();
   // Each press of New is a fresh gallery (empty search, focus in it), even
   // when one is already open.
   const [gallerySeq, setGallerySeq] = useState(0);
@@ -383,6 +408,9 @@ export function ConnectionsPage() {
         {choosingKind && form === null && (
           <ConnectionKindDrawer
             key={gallerySeq}
+            disabledReason={(kind) =>
+              turnedOffKinds.includes(kind) ? TURNED_OFF_IN_INTEGRATIONS : undefined
+            }
             returnFocusTo={openerRef}
             onClose={() => setChoosingKind(false)}
             onPick={(kind) => {

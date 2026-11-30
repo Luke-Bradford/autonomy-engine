@@ -55,3 +55,16 @@ export function demoModuleMock(): typeof import('../api/demo') {
     removeDemo: vi.fn().mockRejectedValue(new Error('removeDemo not stubbed')),
   };
 }
+
+/**
+ * #1418 OR25 — `api/integrations` for a test that mounts the Datasets or
+ * Connections page without being about integrations: nothing overridden,
+ * nothing turned off, and the Integrations page's own calls unreachable.
+ */
+export function integrationsModuleMock(): typeof import('../api/integrations') {
+  return {
+    getIntegrationChoices: vi.fn().mockResolvedValue({ overrides: {}, disabled: {} }),
+    getIntegrations: vi.fn().mockRejectedValue(new Error('getIntegrations not stubbed')),
+    putIntegrations: vi.fn().mockRejectedValue(new Error('putIntegrations not stubbed')),
+  };
+}

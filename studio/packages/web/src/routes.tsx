@@ -15,6 +15,7 @@ import { PipelineCanvasRoute } from './pages/author/PipelineCanvasRoute.lazy';
 import { TriggersPage } from './pages/TriggersPage';
 import { WorkspaceGitPage } from './pages/WorkspaceGitPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { IntegrationsPage } from './pages/IntegrationsPage';
 import { RunsPage } from './pages/runs/RunsPage';
 import { AiActivityPage } from './pages/monitor/AiActivityPage';
 import { AuditPage } from './pages/monitor/AuditPage';
@@ -243,8 +244,17 @@ export const ROUTES: RouteObject[] = [
          therefore the whole trail. */
       {
         path: 'settings',
-        element: <SettingsPage />,
         handle: { crumb: 'Settings' } satisfies ShellRouteHandle,
+        children: [
+          { index: true, element: <SettingsPage /> },
+          /* #1418 OR25 — the workspace's integrations: each concern's default,
+             override and version status. */
+          {
+            path: 'integrations',
+            element: <IntegrationsPage />,
+            handle: { crumb: 'Integrations' } satisfies ShellRouteHandle,
+          },
+        ],
       },
 
       /* #1414 OR23 S3 — the user guide (`studio/docs/guide/`), a sibling of the

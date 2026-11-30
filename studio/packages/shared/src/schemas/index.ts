@@ -39,3 +39,4 @@ export * from './zod-issues.js';
 export * from './settings.js';
 export * from './demo.js';
 export * from './activity-runs.js';
+export * from './integrations.js';

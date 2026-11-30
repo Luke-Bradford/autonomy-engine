@@ -7,6 +7,7 @@ import * as api from '../api/connections';
 import * as datasetsApi from '../api/datasets';
 import * as downloadApi from '../api/download';
 import * as portabilityApi from '../api/portability';
+import * as integrationsApi from '../api/integrations';
 import { renderWithDataRouter as renderWithRouter } from '../testing/renderWithRouter';
 import { ROW_EDIT, chooseRowAction, closeRowMenu } from '../testing/rowActions';
 import { answerConfirm, setConfirmName } from '../testing/confirmDialog';
@@ -54,6 +55,11 @@ vi.mock('../api/datasets', async (importActual) => ({
   ...(await importActual<typeof import('../api/datasets')>()),
   listDatasets: vi.fn(),
 }));
+
+// #1418 — the page reads the workspace's turned-off connection kinds on mount.
+vi.mock('../api/integrations', async () =>
+  (await import('../testing/apiModuleMocks')).integrationsModuleMock(),
+);
 
 // The real `downloadTextFile` clicks an anchor, which jsdom follows on the NEXT
 // TICK and then reports as an unimplemented-navigation error attributed to
@@ -123,6 +129,10 @@ beforeEach(() => {
   exportMock.mockResolvedValue('{"kind":"connection"}');
   listDatasetsMock.mockResolvedValue([]);
   dependentsMock.mockResolvedValue({ ...NO_NODES, triggers: [], dynamic: [] });
+  vi.mocked(integrationsApi.getIntegrationChoices).mockResolvedValue({
+    overrides: {},
+    disabled: {},
+  });
 });
 
 afterEach(() => {
@@ -1978,6 +1988,28 @@ describe('#1477 New connection opens the kind gallery first', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(prompt()).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows a kind turned off in Integrations as disabled, with the reason (#1418)', async () => {
+    vi.mocked(integrationsApi.getIntegrationChoices).mockResolvedValue({
+      overrides: {},
+      disabled: { connection_kinds: ['sqlite'] },
+    });
+    const user = userEvent.setup();
+    renderWithRouter(<ConnectionsPage />);
+    await waitFor(() => expect(integrationsApi.getIntegrationChoices).toHaveBeenCalled());
+    await act(async () => {});
+    await user.click(await screen.findByRole('button', { name: 'New connection' }));
+
+    const gallery = screen.getByRole('dialog', { name: 'New connection' });
+    const sqlite = within(gallery).getByRole('button', { name: 'SQLite' });
+    expect(sqlite).toHaveAttribute('aria-disabled', 'true');
+    expect(sqlite).toHaveAccessibleDescription(/Turned off in Integrations/);
+    await user.click(sqlite);
+    expect(screen.queryByRole('form', { name: 'Connection form' })).not.toBeInTheDocument();
+    expect(within(gallery).getByRole('button', { name: 'PostgreSQL' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 
   it('closes on Escape and hands focus back to New connection', async () => {

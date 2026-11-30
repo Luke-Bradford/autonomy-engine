@@ -22,6 +22,11 @@ vi.mock('./api/version', async () =>
   (await import('./testing/apiModuleMocks')).versionModuleMock(),
 );
 
+// #1418 — Connections and Datasets read the workspace's integration choices on mount.
+vi.mock('./api/integrations', async () =>
+  (await import('./testing/apiModuleMocks')).integrationsModuleMock(),
+);
+
 vi.mock('./api/connections', async (importActual) => ({
   ...(await importActual<typeof import('./api/connections')>()),
   listConnections: vi.fn().mockResolvedValue([]),

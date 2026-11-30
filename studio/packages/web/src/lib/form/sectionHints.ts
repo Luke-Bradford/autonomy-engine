@@ -61,6 +61,8 @@ export const FORM_SECTION_HINTS = {
       'Where the master key that encrypts every stored secret comes from, and the file holding it when there is one.',
     runDefaults:
       'Values this workspace gives a new activity, and the row limit every Lookup is held to.',
+    integrations:
+      'Which option this workspace uses for each pluggable part, and whether each installed version is current.',
   },
   // #1594 OR40 S6c — the Git page. The branches are named by the facts list's
   // own terms (Collaboration branch, Working branch) so the two can be matched.
