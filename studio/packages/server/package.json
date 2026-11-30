@@ -25,6 +25,7 @@
     "hyparquet-writer": "0.18.1",
     "libsodium-wrappers": "0.8.4",
     "nanoid": "^5",
+    "nodemailer": "10.6.2",
     "p-limit": "^7.3.0",
     "pg": "^8.23.0",
     "saxes": "^6.0.0",
@@ -34,6 +35,7 @@
   "devDependencies": {
     "@types/better-sqlite3": "7.6.13",
     "@types/node": "26.1.1",
+    "@types/nodemailer": "8.0.2",
     "@types/pg": "^8.23.1",
     "@types/yauzl": "^3.4.0",
     "eslint": "10.7.0",

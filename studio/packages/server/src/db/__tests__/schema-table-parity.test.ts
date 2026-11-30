@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getTableColumns } from 'drizzle-orm';
 import {
+  AlertChannelSchema,
+  AlertDeliverySchema,
+  AlertRuleSchema,
   ConnectionSchema,
   DatasetSchema,
   GlobalParamSchema,
@@ -17,6 +20,9 @@ import {
 } from '@autonomy-studio/shared';
 import type { z } from 'zod';
 import {
+  alertChannels,
+  alertDeliveries,
+  alertRules,
   connections,
   datasets,
   globalParams,
@@ -113,6 +119,11 @@ const CASES: { name: string; table: Parameters<typeof getTableColumns>[0]; schem
       table: workspaceIntegrations,
       schema: IntegrationChoicesSchema,
     },
+    // #1402 OR11 — the alerts tables round-trip through their schemas on every
+    // read and cross the API boundary.
+    { name: 'alert_channels', table: alertChannels, schema: AlertChannelSchema },
+    { name: 'alert_rules', table: alertRules, schema: AlertRuleSchema },
+    { name: 'alert_deliveries', table: alertDeliveries, schema: AlertDeliverySchema },
   ];
 
 describe('drizzle table ⇔ Zod schema parity (#473)', () => {

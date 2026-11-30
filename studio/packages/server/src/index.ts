@@ -65,6 +65,8 @@ import { importRoutes } from './routes/import.js';
 import { workspaceGitRoutes } from './routes/workspace-git.js';
 import { workspaceAuditRoutes } from './routes/workspace-audit.js';
 import { monitorRoutes } from './routes/monitor.js';
+import { alertsRoutes } from './routes/alerts.js';
+import { ALERT_SWEEP_MS, createAlertService } from './alerts/alert-service.js';
 import { quotaRoutes } from './routes/quota.js';
 import { settingsRoutes } from './routes/settings.js';
 import { demoRoutes } from './routes/demo.js';
@@ -386,6 +388,12 @@ export interface BuildAppOptions {
    */
   webRoot?: string;
   /**
+   * #1402 OR11 — test seam: the waits between an alert's send attempts
+   * (defaults to `ALERT_RETRY_DELAYS_MS`), so a test of a failing receiver
+   * does not wait out the real backoff.
+   */
+  alertRetryDelaysMs?: readonly number[];
+  /**
    * #440 (C1) — switches the account-quota surface (`GET /api/quota`) off.
    * Overrides `process.env.CLAUDE_QUOTA_ENABLED` ('0' disables). Defaults to
    * ENABLED, on purpose: the build loop's spend guard reads this figure, and a
@@ -531,6 +539,17 @@ export async function buildApp(opts?: BuildAppOptions) {
       fastify.log.error({ err, runId }, 'run-event subscriber threw'),
   });
   fastify.decorate('runEventBus', runEventBus);
+
+  // #1402 OR11 — alerts: a finished run is checked from a bus tap; a run still
+  // going past a rule's duration is found by the sweep timer armed below.
+  const alertService = createAlertService({
+    db,
+    masterKey: masterKeyResolution.key,
+    ...(opts?.alertRetryDelaysMs === undefined ? {} : { retryDelaysMs: opts.alertRetryDelaysMs }),
+    log: fastify.log,
+  });
+  fastify.decorate('alerts', alertService);
+  const unsubscribeAlerts = alertService.subscribe(runEventBus);
 
   // #440 (C1) — the account-quota reader. Per-app so two instances in one
   // process never share a TTL cache. LAZY: constructing it does no I/O, so an
@@ -974,6 +993,15 @@ export async function buildApp(opts?: BuildAppOptions) {
   const leaseTimer = setInterval(() => leaseService.sweep(), LEASE_SWEEP_MS);
   leaseTimer.unref();
 
+  // #1402 OR11 — the long-running-run alert sweep. A rule's duration is at
+  // least a minute, so a 30s sweep alerts at most 30s late.
+  const alertSweepTimer = setInterval(() => {
+    alertService.sweep().catch((err: unknown) => {
+      fastify.log.error({ err }, 'alert sweep failed');
+    });
+  }, ALERT_SWEEP_MS);
+  alertSweepTimer.unref();
+
   // A held retry alarm OR a schedule tick may already be due (armed before the
   // crash, the process down past its `dueAt`). Sweep once at boot so it fires now
   // rather than at the first interval — S1's "re-armed at boot", the durable row
@@ -1238,6 +1266,7 @@ export async function buildApp(opts?: BuildAppOptions) {
   });
   await fastify.register(workspaceAuditRoutes);
   await fastify.register(monitorRoutes);
+  await fastify.register(alertsRoutes);
   await fastify.register(quotaRoutes);
   // #1481 OR32 — the demo ETL pack's loader; its root is boot-resolved here
   // (see `resolveDemoRoot` for the precedence).
@@ -1316,6 +1345,12 @@ export async function buildApp(opts?: BuildAppOptions) {
     // #5 S7 — no further heartbeat sweeps (arming/renewing would be pointless
     // work against a closing db; pending lease alarms are durable regardless).
     clearInterval(leaseTimer);
+    // #1402 OR11 — no more alert sweeps or bus-tap sends; let sends already
+    // started settle before the db closes.
+    clearInterval(alertSweepTimer);
+    unsubscribeAlerts();
+    alertService.stop();
+    await alertService.idle();
     // #464/#421 — stop both retention sweeps too; they are pure housekeeping, safe
     // to drop instantly (the next boot sweeps again). `undefined` when that sweep
     // is disabled.

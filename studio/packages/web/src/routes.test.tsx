@@ -153,6 +153,10 @@ vi.mock('./api/workspaceAudit', async (importActual) => ({
   ...(await importActual<typeof import('./api/workspaceAudit')>()),
   fetchWorkspaceAuditPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
 }));
+vi.mock('./api/alerts', async (importActual) => ({
+  ...(await importActual<typeof import('./api/alerts')>()),
+  fetchAlertDeliveriesPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+}));
 vi.mock('./api/secrets', async (importActual) => ({
   ...(await importActual<typeof import('./api/secrets')>()),
   listSecrets: vi.fn().mockResolvedValue([]),

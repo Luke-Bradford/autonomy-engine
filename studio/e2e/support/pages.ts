@@ -11,6 +11,7 @@ export const TITLED_PAGES: readonly { path: string; title: string; controls: num
   { path: '/monitor/runs', title: 'Runs', controls: 9 },
   { path: '/monitor/ai', title: 'AI activity', controls: 1 },
   { path: '/monitor/audit', title: 'Audit', controls: 1 },
+  { path: '/monitor/alerts', title: 'Alerts', controls: 1 },
   { path: '/manage/connections', title: 'Connections', controls: 1 },
   { path: '/manage/datasets', title: 'Datasets', controls: 1 },
   { path: '/manage/secrets', title: 'Secrets', controls: 1 },

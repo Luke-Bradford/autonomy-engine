@@ -54,6 +54,19 @@ run again in full, so they cost again.
 **Cancel run** stops a run that is still going. Activities already running are
 told to stop, and nothing new starts.
 
+## Get told when a run fails
+
+An alert rule sends a message when a run fails, when a pipeline recovers
+(it succeeds after a failure), or when a run takes longer than you set. A rule
+covers one pipeline or every pipeline. It sends to a channel: a webhook,
+a Slack incoming webhook, or email through your SMTP server. The channel's
+credential is a secret you add under **Manage › Secrets**: the webhook signing
+key, the Slack webhook URL, or the SMTP password.
+
+Rules and channels are set up through the API, at `/api/alerts/channels` and
+`/api/alerts/rules`. **Monitor › Alerts** lists every alert sent and whether it
+got through. A send that failed shows why, after three tries.
+
 ## Common problems
 
 ### An expression fails or gives the wrong value
