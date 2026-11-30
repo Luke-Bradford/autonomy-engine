@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { editorMenuItem, editorMenuTrigger, openExistingCanvas } from './support/canvas';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fluentRootReady } from './support/theme';
-import { disconnectWorkspaceGit, makeBareRepo } from './support/workspaceGit';
+import { disconnectWorkspaceGit, makeBareRepo, SYNC_SETTLES } from './support/workspaceGit';
 import { seedVersion } from './support/seedDoc';
 import { triggerForm } from './support/panels';
 import { answerConfirm } from './support/confirmDialog';
@@ -124,22 +124,6 @@ test.afterAll(async ({ request }) => {
   }
 });
 
-/**
- * #1689 — a reading that waits on `POST /api/workspace/git/sync` after a
- * reload, a focus or a navigation. In CI each sync costs 3–6 s against the
- * suite's accumulated workspace (~300 pipelines), and the editor starts up to
- * three overlapping ones of which only the newest is applied, so the default
- * 5 s timeout fails while the product is still right. A tolerance until #1689
- * single-flights the sync; not the fix.
- *
- * #969 — the first reading after *Check for incoming* waits on it too: the
- * check fetches the branch and builds an import preview over the same whole
- * workspace, so it costs what a sync costs. It failed the 5 s default at each
- * of its first readings in CI (#1784's three attempts and main's), and passed
- * in 16 s run alone.
- */
-const SYNC_SETTLES = { timeout: 20_000 };
-
 test('a workspace connects to a repo, commits itself, imports it back, and disconnects', async ({
   page,
 }) => {
@@ -149,7 +133,8 @@ test('a workspace connects to a repo, commits itself, imports it back, and disco
   // check (measured from the trace: the last assertion began at 29.6s).
   // 150 s, not 90: up to six readings wait on a CI git sync (`SYNC_SETTLES`, #1689).
   // 210 s, not 150: four more wait on a check for incoming (#969).
-  test.setTimeout(210_000);
+  // 250 s, not 210: two more wait on an import (#1857).
+  test.setTimeout(250_000);
   const problems = collectPageProblems(page);
 
   /**
@@ -287,7 +272,7 @@ test('a workspace connects to a repo, commits itself, imports it back, and disco
   expect(confirmed).toContain('re-read now');
 
   // An all-unchanged import is a SUCCESS, and must not be phrased as a failure.
-  await expect(incoming.getByRole('status')).toContainText('Nothing to import');
+  await expect(incoming.getByRole('status')).toContainText('Nothing to import', SYNC_SETTLES);
 
   // The import base moved even so: a real sha, where an em-dash stood before.
   await expect(fact(page, 'Imported from')).toHaveText(/^[0-9a-f]{7}$/);
@@ -325,7 +310,7 @@ test('a workspace connects to a repo, commits itself, imports it back, and disco
   // `(new version)` is the part that matters: it says a version was MINTED, and
   // a minted version is the only kind that carries the git provenance publish
   // requires. An import that changed only the pipeline row would not do.
-  await expect(incoming).toContainText('Imported');
+  await expect(incoming).toContainText('Imported', SYNC_SETTLES);
   await expect(incoming).toContainText('(new version)');
 
   await openExistingCanvas(page, publishName);
