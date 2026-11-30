@@ -4,6 +4,7 @@ import {
   ConnectionSchema,
   DatasetSchema,
   GlobalParamSchema,
+  IntegrationChoicesSchema,
   PipelineSchema,
   PipelineVersionSchema,
   RunDiagnosticSchema,
@@ -20,6 +21,7 @@ import {
   datasets,
   globalParams,
   workspaceSettings,
+  workspaceIntegrations,
   pipelines,
   pipelineVersions,
   runDiagnostics,
@@ -104,6 +106,13 @@ const CASES: { name: string; table: Parameters<typeof getTableColumns>[0]; schem
     // #1600 OR41 C0f — the settings document round-trips through
     // `WorkspaceSettingsSchema` on every read and crosses the API boundary.
     { name: 'workspace_settings', table: workspaceSettings, schema: WorkspaceSettingsSchema },
+    // #1418 OR25 — the integration choices round-trip through
+    // `IntegrationChoicesSchema` on every read and cross the API boundary.
+    {
+      name: 'workspace_integrations',
+      table: workspaceIntegrations,
+      schema: IntegrationChoicesSchema,
+    },
   ];
 
 describe('drizzle table ⇔ Zod schema parity (#473)', () => {

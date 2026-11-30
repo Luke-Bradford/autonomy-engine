@@ -27,6 +27,11 @@ vi.mock('./api/version', async () =>
   (await import('./testing/apiModuleMocks')).versionModuleMock(),
 );
 
+// #1418 — Connections and Datasets read the workspace's integration choices on mount.
+vi.mock('./api/integrations', async () =>
+  (await import('./testing/apiModuleMocks')).integrationsModuleMock(),
+);
+
 // The Monitor hub's AI-activity page loads a cross-run snapshot and the account
 // quota on mount. Both REJECT here, which is exactly what the unmocked calls
 // already did (jsdom's `fetch` fails), so no assertion below changes meaning —
@@ -830,6 +835,7 @@ describe('shell chrome over the real route tree', () => {
     ['/manage/global-params', ['Manage', 'Global parameters']],
     ['/manage/triggers', ['Manage', 'Triggers']],
     ['/manage/git', ['Manage', 'Git']],
+    ['/settings/integrations', ['Settings', 'Integrations']],
   ])('breadcrumbs %s as %j', async (path, expected) => {
     renderAt(path);
     await waitFor(() =>

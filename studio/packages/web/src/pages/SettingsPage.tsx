@@ -416,6 +416,21 @@ export function SettingsPage() {
         <RunDefaults />
       </Section>
 
+      {/* #1418 OR25 — the integrations have their own page: one section per
+          concern is too long to sit among these. */}
+      <Section
+        level={2}
+        landmark
+        heading="Integrations"
+        help={FORM_SECTION_HINTS.settings.integrations}
+      >
+        <p>
+          {/* A hash href, not a router `Link`: the page renders outside a
+              router in its own tests, and the app is a hash router. */}
+          <a href="#/settings/integrations">Open Integrations</a>
+        </p>
+      </Section>
+
       <Section
         level={2}
         landmark

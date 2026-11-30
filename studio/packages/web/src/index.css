@@ -7578,3 +7578,32 @@ textarea[data-grow='edit'],
   border-radius: var(--radius-surface);
   background: var(--panel);
 }
+
+/* --- #1418 OR25 Settings › Integrations ----------------------------------- */
+
+.integration-table {
+  margin-top: var(--space-2);
+}
+
+.integration-latest-source,
+.integration-in-use {
+  color: var(--muted);
+}
+
+/* The status reads as a word first; colour only repeats it. */
+.integration-status--update_available {
+  color: var(--warning);
+}
+
+.integration-status--unsupported {
+  color: var(--error);
+}
+
+.integration-status--ok {
+  color: var(--success);
+}
+
+.integration-status--not_installed,
+.integration-status--unknown {
+  color: var(--muted);
+}

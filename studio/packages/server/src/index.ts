@@ -92,6 +92,10 @@ import { createLastKnownQuotaRecorder } from './quota/last-known.js';
 import { registerStaticWeb } from './routes/static-web.js';
 import type { GitProvider } from './git/provider.js';
 import type { GitHostClient } from './git/github-host.js';
+import { createLatestSource, type LatestFetch } from './integrations/latest.js';
+import { defaultProbeExec, type ProbeExec } from './integrations/probe.js';
+import { createIntegrationsService } from './integrations/service.js';
+import { workspaceIntegrationsRoutes } from './routes/workspace-integrations.js';
 import './context.js';
 
 export function resolvePort(raw: string | undefined): number {
@@ -355,6 +359,13 @@ export interface BuildAppOptions {
   workspaceGitRoot?: string;
   /** #1481 OR32 — where the demo ETL pack writes each owner's files (`<demoRoot>/<ownerId>`). Overrides `process.env.AUTONOMY_DEMO_ROOT`; default `<AUTONOMY_DATA_DIR>/demo`, else `demo/` beside the database. Call-time only, for test isolation + operator override. */
   demoRoot?: string;
+  /**
+   * #1418 OR25 — test seams for the Integrations page: the command runner its
+   * version probes use, the latest-version URL (overrides
+   * `STUDIO_INTEGRATIONS_LATEST_URL`; `null` is off, as when airgapped) and the
+   * fetch that reads it. Left unset, the probes run the real commands.
+   */
+  integrations?: { exec?: ProbeExec; latestUrl?: string | null; fetchImpl?: LatestFetch };
   /** #3 G2 — test seam: a `GitProvider` override (e.g. a real `CliGitProvider` pointed at a missing binary to exercise the 503 path). Defaults to a real CLI provider. */
   workspaceGitProvider?: GitProvider;
   /** #3 G9b — the operator-env GitHub token for auto-opening PRs. Overrides `process.env.GH_TOKEN`/`GITHUB_TOKEN`. Call-time only, for test isolation (`process.env` is shared across concurrent test files). `null`/absent = no token → guided-manual PRs. */
@@ -1183,6 +1194,18 @@ export async function buildApp(opts?: BuildAppOptions) {
   await fastify.register(secretsRoutes);
   await fastify.register(globalParamsRoutes);
   await fastify.register(workspaceSettingsRoutes);
+  await fastify.register(workspaceIntegrationsRoutes, {
+    integrations: createIntegrationsService({
+      exec: opts?.integrations?.exec ?? defaultProbeExec,
+      latest: createLatestSource({
+        url:
+          opts?.integrations?.latestUrl !== undefined
+            ? opts.integrations.latestUrl
+            : process.env.STUDIO_INTEGRATIONS_LATEST_URL || null,
+        ...(opts?.integrations?.fetchImpl ? { fetchImpl: opts.integrations.fetchImpl } : {}),
+      }),
+    }),
+  });
   await fastify.register(pipelinesRoutes);
   await fastify.register(triggersRoutes);
   await fastify.register(webhooksRoutes);

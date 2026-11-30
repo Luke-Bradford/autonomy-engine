@@ -20,6 +20,7 @@ import {
 import { z } from 'zod';
 import { messageOf } from '../api/client';
 import { listConnections } from '../api/connections';
+import { getIntegrationChoices } from '../api/integrations';
 import { downloadTextFile, exportFileName } from '../api/download';
 import { exportDataset } from '../api/portability';
 import {
@@ -263,23 +264,38 @@ function formFor(
  * rather than a refusal, which is the polarity `datasetConnectionKindAdvisory`
  * insists on.
  */
-function defaultKindFor(connection: ConnectionPublic | undefined): DatasetKind {
+function defaultKindFor(connection: ConnectionPublic | undefined, preferred?: string): DatasetKind {
   const readable = KINDS.filter(datasetKindIsImplemented);
+  // #1418 OR25 — the workspace's Dataset formats default (Settings ›
+  // Integrations) goes first, when it is readable and fits the store; a
+  // preference that does not fit falls through to the rule above.
+  const ordered = [
+    ...readable.filter((k) => k === preferred),
+    ...readable.filter((k) => k !== preferred),
+  ];
   const kind =
     connection === undefined
       ? undefined
-      : readable.find((k) => DATASET_CONNECTION_KINDS[k].includes(connection.kind));
+      : ordered.find((k) => DATASET_CONNECTION_KINDS[k].includes(connection.kind));
   // Falls back through "first readable" to `KINDS[0]`, so this stays TOTAL —
   // for a store no readable kind lives in (an `http` connection, say) and for
   // the degenerate case of an empty implemented set.
   return kind ?? readable[0] ?? KINDS[0]!;
 }
 
-function blankForm(connections: readonly ConnectionPublic[]): FormState {
+function blankForm(connections: readonly ConnectionPublic[], preferred?: string): FormState {
   // The store is left UNSET when there are no connections rather than
   // defaulting to a store that does not exist; the form's own hint says what to
   // do about it.
-  return formFor(null, '', connections[0]?.id ?? '', defaultKindFor(connections[0]), {}, '', []);
+  return formFor(
+    null,
+    '',
+    connections[0]?.id ?? '',
+    defaultKindFor(connections[0], preferred),
+    {},
+    '',
+    [],
+  );
 }
 
 function formForEdit(dataset: Dataset): FormState {
@@ -326,6 +342,26 @@ function savePayloadSignature(form: FormState): string {
  * The DETAIL half of §13 (referencing pipelines, flagged where mappings no
  * longer agree) is M9 and is deliberately not here.
  */
+/**
+ * #1418 OR25 — the workspace's picked Dataset formats default, or `undefined`
+ * (none picked, or not loaded yet). A failed read is not this page's error: it
+ * only means the shipped default applies.
+ */
+function usePreferredDatasetKind(): string | undefined {
+  const [kind, setKind] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    getIntegrationChoices(controller.signal).then(
+      (choices) => {
+        if (!controller.signal.aborted) setKind(choices.overrides.dataset_formats);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, []);
+  return kind;
+}
+
 export function DatasetsPage() {
   const [confirm, confirmDialog] = useConfirm();
   const [datasets, setDatasets] = useState<Dataset[] | null>(null);
@@ -342,6 +378,7 @@ export function DatasetsPage() {
   const { run: runRemove } = useBusyAction();
   const [connections, setConnections] = useState<readonly ConnectionPublic[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const preferredKind = usePreferredDatasetKind();
   const {
     form,
     setForm,
@@ -443,7 +480,9 @@ export function DatasetsPage() {
         <button
           ref={createRef}
           type="button"
-          onClick={(e) => drawer.openFrom(e.currentTarget, () => openForm(blankForm(connections)))}
+          onClick={(e) =>
+            drawer.openFrom(e.currentTarget, () => openForm(blankForm(connections, preferredKind)))
+          }
         >
           New dataset
         </button>
