@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { disconnectWorkspaceGit, makeBareRepo } from './support/workspaceGit';
+import { disconnectWorkspaceGit, makeBareRepo, SYNC_SETTLES } from './support/workspaceGit';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { mintVersion, seedVersion } from './support/seedDoc';
 import { seedConnection } from './support/seedResources';
@@ -58,6 +58,9 @@ async function post(page: Page, url: string, data: unknown): Promise<void> {
 test('a pull over a version whose connection was deleted proceeds, and says what it did not compare', async ({
   page,
 }) => {
+  // 90 s, not the 30 s default: two readings wait on a check and an import over
+  // the suite's whole shared workspace (`SYNC_SETTLES`, #1857).
+  test.setTimeout(90_000);
   const problems = collectPageProblems(page);
   const stamp = String(Date.now());
   const pipelineName = `git-delconn-${stamp}`;
@@ -96,7 +99,7 @@ test('a pull over a version whose connection was deleted proceeds, and says what
   await incoming.getByRole('button', { name: 'Check for incoming' }).click();
 
   const row = incoming.getByRole('table').getByRole('row').filter({ hasText: pipelineName });
-  await expect(row).toContainText(CAVEAT);
+  await expect(row).toContainText(CAVEAT, SYNC_SETTLES);
 
   /* The same gate `workspace-git.spec.ts` holds, for the same reason: the
      database is shared, `withConfirm`-style acceptance below is blind, and a
@@ -108,7 +111,7 @@ test('a pull over a version whose connection was deleted proceeds, and says what
   await answerConfirm(page, 'accept');
 
   const outcome = incoming.getByRole('status');
-  await expect(outcome).toContainText(CAVEAT);
+  await expect(outcome).toContainText(CAVEAT, SYNC_SETTLES);
   await expect(incoming.getByRole('alert')).toHaveCount(0);
 
   await expectQuiet(page, problems);
