@@ -24,6 +24,7 @@
     "hyparquet": "1.33.2",
     "hyparquet-writer": "0.18.1",
     "libsodium-wrappers": "0.8.4",
+    "mysql2": "^3.24.6",
     "nanoid": "^5",
     "p-limit": "^7.3.0",
     "pg": "^8.23.0",
