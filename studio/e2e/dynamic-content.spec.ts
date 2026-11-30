@@ -89,8 +89,10 @@ test.describe('#1573 S3 — ƒx dynamic content', () => {
       await expect(pane.getByRole('combobox', { name: 'Write behaviour' })).toHaveCount(0);
       await expression.fill('${params.mode}');
 
+      // A CSS selector, so the dock's element: a `<section>` is a region by its
+      // implicit role, which `[role="region"]` does not match.
       const axe = await new AxeBuilder({ page })
-        .include('[role="region"][aria-label="Properties"]')
+        .include('section.property-panel[aria-label="Properties"]')
         .analyze();
       expect(axe.passes.length).toBeGreaterThan(0);
       expect(axe.violations).toEqual([]);
