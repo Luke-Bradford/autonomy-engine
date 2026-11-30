@@ -157,31 +157,62 @@ describe.skipIf(LIVE_HOST === undefined)('Dynamic range against a live postgres'
     ).rejects.toMatchObject({ kind: 'permanent', message: PARTITION_NEEDS_TABLE });
   });
 
-  it('leaves no session behind when the consumer stops after one batch', async () => {
+  /**
+   * #1865 — the sessions of ONE plan, counted by an `application_name` only its
+   * client factory sets. The other live files share this database in parallel
+   * workers, so a count of every session on it moves under the test.
+   */
+  let tagged = 0;
+  function sessionTag(): {
+    createClient: PostgresClientFactory;
+    sessions: () => Promise<number>;
+    settled: () => Promise<number>;
+  } {
+    tagged += 1;
+    const name = `c6f3_${String(process.pid)}_${String(tagged)}`;
     const sessions = () =>
       admin(async (c) =>
         Number(
           (
             await c.query(
               `SELECT count(*) AS n FROM pg_stat_activity
-               WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'`,
+               WHERE datname = current_database() AND application_name = $1`,
+              [name],
             )
           ).rows[0].n,
         ),
       );
-    const before = await sessions();
-    const plan = await planPostgresPartitions(read(TABLE), { column: 'id', degree: 4 });
+    return {
+      createClient: (options) =>
+        new pg.Client({ ...options, application_name: name }) as unknown as PostgresClient,
+      sessions,
+      // A closed backend leaves `pg_stat_activity` shortly after its socket.
+      settled: async () => {
+        let n = await sessions();
+        for (let i = 0; i < 40 && n > 0; i += 1) {
+          await new Promise((r) => setTimeout(r, 50));
+          n = await sessions();
+        }
+        return n;
+      },
+    };
+  }
+
+  it('leaves no session behind when the consumer stops after one batch', async () => {
+    const tag = sessionTag();
+    const plan = await planPostgresPartitions(read(TABLE, { createClient: tag.createClient }), {
+      column: 'id',
+      degree: 4,
+    });
+    let during = 0;
     for await (const _batch of plan.batches) {
       void _batch;
+      during = await tag.sessions();
       break;
     }
     await plan.close();
-    let after = await sessions();
-    for (let i = 0; i < 20 && after > before; i += 1) {
-      await new Promise((r) => setTimeout(r, 50));
-      after = await sessions();
-    }
-    expect(after).toBe(before);
+    expect(during).toBeGreaterThan(0);
+    expect(await tag.settled()).toBe(0);
   });
 
   it('quotes the partition column, keeping its case, and refuses a name that is not bare', async () => {
@@ -194,37 +225,27 @@ describe.skipIf(LIVE_HOST === undefined)('Dynamic range against a live postgres'
   });
 
   it('a cancel mid-read fails cancelled and leaves no session behind', async () => {
-    const sessions = () =>
-      admin(async (c) =>
-        Number(
-          (
-            await c.query(
-              `SELECT count(*) AS n FROM pg_stat_activity
-               WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'`,
-            )
-          ).rows[0].n,
-        ),
-      );
-    const before = await sessions();
+    const tag = sessionTag();
     const cancel = new AbortController();
-    const plan = await planPostgresPartitions(read(TABLE, { signal: cancel.signal }), {
-      column: 'id',
-      degree: 4,
-    });
+    const plan = await planPostgresPartitions(
+      read(TABLE, { signal: cancel.signal, createClient: tag.createClient }),
+      { column: 'id', degree: 4 },
+    );
+    let during = 0;
+    // The cancel is sent once a batch has arrived, so the read has started.
     await expect(
       (async () => {
         for await (const _batch of plan.batches) {
           void _batch;
-          cancel.abort();
+          if (!cancel.signal.aborted) {
+            during = await tag.sessions();
+            cancel.abort();
+          }
         }
       })(),
     ).rejects.toMatchObject({ kind: 'cancelled' });
     await plan.close();
-    let after = await sessions();
-    for (let i = 0; i < 20 && after > before; i += 1) {
-      await new Promise((r) => setTimeout(r, 50));
-      after = await sessions();
-    }
-    expect(after).toBe(before);
+    expect(during).toBeGreaterThan(0);
+    expect(await tag.settled()).toBe(0);
   });
 });
