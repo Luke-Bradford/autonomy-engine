@@ -10,7 +10,9 @@ import {
   createWorkspaceGit,
 } from '../../repo/index.js';
 import { getRun } from '../../repo/runs.js';
+import { listPendingWakeups } from '../../repo/scheduled-wakeups.js';
 import { pendingTicks } from '../../scheduler/__tests__/pending-ticks.js';
+import { STORAGE_POLL_KIND } from '../../scheduler/storage-event.js';
 import { buildTestApp } from '../../__tests__/build-test-app.js';
 
 function triggerBody(pipelineVersionId: string) {
@@ -1180,6 +1182,193 @@ describe('triggers routes', () => {
         expect(res.statusCode).toBe(200);
         expect(res.json().mode).toBe('manual');
       });
+    });
+  });
+
+  // #1408 OR17 — continuous is not dispatched, so it cannot be authored.
+  describe('#1408 OR17 — continuous is not authorable', () => {
+    const continuousBody = () => ({
+      ...triggerBody(pipelineVersionId),
+      mode: 'continuous',
+      schedule: null,
+    });
+
+    it('POST refuses a continuous trigger', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/triggers',
+        payload: continuousBody(),
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toMatch(/continuous triggers are not built/);
+    });
+
+    it('PATCH refuses switching a trigger to continuous', async () => {
+      const created = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/triggers',
+          payload: triggerBody(pipelineVersionId),
+        })
+      ).json();
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/triggers/${created.id}`,
+        payload: { mode: 'continuous', schedule: null },
+      });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('an existing continuous trigger still loads and saves', async () => {
+      const existing = createTrigger(app.db, {
+        ...newTriggerInput(pipelineVersionId, 'local'),
+        mode: 'continuous',
+        schedule: null,
+      });
+      const get = await app.inject({ method: 'GET', url: `/api/triggers/${existing.id}` });
+      expect(get.json().mode).toBe('continuous');
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/triggers/${existing.id}`,
+        payload: { name: 'Renamed', mode: 'continuous' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ name: 'Renamed', mode: 'continuous' });
+    });
+  });
+
+  describe('#1408 OR17 — storage event triggers', () => {
+    let fsConnectionId: string;
+    let foreignConnectionId: string;
+    let postgresConnectionId: string;
+
+    beforeAll(() => {
+      fsConnectionId = createConnection(app.db, {
+        ownerId: 'local',
+        name: 'Drop folder',
+        kind: 'fs',
+        config: { roots: ['/tmp'] },
+        secretRef: null,
+      }).id;
+      foreignConnectionId = createConnection(app.db, {
+        ownerId: 'someone-else',
+        name: 'Their folder',
+        kind: 'fs',
+        config: { roots: ['/tmp'] },
+        secretRef: null,
+      }).id;
+      postgresConnectionId = createConnection(app.db, {
+        ownerId: 'local',
+        name: 'Warehouse',
+        kind: 'postgres',
+        config: { host: 'localhost', port: 5432, database: 'db', user: 'u' },
+        secretRef: null,
+      }).id;
+    });
+
+    function storageBody(overrides: Record<string, unknown> = {}) {
+      return {
+        ...triggerBody(pipelineVersionId),
+        mode: 'storage_event',
+        schedule: null,
+        storageEvent: { connectionId: fsConnectionId, folderPath: 'inbox', fileName: '*.csv' },
+        ...overrides,
+      };
+    }
+
+    it('POST creates one with the watch defaults filled, and arms its poll', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/triggers',
+        payload: storageBody(),
+      });
+      expect(res.statusCode).toBe(201);
+      const created = res.json();
+      expect(created.storageEvent).toEqual({
+        connectionId: fsConnectionId,
+        folderPath: 'inbox',
+        fileName: '*.csv',
+        recursive: false,
+        pollSeconds: 60,
+      });
+      const polls = listPendingWakeups(app.db).filter(
+        (w) => w.kind === STORAGE_POLL_KIND && w.ref['triggerId'] === created.id,
+      );
+      expect(polls).toHaveLength(1);
+    });
+
+    it.each([
+      ['a missing connection', () => 'conn_missing', /no such connection/],
+      ["another owner's connection", () => foreignConnectionId, /no such connection/],
+      ['a postgres connection', () => postgresConnectionId, /is postgres/],
+    ])('POST refuses %s', async (_label, id, message) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/triggers',
+        payload: storageBody({
+          storageEvent: { connectionId: id(), folderPath: 'inbox' },
+        }),
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toMatch(message);
+    });
+
+    it('an enabled storage event trigger must carry a watch; a disabled one need not', async () => {
+      const enabled = await app.inject({
+        method: 'POST',
+        url: '/api/triggers',
+        payload: storageBody({ storageEvent: null }),
+      });
+      expect(enabled.statusCode).toBe(400);
+      const disabled = await app.inject({
+        method: 'POST',
+        url: '/api/triggers',
+        payload: storageBody({ storageEvent: null, enabled: false }),
+      });
+      expect(disabled.statusCode).toBe(201);
+    });
+
+    it('a watch on another mode is refused', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/triggers',
+        payload: storageBody({ mode: 'manual' }),
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toMatch(/storage_event/);
+    });
+
+    it('PATCH keeps the watch when it is not named, and checks a new one', async () => {
+      const created = (
+        await app.inject({ method: 'POST', url: '/api/triggers', payload: storageBody() })
+      ).json();
+      const renamed = await app.inject({
+        method: 'PATCH',
+        url: `/api/triggers/${created.id}`,
+        payload: { name: 'Renamed' },
+      });
+      expect(renamed.json().storageEvent).toEqual(created.storageEvent);
+      const foreign = await app.inject({
+        method: 'PATCH',
+        url: `/api/triggers/${created.id}`,
+        payload: { storageEvent: { connectionId: foreignConnectionId, folderPath: 'x' } },
+      });
+      expect(foreign.statusCode).toBe(400);
+    });
+
+    it('disabling it drops its pending poll', async () => {
+      const created = (
+        await app.inject({ method: 'POST', url: '/api/triggers', payload: storageBody() })
+      ).json();
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/triggers/${created.id}`,
+        payload: { enabled: false },
+      });
+      const polls = listPendingWakeups(app.db).filter(
+        (w) => w.kind === STORAGE_POLL_KIND && w.ref['triggerId'] === created.id,
+      );
+      expect(polls).toHaveLength(0);
     });
   });
 });

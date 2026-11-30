@@ -273,6 +273,11 @@ export function triggerContentForm(data: TriggerExportData): string {
   if (clone.versionBinding === undefined || clone.versionBinding === 'pin') {
     delete clone.versionBinding;
   }
+  // #1408 OR17 — likewise a null `storageEvent` and an absent one (every file
+  // written before the field) are the same, so neither enters the form.
+  if (clone.storageEvent === undefined || clone.storageEvent === null) {
+    delete (clone as { storageEvent?: unknown }).storageEvent;
+  }
   // #3 G8b (#674) — collapse an EMPTY webhook config to null: `{}` (secret
   // present locally, stripped on export) and `null` (no secret) are the same
   // secret-presence readiness signal, not authoring content. A non-empty config

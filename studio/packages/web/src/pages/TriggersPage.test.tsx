@@ -140,6 +140,7 @@ function trigger(overrides: Partial<TriggerPublic> = {}): TriggerPublic {
     webhook: null,
     event: null,
     window: null,
+    storageEvent: null,
     concurrency: { policy: 'skip_if_running' },
     runWindows: null,
     recurrence: null,

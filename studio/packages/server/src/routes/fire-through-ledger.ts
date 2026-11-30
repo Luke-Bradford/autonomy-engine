@@ -1,4 +1,3 @@
-import type { FastifyBaseLogger } from 'fastify';
 import { SubstituteError } from '@autonomy-studio/shared';
 import {
   claimWebhookDelivery,
@@ -67,7 +66,8 @@ export interface LedgerFireInput {
 
 export function fireTriggerThroughLedger(
   db: Db,
-  log: FastifyBaseLogger,
+  // Only `warn` is used, so the scheduler's logger (#1408's storage poll) fits too.
+  log: { warn(obj: unknown, msg?: string): void },
   input: LedgerFireInput,
 ): LedgerFireOutcome {
   const { triggerId, idempotencyKey } = input;

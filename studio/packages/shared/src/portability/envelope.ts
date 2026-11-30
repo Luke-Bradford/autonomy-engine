@@ -9,7 +9,7 @@ import {
   PipelineVersionSchema,
   VariableDefSchema,
 } from '../schemas/pipeline.js';
-import { TriggerPublicSchema } from '../schemas/trigger.js';
+import { StorageEventConfigSchema, TriggerPublicSchema } from '../schemas/trigger.js';
 import { VersionBindingSchema } from '../schemas/version-binding.js';
 import { formatZodIssues } from '../schemas/zod-issues.js';
 import { RESOURCE_KINDS } from './paths.js';
@@ -311,6 +311,10 @@ export const TriggerExportDataSchema = TriggerPublicSchema.omit({
   // committed before the field existed stays byte-identical; absent reads as
   // `pin` wherever the export is applied.
   versionBinding: VersionBindingSchema.optional(),
+  // #1408 OR17 — OMITTED when null (`serializeTrigger`), for the same
+  // byte-identical reason; absent reads as "no storage watch". In the
+  // workspace form `connectionId` is the connection's resourceId.
+  storageEvent: StorageEventConfigSchema.nullable().optional(),
 });
 export type TriggerExportData = z.infer<typeof TriggerExportDataSchema>;
 

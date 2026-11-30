@@ -17,6 +17,7 @@ export const TRIGGER_FIRE_KINDS = [
   'tumbling',
   'webhook',
   'event',
+  'storage_event',
 ] as const satisfies readonly TriggerMode[];
 export const TriggerFireKindSchema = z.enum(TRIGGER_FIRE_KINDS);
 export type TriggerFireKind = z.infer<typeof TriggerFireKindSchema>;
