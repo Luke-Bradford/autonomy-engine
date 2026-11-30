@@ -1,0 +1,319 @@
+/* Pages: Settings, cut table cells, the activity runs drawer, the pipelines list, the user guide and integrations. */
+
+/* The Settings surface (U15 slice 2, #1094). */
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A warning about the STATE OF THE RUNNING SYSTEM — deliberately a third thing
+   alongside the two advisory classes that already exist, because both of those
+   are about a pending EDIT and this page has no save at all. `.error` is
+   something that blocked an action; `.contract-advisory` is something the save
+   will nonetheless accept. This is neither: nothing was attempted, and the
+   operator is being told a fact about the server that they must act on
+   elsewhere. Colour is `--warning` from the theme, like its neighbours —
+   `palette.test.ts` forbids colour literals outside the two palette blocks. */
+.status-advisory {
+  color: var(--warning);
+  max-width: 60ch;
+}
+
+/* #1396, then #1594 OR40 S3d — a table cell's text cut to one line, whole in
+   the cell's tooltip (`lib/OneLine.tsx`). The cap is fixed rather than the
+   column's width, so a name can be cut while its column still has room; that
+   is accepted, because a table in automatic layout has no column width to cut
+   to. `--wide` is for a table's one long column (an audit entry, an event's
+   detail). */
+.cell-one-line {
+  display: inline-block;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.cell-one-line--wide {
+  /* Bounded by the window too: the cap is the box's width whenever the text
+     is longer, so a fixed 40rem would push a narrow page sideways. */
+  max-width: min(40rem, 45vw);
+}
+
+/* A link in a cut cell draws its ring inside, where the cut cannot clip it. */
+.cell-one-line :focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* #1484 OR35 M2 — container groups in the activity runs: a group line, an
+   item or round line under it, and the activities under those, indented by
+   depth on the Activity cell only so every other column stays aligned. #1594
+   OR40 S6o: 16px a level, on the cell's own 8px. */
+.activity-runs__table tr[data-depth='1'] > td:first-child {
+  padding-left: calc(var(--space-2) + var(--space-4));
+}
+
+.activity-runs__table tr[data-depth='2'] > td:first-child {
+  padding-left: calc(var(--space-2) + var(--space-6));
+}
+
+.activity-runs__group > td {
+  font-weight: var(--weight-strong);
+  background: var(--panel-2);
+}
+
+/* #1484 OR35 M2 — an activity's name opens the detail drawer: a button that
+   reads as the name it is, with the underline a link would have. */
+.activity-runs__open {
+  all: unset;
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.activity-runs__open:hover {
+  text-decoration: underline;
+}
+
+/* The row the drawer is showing. A fill, not the outline `Show activity` draws,
+   so the two can mark different rows at once and stay told apart. */
+.activity-runs tr[data-open] {
+  background: var(--panel-2);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* #1484 OR35 M2 — the detail drawer: fixed to the right under the command bar,
+   out of the page's flow, so opening it moves nothing down.
+   #1594 OR40 S3e — its width is the run page's (`runDrawerWidthStyle`): the
+   operator's, else a share of the window, and never more than 80% of it
+   (`RUN_DRAWER_MAX_SHARE`, the splitter's range: keep the two in step). */
+.run-page {
+  --run-drawer-box: min(var(--run-drawer-width, min(36rem, 45vw)), 80vw);
+}
+
+/* Where there is room (`runDrawerPushes`, which sets `data-push`) the
+   drawer PUSHES: the page keeps a gutter its width, so the grid narrows rather
+   than running under it. The drawer covers the content frame's own right
+   padding, so a gutter of its whole width leaves page and drawer one frame
+   (16px) apart. Narrower, the drawer lies over the page and the page keeps its
+   width. */
+.run-page:has(> .run-drawer[data-push]) {
+  padding-right: var(--run-drawer-box);
+}
+
+.run-drawer {
+  position: fixed;
+  /* Under the command bar (`.command-bar`, `--header-h` unless its breadcrumb
+     wraps), which stays reachable. It covers the update banner when one is
+     shown. */
+  top: var(--header-h);
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  width: var(--run-drawer-box);
+  display: flex;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--elevation-drawer);
+}
+
+.run-drawer__splitter {
+  flex: 0 0 6px;
+  cursor: col-resize;
+  /* A touch drag must resize the drawer, not scroll the page. */
+  touch-action: none;
+}
+
+.run-drawer__splitter:hover,
+.run-drawer__splitter:focus-visible {
+  background: linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat;
+}
+
+.run-drawer__splitter:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+.run-drawer__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.run-drawer .node-detail-panel {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  min-height: 100%;
+}
+
+.activity-runs__toggle {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.activity-runs__toggle:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+.activity-runs__chevron {
+  display: inline-block;
+  width: 0.8rem;
+}
+
+/* #1569 OR37 — the pipelines list is the runs grid's dense table (the
+   `.runs-grid` density classes). The folder is a
+   muted prefix to the name, and the ⋯ column takes what the others leave. */
+.pipelines-grid__folder {
+  color: var(--muted);
+}
+
+.pipelines-grid__actions {
+  text-align: right;
+}
+
+.pipelines-grid__run {
+  color: inherit;
+}
+
+/* #1400 OR9 — the last finished outcomes as a win/loss sparkline: a mark
+   rises for a success, drops for a failure and is a centred dot for a
+   cancelled or skipped run, so the shape carries the outcome as well as the
+   hue. */
+.pipelines-grid__spark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 16px;
+  vertical-align: middle;
+}
+
+.pipelines-grid__mark {
+  width: 4px;
+  height: 8px;
+}
+
+.pipelines-grid__mark--up {
+  align-self: flex-start;
+  background: var(--success);
+}
+
+.pipelines-grid__mark--down {
+  align-self: flex-end;
+  background: var(--error);
+}
+
+.pipelines-grid__mark--neutral {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+}
+
+/* #1569 OR37 slice 3 — the import and demo panels inside the Import drawer,
+   which supplies their frame, and (#1594 OR40 S6) the demo inside Home's
+   section: a column whose buttons keep their own width. */
+.import-panel,
+.demo-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.import-panel p,
+.demo-panel p {
+  margin: 0;
+}
+
+/* #1569 OR37 slice 2 — the pipelines bar is the runs bar (`.run-filters`): one
+   row, data-sized controls. The search box leads it and is the one control
+   that gives way. */
+.pipelines-filters__search {
+  flex: 0 1 18rem;
+  min-width: 10rem;
+}
+
+.pipelines-filters__search input {
+  width: 100%;
+}
+
+/* #1569 OR37 slice 7 — the Trigger now drawer's version, as a label, and the
+   run it started; the status line is empty (and flat) until then. */
+.run-drawer__version {
+  margin: 0;
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+.run-drawer__started {
+  margin: 0;
+}
+
+/* #1569 OR37 slice 8 — a drawer control as wide as its content, not the
+   drawer (UI standard rule 5): a select of short choices, a lone button. The
+   form's column flex would otherwise stretch it. */
+.connection-form .form-select--fit {
+  align-self: flex-start;
+}
+
+/* #1414 OR23 S3 — the user guide at `#/help` (`pages/help/`): prose at a
+   reading width, its reference tables and code blocks allowed wider. A table's
+   cells hold sentences, so they wrap at the top of the row and keep the one
+   table style's borders. A wide table or code block scrolls in its own box. */
+.guide > :is(p, ul, ol, h2, h3, h4) {
+  max-width: 80ch;
+}
+
+.guide li + li {
+  margin-top: var(--space-1);
+}
+
+.guide__table {
+  overflow-x: auto;
+  max-width: 120ch;
+}
+
+.guide__table :is(th, td) {
+  vertical-align: top;
+  padding: var(--space-1) var(--space-2);
+}
+
+.guide__code {
+  overflow-x: auto;
+  max-width: 120ch;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--panel);
+}
+
+/* --- #1418 OR25 Settings › Integrations ----------------------------------- */
+
+.integration-table {
+  margin-top: var(--space-2);
+}
+
+.integration-latest-source,
+.integration-in-use {
+  color: var(--muted);
+}
+
+/* The status reads as a word first; colour only repeats it. */
+.integration-status--update_available {
+  color: var(--warning);
+}
+
+.integration-status--unsupported {
+  color: var(--error);
+}
+
+.integration-status--ok {
+  color: var(--success);
+}
+
+.integration-status--not_installed,
+.integration-status--unknown {
+  color: var(--muted);
+}

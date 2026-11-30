@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ContainerRunStatusSchema,
@@ -9,7 +8,7 @@ import {
 import { EDGE_VARIANTS } from './pages/pipeline/edgeCondition';
 import { ALL_TONES, containerStatusTone, nodeStatusTone } from './pages/runs/nodeStatus';
 import { runStatusTone } from './pages/runs/runStatus';
-import { customProps, findColorLiterals, readCssSource, ruleBody } from './testing/cssSource';
+import { customProps, findColorLiterals, readAppStyles, ruleBody } from './testing/cssSource';
 
 /**
  * The MVP shell (`index.css`) predates Fluent and paints from its OWN custom
@@ -25,7 +24,7 @@ import { customProps, findColorLiterals, readCssSource, ruleBody } from './testi
  * that only an eyeball catches. Asserted against the SOURCE TEXT because Vitest
  * returns '' for a `.css` import and jsdom computes no cascade.
  */
-const css = readCssSource(join(import.meta.dirname, 'index.css'));
+const css = readAppStyles();
 
 const BASE_SELECTOR = ':root';
 const LIGHT_SELECTOR = ":root[data-theme='light']";

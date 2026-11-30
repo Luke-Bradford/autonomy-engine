@@ -1,0 +1,432 @@
+/* Config fields: the expression flyout, RowTable and its cells, the field toggles and the expression picker. */
+
+/* U8a — the expression-insert flyout. The field wrapper exists because the
+   picker's toggle must be a SIBLING of the label rather than a child: a button
+   inside a `<label>` also triggers the label's focus behaviour, which would
+   fight the control it is meant to serve. It inherits the column direction its
+   bare `<label>` had inside `.contract-section`, so wrapping changes no
+   layout. */
+.config-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* #1169 — an array-of-objects config field: its label, its `RowTable`, and its
+   Add button, spaced the way a `<label>` names a control. */
+.object-list {
+  gap: var(--space-2);
+}
+
+/* #1600 OR41 C10c — a Script's blocks: each block's head (its number, Type and
+   moves) on one line, then its SQL and its parameters, a rule between blocks. */
+.script-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.script-block__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.script-block__title {
+  font: var(--type-body-strong);
+}
+
+.script-block__actions {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+/* #1694 OR42 item 8 — an override table's row header is the setting's name,
+   read like the cell beside it rather than as a column heading, and level with
+   its box: the value cell also holds the box's `${}` / `ƒx` toggles, so a
+   middle-aligned name would sit below the box. */
+.param-overrides .row-table tbody th {
+  color: var(--text);
+  font: var(--type-body);
+  line-height: var(--control-h);
+}
+
+/* #1477 OR29 — `RowTable`: authored rows (params, variables, outputs, a
+   mapping, headers, messages) as a compact table. Headers name the columns
+   once; each cell holds a bare control.
+
+   The wrapper scrolls sideways rather than letting the table crush its cells:
+   `min-width` per column kind keeps a cell usable in the 302px right-hand dock.
+   `overflow-x: auto` makes the wrapper clip vertically too, which is why no
+   header carries a `?` (its note would be clipped): a column's explanation is
+   in the section's `?`. */
+.row-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.row-table {
+  margin-top: 0;
+}
+
+/* #1594 OR40 S3d — a form row's cell holds a bare `--control-h` control, so
+   its padding is what is left of `--row-h` rather than the one table style's
+   0 8px: a 28px control in a 32px row compact, 32 in 36 comfortable. */
+.row-table :is(th, td) {
+  padding: var(--row-cell-inset) var(--space-1);
+  vertical-align: top;
+}
+
+.row-table th {
+  white-space: nowrap;
+  /* As tall as its words, not a row: the dock's fit (#1477 OR29) counts on a
+     header under one compact row. */
+  height: auto;
+}
+
+.row-table th[data-width='long'] {
+  min-width: 5rem;
+}
+
+/* #1694 OR42 item 9 — a one-line cell (a mapping's source and sink columns, a
+   key) reads whole: measured, the old 5rem cut `order_id` to `order_i`. In a
+   narrow dock the table scrolls sideways rather than crush it. */
+.row-table th[data-width='name'] {
+  min-width: var(--row-table-name-min);
+}
+
+/* A tick box and the actions take only what they need. */
+.row-table :is(th, td):is([data-width='check'], [data-width='actions'], .row-table__actions) {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.row-table td[data-width='check'] {
+  text-align: center;
+  vertical-align: middle;
+}
+
+.row-table__actions button {
+  min-width: 24px;
+  padding-inline: var(--space-1);
+}
+
+.row-table__actions button + button {
+  margin-left: var(--space-1);
+}
+
+/* A bare text box fills its cell (a select keeps its content width). */
+.row-table td > input:not([type='checkbox']),
+.row-table td > .labelled-control > :is(input, textarea, .json-editor) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* A config cell: its control, and under it a hint, an error or the open list.
+   The label is out of sight (the header shows it) and out of the flow. */
+.row-table td > .labelled-control {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.row-table td > .labelled-control > label {
+  position: absolute;
+}
+
+/* The `${}` / `ƒx` toggles show under the box only while its cell has focus
+   (or its list is open). ADF puts "Add dynamic content" under the box always;
+   showing it on focus is studio's own departure, for table rows. Inline, three
+   text columns' toggles leave no room for the text in a 589px tab, and under
+   every box they make each row three lines tall. Out of sight, not removed:
+   Tab from the box lands on `${}`, which keeps focus in the cell and so shows
+   it; a screen reader reaches them as always. */
+.row-table
+  td
+  > .labelled-control:not(:focus-within, :has(.expression-picker-list))
+  > .expression-picker {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* One line tall, growing with its text (where the engine supports it), to the
+   eight lines a top-level box grows to while edited (`EDIT_ROWS`). */
+.row-table td textarea {
+  field-sizing: content;
+  min-height: 0;
+  max-height: 8lh;
+}
+
+/* #1477 OR29 — a config field's glyph toggles, on one row under its box. */
+.config-field > .expression-picker {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.config-field > .expression-picker > .expression-picker-list {
+  flex-basis: 100%;
+}
+
+/* A cell's own, after the field's: the same specificity, so this wins. */
+.row-table .expression-picker {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.config-field > .expression-picker > .expression-picker-toggle {
+  font-family: var(--font-mono);
+}
+
+/* #1573 S3 — ADF's "Add dynamic content": ƒx beside a typed field's label.
+   Pressed, the field is one line of `${}` text; the state is carried by
+   `aria-pressed` and by an accent border, not by colour alone. Disabled on a
+   literal-only field, whose reason is in the field's `?`. */
+.fx-toggle {
+  min-height: var(--control-h);
+  /* #1857 — it sits in a label's row, beside the `?`, so it takes the `?`'s
+     height in the layout and overhangs the row by the rest: the target stays
+     `--control-h`, but the row does not grow. Grown, every field row did, and
+     Web's Settings tab no longer fitted the docked pane at 1440x900. The
+     narrower padding keeps a label beside it on one line. */
+  margin-block: calc(-1 * var(--icon-size-overhang));
+  padding: 0 var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  font-style: italic;
+}
+
+.fx-toggle[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.row-table .expression-picker-toggle {
+  align-self: stretch;
+  font-family: var(--font-mono);
+}
+
+/* #1694 OR42 F10 — ⤢: a field in a full-size editor. A native modal
+   `<dialog>` in the top layer, portalled to the app's Fluent root
+   (`ExpressionEditor`), so it is themed here and not by the UA sheet, which
+   would paint it `Canvas` white in dark mode. */
+.expression-editor {
+  width: min(960px, calc(100vw - var(--space-6) * 2));
+  max-height: calc(100vh - var(--space-6) * 2);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+}
+
+/* `display: flex` above would show a CLOSED dialog; it is mounted only while
+   open, and this keeps the UA's rule if that ever changes. */
+.expression-editor:not([open]) {
+  display: none;
+}
+
+.expression-editor::backdrop {
+  /* Fluent's own dialog scrim; `::backdrop` inherits it from the dialog. */
+  background: var(--colorBackgroundOverlay);
+}
+
+.expression-editor h2 {
+  margin: 0;
+  font: var(--type-section);
+  overflow-wrap: anywhere;
+}
+
+.expression-editor-text {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: var(--font-mono);
+}
+
+.expression-editor .expression-picker {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.expression-editor .expression-picker-list {
+  flex-basis: 100%;
+}
+
+.expression-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* An open list is wider than its cell; the table grows into its scroll. */
+.row-table .expression-picker-list {
+  flex-basis: 100%;
+  min-width: 18rem;
+}
+
+.row-table__notes td {
+  /* Not the one table style's row height: a note hangs under its row as one
+     entry (#1594 OR40 S3d). */
+  height: auto;
+  padding-top: 0;
+}
+
+/* A row and its notes read as one entry: no rule between them. */
+.row-table tr:has(+ .row-table__notes) > td {
+  border-bottom: 0;
+}
+
+.row-table__notes p {
+  margin: 0;
+}
+
+/* A `--control-h` text box in a `--row-h` row, in both densities: the global
+   textarea's 20px line and 4px padding made it 30px tall comfortable (S6m). */
+.row-table td textarea {
+  box-sizing: border-box;
+  min-height: var(--control-h);
+  line-height: var(--cell-text-line);
+  padding-block: var(--cell-text-inset);
+}
+
+:root[data-density='compact']
+  .row-table
+  :is(.row-table__actions button, .expression-picker-toggle) {
+  height: var(--control-h);
+  font-size: var(--type-caption-size);
+}
+
+/* #1477 OR29 — ONE row for a name and the `?` beside it: a section's heading
+   row (`Section`), a row list's label, and a config field's label
+   (`LabelledControl`'s `help`). Positioned, so an inline `?`'s note opens
+   under the row. */
+.help-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* The label's text and its required mark on ONE line. `.property-panel label`
+   is a column, for the labels that WRAP their control (`PickableInput`); a
+   `LabelledControl`'s label only names it, and as a column it put the mark on a
+   second line — 24px a required field, in a dock 228px tall at 1280×720. */
+.property-panel .labelled-control.config-field > label,
+.property-panel .labelled-control__head > label {
+  display: block;
+}
+
+.object-list-label {
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+.expression-picker {
+  display: flex;
+  flex-direction: column;
+}
+
+.expression-picker-toggle {
+  align-self: flex-start;
+  min-height: var(--control-h);
+  font-size: var(--type-caption-size);
+  padding: 0 var(--space-2);
+}
+
+/* IN-FLOW, not an overlay — it pushes the form below it down rather than
+   floating over it. `.content` above is `overflow-y: auto` and its note warns
+   that an absolutely-positioned in-page overlay (this flyout by name) would be
+   CLIPPED unless portalled to body. Opening in flow answers that without buying
+   a floating layer: there is nothing to clip, no z-index to lose, and the
+   property panel's own scrolling reaches the list. The shadow and border stay so
+   it still reads as a distinct surface. */
+.expression-picker-list {
+  margin-top: var(--space-1);
+  max-height: 20rem;
+  overflow-y: auto;
+  padding: var(--space-2);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--elevation-popup);
+}
+
+.expression-picker-list h3 {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-strong);
+  color: var(--muted);
+}
+
+.expression-picker-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.expression-picker-list li button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  padding: var(--space-1) var(--space-2);
+}
+
+.expression-picker-list li button:hover,
+.expression-picker-list li button:focus-visible {
+  border-color: var(--accent);
+}
+
+.expression-picker-type {
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+/* #1413 — outside every `${}`, a row is a function's name, signature and
+   description as text, with one button per example under it: the example is
+   what is inserted, so it is the only thing to press. */
+.expression-picker-list li.expression-picker-example {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: var(--space-1) var(--space-2);
+}
+
+.expression-picker-list li.expression-picker-example button {
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The `default()` wrapping is a real property of the author's graph, not a
+   detail to hide behind a longer string — so it is stated, and warning-coloured
+   for the same reason `.contract-advisory` is. */
+.expression-picker-note {
+  font-size: var(--type-caption-size);
+  color: var(--warning);
+}

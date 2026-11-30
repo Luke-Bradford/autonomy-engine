@@ -1,0 +1,47 @@
+/* The canvas panels: the minimap and the panel inset. */
+
+/* ── The minimap sits BACK ────────────────────────────────────────────────────
+ *
+ * React Flow's default is a solid slab at the pane's bottom-right, and on a
+ * small graph it is the heaviest object on screen — an opaque rectangle
+ * covering whatever node the layout happened to put under it. An orientation aid
+ * must not out-weigh the thing it orients you in.
+ *
+ * Kept rather than dropped because it is the only way to find a node dragged
+ * off-viewport. `usableExtent` in `containerLayout.ts` states the pane area this
+ * occupies so the #785 reveal never lands a box underneath it — THE TWO MUST
+ * AGREE: growing this past that constant puts boxes back under the minimap. */
+/* COLOUR AND CHROME ONLY — the SIZE is a prop on `<MiniMap>`, not a rule here.
+   Setting width/height in CSS leaves React Flow's inner `<svg>` at the size its
+   props say, so the container crops the map rather than scaling it and the mask
+   stops matching the viewport. */
+.react-flow__minimap {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+}
+
+/* #1594 OR40 S6k — every canvas panel (the minimap, the zoom controls, the
+   advisory, the refusal) sits one step of the scale in from the pane's edge.
+   React Flow's own `.react-flow__panel` sets 15px, and its stylesheet loads
+   with the lazy canvas chunk, AFTER this one: a rule here at the same
+   specificity loses (the minimap's old `margin: 10px` never applied). Hence
+   the extra class. The 160x120 map plus 16px stays inside `CANVAS_CHROME_INSET`. */
+.react-flow .react-flow__panel {
+  margin: var(--space-4);
+}
+
+/* The mask is the "you are here" rectangle. RF paints it as a dark fill over the
+   whole map; against this ground that reads as a second slab, so it becomes an
+   outline instead — the same outline-not-fill rule the container nodes follow. */
+.react-flow__minimap-mask {
+  fill: var(--bg);
+  fill-opacity: 0.55;
+  stroke: var(--accent);
+  stroke-width: 2px;
+}
+
+.react-flow__minimap-node {
+  fill: var(--muted);
+  stroke: none;
+}

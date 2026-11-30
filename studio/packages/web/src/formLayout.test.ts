@@ -1,6 +1,5 @@
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readCssSource, ruleBody } from './testing/cssSource';
+import { readAppStyles, ruleBody } from './testing/cssSource';
 
 /**
  * #1623 — the label-left form layout (`@container field-form`, #1477 / #1622)
@@ -15,7 +14,7 @@ import { readCssSource, ruleBody } from './testing/cssSource';
  * alignment), and each parent of the main list must be either in them or named
  * here as excluded, so a new context is a decision rather than an omission.
  */
-const css = readCssSource(join(__dirname, 'index.css'));
+const css = readAppStyles();
 
 /** The class names in a `:is(.a, .b)` member list. */
 function classes(list: string): string[] {

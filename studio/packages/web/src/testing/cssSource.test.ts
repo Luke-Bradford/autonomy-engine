@@ -1,6 +1,5 @@
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { customProps, literalDeclarations, readCssSource, ruleBody } from './cssSource';
+import { customProps, literalDeclarations, readAppStyles, ruleBody } from './cssSource';
 
 /**
  * #1243 — `ruleBody` used to find its rule with `css.indexOf(`${selector} {`)`,
@@ -18,7 +17,7 @@ import { customProps, literalDeclarations, readCssSource, ruleBody } from './css
  * Every case below reds against the old implementation, which is what makes them
  * worth writing rather than restating the current one.
  */
-const css = readCssSource(join(import.meta.dirname, '..', 'index.css'));
+const css = readAppStyles();
 
 describe('ruleBody selector matching', () => {
   it('reads the ELEMENT rule, not a class rule whose selector ends with it', () => {

@@ -1,0 +1,1676 @@
+/* The pipeline editor: its grid, the docks, tabs, the activities toolbox, the property panel, the editor toolbar and notices, and the form layout. */
+
+/* --- Pipeline authoring canvas (P5c) ------------------------------------- */
+
+/* The canvas needs the full content height; the block layout is for the
+   list/form pages. `:has` scopes the override to the canvas page only.
+
+   Flex column, not `display: block` — this is what lets `.canvas-page` below
+   claim the leftover height. `.content` is already a DEFINITE height (an 860px
+   grid row of `.workspace`), which is what makes "leftover" a real number. */
+.content:has(.canvas-page) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* #1475 OR27 — the list pages' top and bottom margins are dead space on a
+     work surface. The command bar's own border already separates the toolbar
+     row from it. #1594 OR40 S3 — the sides are the one content frame's, so the
+     editor's title starts at the same left edge as every other page's. */
+  padding: 0 var(--space-4) var(--space-2);
+}
+
+/* The header (with the notice strip in it, #1475) is content-sized;
+   `.canvas-body` takes everything that is left. Since #1393 the notice strip is
+   a FIXED height and the issue list lives in the dock, and since #1475 version
+   history is a column INSIDE `.canvas-body` rather than a band above it — so
+   nothing in this column comes and goes. Still a flex column rather than grid
+   rows, so a later conditional child cannot silently take the `1fr` row. */
+.canvas-page {
+  display: flex;
+  flex-direction: column;
+  /* BOTH halves are needed and they do different jobs: `display: flex` makes
+     this a flex CONTAINER for the header/editor split below, while `flex: 1`
+     makes it a filling flex ITEM of `.content` above. Setting only the former
+     leaves the default `flex: 0 1 auto` — content-sized — which measured 762px
+     inside a 1360px parent and left the gap this rule exists to close. */
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.canvas-grid {
+  display: grid;
+  /* #852 — two columns: the toolbox, then the canvas with the property dock
+     UNDER it (`.canvas-main`). The properties used to be a third, 320px column;
+     U7 draws them as a bottom dock, which also gives the canvas that width.
+     #1475 OR27 — the toolbox track is the operator's width (`--toolbox-width`,
+     written from `uiStore`; 180px is `TOOLBOX_DEFAULT_WIDTH`), then the 8px
+     `.toolbox-splitter`, which IS the gap between the two: no column gap. */
+  grid-template-columns: var(--toolbox-width, 180px) 8px minmax(0, 1fr);
+  /* ONE row, filling the height this grid was given. `minmax(0, 1fr)` rather
+     than `1fr`: a bare `1fr` is `minmax(auto, 1fr)`, whose auto MINIMUM is the
+     content's intrinsic height, so a tall toolbox catalog would push the row
+     past the viewport instead of scrolling inside its own column.
+     HONEST NOTE: this survives mutation today, because the catalog is 15 items
+     and never reaches that minimum at any viewport the spec exercises. It is the
+     rule that caps the row, and it is what lets `.activity-toolbox` drop its own
+     `max-height` — so it is kept for the catalog the A-series will grow, not for
+     a case the current fixture can demonstrate. */
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: 0;
+  /* Take the width `.canvas-body` leaves beside version history. A zero basis,
+     not `auto`: an auto basis is the grid's content width, which would let a
+     wide canvas push the history column off the row. */
+  flex: 1 1 0;
+  /* The canvas track keeps 240px beside the toolbox when history is open: on a
+     narrow screen the history column gives way (to its own 180px floor) before
+     the canvas does. */
+  min-width: calc(var(--toolbox-width, 180px) + 8px + 240px);
+}
+
+/* #1475 OR27 — a right-hand dock is beside the canvas, so the canvas track's
+   240px floor has to fit the dock's 320px floor and its 8px divider as well
+   (`CANVAS_MIN_WIDTH`, `DOCK_MIN_WIDTH`, `DOCK_SPLITTER_SIZE` in `uiStore.ts`);
+   otherwise a narrow screen with history open squeezes the canvas under it. */
+.canvas-grid--dock-right {
+  min-width: calc(var(--toolbox-width, 180px) + 8px + 240px + 8px + 320px);
+}
+
+/* #1475 OR27 — the editor (or a preview) and the version-history column, side
+   by side, taking the height `.canvas-page` leaves under the header. A row, so
+   opening history takes WIDTH from the canvas and never moves its top; the
+   default `align-items: stretch` gives both children this row's definite
+   height, which React Flow needs. */
+.canvas-body {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.activity-toolbox,
+.property-panel,
+.version-history {
+  /* #1477 — named, so the pinned header can reach across it. */
+  --property-panel-pad: var(--space-3);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  padding: var(--property-panel-pad);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* The toolbox sits in a FIXED-width track (the operator's width, #1475). A
+     grid item's automatic minimum size is its content's intrinsic minimum, and
+     a text input's is its `size`
+     attribute (~20 characters) — so without this the filter below pushes the
+     column wider than its track and the whole canvas grid overflows
+     horizontally. U4 hit exactly this in the secondary pane. */
+  min-width: 0;
+}
+
+.activity-toolbox h2,
+.property-panel h2,
+.version-history h2 {
+  margin: 0;
+  /* #1594 OR40 S6h — no size of its own: the ramp's h2 (the section type). */
+}
+
+/* #1477 OR29 — a node's header row and its tab strip, pinned together while the
+   panel scrolls, so the node's name and Apply / Revert / ⋯ stay in reach from
+   the bottom of a long tab. Opaque and above the fields that scroll under it.
+   It reaches across the panel's padding (negative margins, matching padding),
+   so it sits where it will stick (no jump) and no field shows in the gutters.
+   It sticks at the same edge: a sticky box is held inside its scroller's
+   padding, so `top: 0` pinned it one panel padding lower, over the first
+   field at rest in comfortable (#1594 OR40 S6u). `scroll-padding-top` keeps a
+   field reached by Tab from landing beneath it. */
+.panel-tabs-sticky {
+  position: sticky;
+  top: calc(-1 * var(--property-panel-pad));
+  margin: calc(-1 * var(--property-panel-pad)) calc(-1 * var(--property-panel-pad)) 0;
+  padding: var(--property-panel-pad) var(--property-panel-pad) 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  background: var(--panel);
+}
+
+/* #1477 OR29 — a property tab's marks. After the label, what the applied
+   settings are: "⚠ 2" (problems) or "✓" (complete); they change on Apply and may
+   widen their tab. In the tab's corner, over its padding, "•" for an edit not yet
+   applied: the one mark typing raises, so it takes no width and moves no tab. */
+.panel-tabs__status {
+  margin-left: var(--space-1);
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-strong);
+}
+
+/* #1600 OR41 C6a — a strip wider than its dock wraps to a second row rather
+   than clipping a tab: Copy's five tabs (ADF's General, Source, Sink, Mapping,
+   Settings) are wider than the right-hand dock at 1440x900. The sticky
+   region's height is measured (`PinnedRegion`), so a second row pads too.
+   (0,2,0), over Fluent's atomic `flex-wrap: nowrap`. */
+.panel-tabs.fui-TabList {
+  flex-wrap: wrap;
+}
+
+.panel-tabs [role='tab'] {
+  position: relative;
+}
+
+/* #1594 OR40 S2b — the ONE tab style (`PanelTabs` is the app's only tab list:
+   the dock's property tabs and the run drawer's). Fluent's `small` tab is 14px
+   type in a 32px box with 6px padding; on the tokens it is body type in a
+   `--control-h` box, so compact tabs are 13px and 28px tall and comfortable ones
+   14px and 32px. Selected is body-strong, and Fluent's hidden copy of the label
+   that reserves the selected width (`--reserved-space`) takes body-strong too,
+   so selecting a tab moves no label. (0,2,0)+, over Fluent's atomic classes. */
+.panel-tabs .fui-Tab {
+  block-size: var(--control-h);
+  padding-block: 0;
+  padding-inline: var(--space-2);
+}
+
+.panel-tabs .fui-Tab__content {
+  font: var(--type-body);
+}
+
+.panel-tabs .fui-Tab[aria-selected='true'] .fui-Tab__content,
+.panel-tabs .fui-Tab__content--reserved-space {
+  font: var(--type-body-strong);
+}
+
+.panel-tabs__pending {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-strong);
+  /* One glyph tall, so the mark sits in the tab's corner and not a line below it. */
+  line-height: var(--type-caption-size);
+}
+
+.panel-tabs__status[data-tone='error'] {
+  color: var(--error);
+}
+
+.panel-tabs__status[data-tone='complete'] {
+  color: var(--success);
+}
+
+.property-panel:has(> .panel-tabs-sticky) {
+  /* #1594 OR40 S6u — the pinned region's MEASURED height (`PanelTabs` writes
+     it), and room for a focused field's ring. Unset before the first
+     measurement, so the padding is `auto` until then. */
+  scroll-padding-top: calc(var(--panel-tabs-sticky-h) + var(--space-1));
+}
+
+.property-panel__header {
+  /* The `?`'s note anchors to this row (`HelpDisclosure inline`). */
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.property-panel__type {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+/* #1477 OR29 — the header is ONE row wherever the actions leave the name room:
+   at 1280×720 the bottom dock is 445px wide, and a second row cost the tab 29px
+   of a 228px dock. The name and the type id give way (ellipsis, the whole name
+   on hover is the canvas card's) rather than the acts. Below 400px — the
+   narrowest right-hand dock — it wraps as before, because there the acts alone
+   fill the row and the name would elide to nothing; above it the name keeps
+   3rem whatever happens. */
+.panel-tabs-sticky {
+  container: panel-head / inline-size;
+}
+
+@container panel-head (min-width: 420px) {
+  .property-panel__header {
+    flex-wrap: nowrap;
+  }
+
+  .property-panel__header > :is(h2, .property-panel__type) {
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .property-panel__header > h2 {
+    min-width: 3rem;
+  }
+
+  .property-panel__header > :not(h2, .property-panel__type) {
+    flex: none;
+  }
+}
+
+.property-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* Apply's refusal can list several issues; it scrolls rather than filling the dock. */
+.property-panel__error {
+  max-height: 3.5rem;
+  margin: 0;
+  overflow-y: auto;
+}
+
+/* #1475 — the dividers between the toolbox and the canvas, and between the
+   properties and Problems: `.dock-splitter` (below, which also carries the
+   rules they share) turned on its side. */
+.toolbox-splitter,
+.problems-splitter {
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* A flex item in the dock body, where the toolbox's is a grid track. */
+.problems-splitter {
+  flex: 0 0 8px;
+}
+
+.toolbox-splitter:hover,
+.toolbox-splitter:focus-visible,
+.problems-splitter:hover,
+.problems-splitter:focus-visible {
+  background: linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat;
+}
+
+/* --- Activities toolbox (U5) --------------------------------------------- */
+
+.activity-toolbox {
+  /* Long catalogs scroll inside the column rather than stretching the grid row
+     past the canvas beside it.
+
+     No `max-height` any more. It used to be `var(--canvas-height)`, and the old
+     comment rightly worried that TWO rules had to agree on one number. They no
+     longer do: `.canvas-grid`'s `minmax(0, 1fr)` caps the row, this column is
+     stretched to it, and `overflow-y` then scrolls inside. A `max-height: 100%`
+     here was mutation-tested and SURVIVED — redundant with the row cap — so the
+     coupling is gone rather than merely re-expressed. */
+  overflow-y: auto;
+}
+
+.activity-toolbox__header,
+.version-history__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* #1475 — the rail: tight padding so a 32px glyph button fits the 48px track.
+   No scrollbar drawn: a classic one would take 8-15px of a 38px content box and
+   clip every button. It still scrolls by wheel, touch, and focus moving into view. */
+.activity-toolbox--rail {
+  padding: var(--space-1);
+  align-items: center;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+/* Groups have no headings on the rail; a rule between them keeps the grouping. */
+.activity-toolbox--rail .activity-toolbox__group + .activity-toolbox__group {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-1);
+}
+
+.activity-toolbox--rail .activity-toolbox__item {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.activity-toolbox__filter {
+  /* #1594 OR40 S6i — no skin of its own: the one control layer draws it. And
+     not shrunk: the toolbox is a scrolling flex column, so with a long catalog
+     a shrinkable field is squeezed below `--control-h` (measured 18px). */
+  flex: none;
+  /* See the `min-width: 0` note above — the input needs it in its own right, as
+     a flex item, not only via its container. */
+  min-width: 0;
+}
+
+.activity-toolbox__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* The disclosure inherits `.icon-button` (#721's one flat icon-button
+   treatment) and only adds what a LABELLED one needs: a text row rather than a
+   centred glyph. */
+.activity-toolbox__disclosure {
+  justify-content: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  /* A heading row sized by its text, not the icon button's square. */
+  height: auto;
+  padding: var(--space-1) 0;
+  /* `.icon-button` zeroes this for a glyph-only button; the label needs it back. */
+  line-height: var(--type-caption-line);
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-strong);
+  color: var(--muted);
+}
+
+/* The same heading, rendered STATIC while a search suspends the collapses (see
+   `ActivityToolbox.tsx`). Matched to the disclosure's type treatment so the
+   groups do not visibly reflow as the user starts typing — only the chevron
+   goes. The left padding is the chevron (1em of the caption size) plus the
+   disclosure's gap, so the labels stay on exactly the same line
+   (`left-pane-design.spec.ts` measures it). */
+.activity-toolbox__heading {
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-1) calc(var(--type-caption-size) + var(--space-1));
+  line-height: var(--type-caption-line);
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-strong);
+  color: var(--muted);
+}
+
+.activity-toolbox__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* Load-bearing, and it was a REAL bug for one commit: `display: flex` above
+   outranks the UA stylesheet's `[hidden] { display: none }` — ANY author
+   `display` declaration does — so a collapsed group stayed fully visible and
+   fully in the accessibility tree. jsdom exposed nothing: Testing Library reads
+   the `hidden` ATTRIBUTE, so the unit test for collapse passed against a group
+   that a real browser still painted. `activity-toolbox.spec.ts` is what caught
+   it and is the regression net.
+
+   The same trap is waiting for any future `hidden`-toggled element given a
+   `display` — U4's `.factory-resources__list` is safe only because it sets
+   none. */
+.activity-toolbox__list[hidden] {
+  display: none;
+}
+
+/* The palette row: glyph, then name, on one line — the same reading order the
+   node on the canvas uses, so the two surfaces teach each other. */
+.activity-toolbox__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  text-align: left;
+  /* #1594 OR40 S6i — a `--control-h` row in the body type, like every control. */
+  min-height: var(--control-h);
+  font-size: var(--type-body-size);
+  /* Vertical padding only shows on a long name that wraps (one line is under
+     `--control-h`): wrapped rather than cut, since the tooltip holds the
+     description, not the name. */
+  padding: var(--space-1) var(--space-2);
+  /* The affordance for the drag half of the interaction. `grab` (not `move`):
+     nothing leaves the toolbox — the drop COPIES the activity onto the canvas. */
+  cursor: grab;
+}
+
+.activity-toolbox__item:active {
+  cursor: grabbing;
+}
+
+/* An EXPLICIT ring, matching `.secondary-pane__link` and `.icon-button`, rather
+   than leaning on the UA default. Keyboard operation is not a side path here —
+   it is this control's accessibility story, since the drag half has no keyboard
+   equivalent at all (WCAG 2.2 SC 2.5.7) — so the focus indicator should be the
+   app's, and consistent with every other list of activatable rows in the shell.
+   Drawn INSIDE the border box, like the rail and the pane, so the toolbox's own
+   `overflow-y: auto` cannot clip it. */
+.activity-toolbox__item:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+.activity-toolbox__empty {
+  margin: 0;
+  font-size: var(--type-body-size);
+  color: var(--muted);
+}
+
+.property-panel label,
+.property-panel .labelled-control:not(.config-field) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+/* `contract-section`'s top margin separates it from what comes before it in a
+   column. As a section's first field, the heading already does that. */
+.property-panel .section__body > .contract-section:first-child {
+  margin-top: 0;
+}
+
+/* #425 — a call node's argument rows. A list, because the arguments ARE a list
+   the target declares, and `.property-panel label` already stacks each row's
+   label over its input — so this only has to strip the list chrome and space
+   the rows the way every other stacked group in the panel is spaced. */
+.call-params {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* U16 — a group of a panel's content with no heading of its own (a config
+   form's root, a container's settings, a run's streamed lines); a headed one is
+   a `Section`. `.property-panel` is already a flex column, so it only needs the
+   separation between it and the next. */
+.contract-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* #1694 OR42 — a section whose every line is conditional (the Mapping tab's
+   warnings, now that Auto-map sits in the list's toolbar) takes no room empty. */
+.contract-section:empty {
+  display: none;
+}
+
+/* A WARNING about something the save will nonetheless accept — deliberately not
+   `.error`, which is reserved for something that actually blocked an action.
+   Its original user (a param default the server accepted and the run would
+   reject) moved to `.error` when #843 made that a save gate; what is left is
+   the config form's "this form cannot show these saved settings", which really
+   does not block the save. */
+.contract-advisory {
+  color: var(--warning);
+}
+
+/* #1600 C1q-c — the Source tab's Preview data: the button beside its reason,
+   and the rows held to a scrollable box so 100 of them do not push the rest
+   of the dock away. */
+.source-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.source-preview-rows {
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.preview-null {
+  color: var(--muted);
+}
+
+/* #1191 — the "Test connection" verdict.
+   NOT `.error` even when the probe failed: `.error` is reserved for something
+   that blocked an action, and a refusal here is the adapter ANSWERING a
+   question the operator asked. It reads as a result, in the result's own
+   colour, rather than as the form having gone wrong. */
+.probe-ok {
+  color: var(--success);
+}
+
+.probe-failed {
+  color: var(--error);
+}
+
+.property-panel textarea {
+  font-family: var(--font-mono);
+  resize: vertical;
+}
+
+/* #852 item 4 — a single-line config field is an <input>, but it holds the same
+   kind of text as the textareas above (a path, a URL, a `${}`), so it wears the
+   same face. Scoped by class: a blanket `.config-field input` would also
+   restyle PickableInput. */
+.config-field input.config-field-line {
+  font-family: var(--font-mono);
+}
+
+/* #1396 — `JsonEditor`, the one control for typing JSON. Two classes so the
+   box wins over the forms' own `.connection-form textarea`-style rules, and
+   carries its chrome where no form styles it (a Run now JSON parameter).
+   Unwrapped: a line of JSON is a line on screen, and long ones scroll. */
+.json-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.json-editor > .json-editor-input {
+  /* The box is the control layer's (#1594 S2a); the type is the editor's. */
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  /* #1594 OR40 S6j — the mono stack only: the size and line height are the
+     control layer's body step (it was 13.6px on a 1.45 line). */
+  font-family: var(--font-mono);
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+}
+
+/* The tools row is always one line tall, so a problem appearing beside Format
+   does not move the form below it (#1393). */
+.json-editor-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+}
+
+/* A `subtle` button from the control layer; only its place in the row here. */
+.json-editor-format {
+  flex: none;
+}
+
+.json-editor-problem {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--error);
+  font-size: var(--type-caption-size);
+}
+
+/* React Flow needs a parent with a resolved height — but DEFINITE is not the
+   same as CONSTANT, which is what the old `--canvas-height: 620px` literal
+   conflated.
+
+   No `height` declaration is needed here: this is a GRID ITEM of `.canvas-grid`,
+   whose single row is `minmax(0, 1fr)` of a definite-height flex chain, and the
+   default `align-self: stretch` already sizes it to that row. Verified by
+   mutation — a `height: 100%` here SURVIVED removal, i.e. it was doing nothing,
+   so it is not kept as decoration. The collapse-to-zero failure mode is guarded
+   by `canvas-fills-viewport.spec.ts` asserting a non-zero rendered height, which
+   is a real check rather than a declaration that merely looks like one. */
+.canvas-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  /* #852 — now a FLEX item of `.canvas-main` rather than a grid item, so the
+     definite height React Flow needs comes from here: `.canvas-main` is
+     stretched to the grid row's definite `minmax(0, 1fr)`, and this item takes
+     whatever the dock below leaves. `min-height: 0` lets it shrink below its
+     content's intrinsic height instead of pushing the dock out of the row. */
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* #852 / #844 — the canvas over its bottom property dock (U7). No gap: #1475's
+   8px divider IS the gap while the dock is open, and the folded dock carries
+   its own margin. */
+.canvas-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* #1475 OR27 — the divider between the canvas and the dock. Its thickness is
+   `DOCK_SPLITTER_SIZE` in `uiStore.ts`. The hover/focus mark is a thin line
+   drawn in the middle of the track rather than a filled 8px band. */
+.dock-splitter {
+  flex: 0 0 8px;
+  cursor: row-resize;
+  /* A touch drag must resize the dock, not scroll the page. */
+  touch-action: none;
+}
+
+.dock-splitter:hover,
+.dock-splitter:focus-visible {
+  background: linear-gradient(var(--accent), var(--accent)) center / 100% 3px no-repeat;
+}
+
+/* The track `DockSplitter` draws before it has measured the column, and the one
+   `ToolboxSplitter` draws while the toolbox is a rail: the same box, no control. */
+.dock-splitter[aria-hidden='true'],
+.toolbox-splitter[aria-hidden='true'],
+.problems-splitter[aria-hidden='true'] {
+  cursor: auto;
+  background: none;
+}
+
+/* A real outline for keyboard focus, for the reasons `.pane-splitter` gives:
+   the global ring, drawn inside. It reads apart from hover's 3px bar because it
+   rings the splitter's whole box. */
+.dock-splitter:focus-visible,
+.toolbox-splitter:focus-visible,
+.problems-splitter:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+.property-dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  /* A share of the column, bounded both ways: enough rows to edit a form in on
+     a short screen, never so much that the canvas drops under the 200px
+     `canvas-fills-viewport.spec.ts` guards. The percentage resolves against
+     `.canvas-main`, whose height is definite (stretched to the grid row).
+     #1475 — that share is the DEFAULT; `--dock-height` is the operator's own
+     height once they resize it (written inline from `uiStore`). Either way it
+     is capped by `dockMaxHeight` in `uiStore.ts`, repeated here because CSS
+     cannot import it: at most 75% of the column, and the canvas keeps
+     220px + the 8px divider. The outer max() is the dock's own 200px floor.
+     Rounded DOWN to a whole pixel as `dockMaxHeight` is, so the divider's
+     reported maximum is exactly what is drawn. */
+  height: var(--dock-height, clamp(200px, 42%, 460px));
+  max-height: max(200px, round(down, min(75%, 100% - 228px), 1px));
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+/* #1475 OR27 — the dock BESIDE the canvas. The same rules turned on their
+   side: a default share of the row, the operator's `--dock-width` once they
+   resize it, capped by `dockMaxWidth` in `uiStore.ts` (at most 60% of the row,
+   and the canvas keeps 240px + the 8px divider), floored at 320px. Only an OPEN
+   dock is ever here: folded, it is the bar under the canvas again. */
+.canvas-main--dock-right {
+  flex-direction: row;
+}
+
+/* A zero basis, for `.canvas-grid`'s reason: the canvas takes what the dock
+   leaves, never its content's width. */
+.canvas-main--dock-right > .canvas-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.canvas-main--dock-right > .property-dock {
+  height: auto;
+  max-height: none;
+  width: var(--dock-width, clamp(320px, 34%, 520px));
+  /* The first line is for a browser without `round()`, as `.problems-panel`'s. */
+  max-width: max(320px, min(60%, 100% - 248px));
+  max-width: max(320px, round(down, min(60%, 100% - 248px), 1px));
+}
+
+.dock-splitter--right {
+  cursor: col-resize;
+}
+
+/* Not on the unmeasured placeholder track, which offers no control. */
+.dock-splitter--right:not([aria-hidden='true']):hover,
+.dock-splitter--right:focus-visible {
+  background: linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat;
+}
+
+/* A right-hand dock is too narrow for Problems BESIDE the properties, so it is
+   stacked under them, at a FIXED height while it is shown (#1694 OR42: only on
+   request, and only while it lists something). `--problems-width` belongs to
+   the bottom dock and is ignored here. */
+.canvas-main--dock-right .property-dock__body {
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The strip (name, Problems, four icon acts) in a dock that may be 320px
+   wide: wrap rather than clip. */
+.canvas-main--dock-right .property-dock__header {
+  flex-wrap: wrap;
+}
+
+/* The editor run's drawer (`EditorRunDrawer`, an unclassed div) sat BESIDE the
+   form in the bottom dock; stacked above it here, it is bounded and scrolls, so
+   it can never squeeze the form to nothing on a short screen. */
+.canvas-main--dock-right
+  .property-dock__body
+  > :not(.property-panel, .problems-panel, .problems-splitter) {
+  flex: 0 1 auto;
+  max-height: 40%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Stacked, the panel must shrink under its content to scroll inside the dock. */
+.canvas-main--dock-right .property-dock__body > .property-panel {
+  min-height: 0;
+}
+
+.canvas-main--dock-right .problems-panel:not([hidden]) {
+  flex: 0 0 min(35%, 14rem);
+  max-width: none;
+}
+
+/* #1477 OR29 — the dock EXPANDED: the same element (it holds drafts a remount
+   would drop) taken out of the column's flow as a full-height drawer over the
+   canvas, leaving a strip of canvas clickable on its left. After the right-hand
+   dock's rules and as specific, so their width and cap give way. The surface is
+   the run drawer's (`.run-drawer`). The divider stays mounted, keeping what a
+   double-click maximise restores, but is not drawn. */
+.canvas-main--dock-expanded {
+  position: relative;
+}
+
+.canvas-main--dock-expanded > .property-dock {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 15;
+  width: max(320px, min(920px, 100% - 120px));
+  max-width: none;
+  height: auto;
+  max-height: none;
+  padding: var(--space-2);
+  background: var(--panel);
+  border-inline-start: 1px solid var(--border);
+  box-shadow: var(--elevation-drawer);
+}
+
+/* As in the right-hand dock: wrap rather than clip on a narrow column. */
+.canvas-main--dock-expanded > .property-dock > .property-dock__header {
+  flex-wrap: wrap;
+}
+
+.canvas-main--dock-expanded > .dock-splitter {
+  display: none;
+}
+
+/* Folded: only the toggle remains, and the canvas takes the height back. No
+   divider is drawn then, so the dock keeps its own distance from the canvas. */
+.property-dock--collapsed {
+  height: auto;
+  max-height: none;
+  margin-top: var(--space-2);
+}
+
+.property-dock__body:not([hidden]) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The panel scrolls INSIDE the dock rather than growing it. */
+.property-dock__body > .property-panel {
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+/* #1393 — the dock's header row; #1594 OR40 S2b — the dock's name and the
+   Problems disclosure, then its icon acts. */
+.property-dock__header {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.property-dock__title {
+  font: var(--type-body-strong);
+}
+
+.property-dock__note {
+  color: var(--muted);
+}
+
+/* #1477 OR29 — the header's icon acts (Paste, Expand, position, fold),
+   together at the row's far end, so a wrapped header moves them as one. */
+.property-dock__acts {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* #1393 — the validation list, as a FIXED-width column beside the properties.
+   #1694 OR42 — shown only on request and while it lists something, so an
+   empty column takes no width and an issue arriving re-flows nothing. It
+   scrolls inside the dock's height like the panel does. */
+.problems-panel:not([hidden]) {
+  /* #1475 — the operator's width, written on `.property-dock__body` from
+     `uiStore`; the fallback repeats `PROBLEMS_DEFAULT_WIDTH`. The cap repeats
+     `problemsMaxWidth` (half the body, at most `PROBLEMS_MAX_WIDTH`), so the
+     properties keep the rest bar the divider; `ProblemsSplitter` reports the same
+     number. No left margin: `.problems-splitter` is the gap. */
+  flex: 0 0 var(--problems-width, 320px);
+  /* The first line is for a browser without `round()`, which drops the
+     second whole; it can only differ from the reported cap by a subpixel. */
+  max-width: max(200px, min(480px, 50%));
+  max-width: max(200px, min(480px, round(down, 50%, 1px)));
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.count-badge {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  font-size: var(--type-caption-size);
+  text-align: center;
+}
+
+.count-badge--error {
+  background: var(--error);
+  color: var(--bg);
+}
+
+/* #1669 — a warning: it saves, so it is not the error red. */
+.count-badge--warning {
+  background: var(--warning);
+  color: var(--bg);
+}
+
+/* #1393 — Save's dirty mark. Always laid out, shown by `visibility`, so the
+   button keeps one width whether or not there is unsaved work. */
+.dirty-dot {
+  margin-left: var(--space-1);
+  visibility: hidden;
+}
+
+.dirty-dot[data-dirty='true'] {
+  visibility: visible;
+}
+
+/* #1393 — a field's error line is RESERVED, so raising one moves nothing. */
+.field-error-slot {
+  min-height: 1.3rem;
+}
+
+.field-error-slot > .error {
+  margin: 0;
+}
+
+/* #1396 — a drawer form's one alert: a plain message and the invalid-field
+   summary. Bounded, because it sits in the sticky footer: a long list must not
+   squeeze the scrolling body above it. */
+.form-errors {
+  max-height: 9rem;
+  overflow-y: auto;
+  margin: 0 0 var(--space-2);
+}
+
+.form-errors p {
+  margin: 0 0 var(--space-1);
+}
+
+.form-errors ul {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+/* A summary line is a button (it moves focus, it goes nowhere) drawn as a link. */
+.form-errors-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+}
+
+/* #1475 OR27 — the editor's ONE toolbar row: title, notice strip, actions.
+   It replaced a 55px header (a 20px title in the browser's 17px h2 margins)
+   plus a 36px strip band that was empty most of the time.
+
+   A fixed height and NO wrapping, so nothing can change the row's height
+   (#1393): not what a notice says, and not an action's label ("Saving…" is
+   narrower than "Save version", which near a wrap threshold would flip the
+   wrap and move the canvas on Save). The title gives way first, down to
+   nothing; the strip keeps its minimum. Only a content area narrower than
+   about 750px runs out of room, and there the row scrolls sideways with
+   `.content` rather than growing.
+
+   `position: relative` here, not on the strip: the `+N more` list is drawn
+   across the whole row's width, not just the strip's slice of it. */
+.canvas-page > .page-header {
+  position: relative;
+  flex: 0 0 auto;
+  height: var(--header-h);
+  margin-bottom: 0;
+}
+
+.canvas-page > .page-header > h1 {
+  max-width: 30%;
+}
+
+/* #1476 OR28 — the state badge sits beside the title. It does not shrink:
+   the title yields first (it already ellipsises and carries a `title`), so the
+   state is never the thing that gets cut. Labels are short by design and the
+   sentence lives in the part's tooltip. */
+.editor-state-badge {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+/* #1476 slice 8 — the same badge in a pipelines-list row. A table cell has
+   no one-line budget, so a narrow window wraps the pills instead of widening
+   the table. */
+.editor-state-badge--row {
+  flex-wrap: wrap;
+}
+
+/* The pill itself is the shared `.run-status` rule; this adds the neutral
+   colour, and `relative` so its visually-hidden detail stays inside it. */
+.editor-state-badge__part {
+  position: relative;
+  color: var(--muted);
+}
+
+.editor-state-badge__part[data-tone='success'] {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.editor-state-badge__part[data-tone='warning'] {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+
+.editor-state-badge__part[data-tone='danger'] {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+/* #1476 — the ⋯ button, and the git item inside it, when a folded git state
+   needs attention. The button's label says it in words too. */
+.editor-header__icon-button[data-tone='danger'],
+[role='menuitem'][data-part='git'][data-tone='danger'] {
+  color: var(--error);
+}
+
+.editor-header__icon-button[data-tone='warning'],
+[role='menuitem'][data-part='git'][data-tone='warning'] {
+  color: var(--warning);
+}
+
+/* #1476 — the open pull request, a link inside the git pill: the pill's own
+   colour (its tone), underlined so it reads as a link without a second hue. */
+.editor-state-badge__link {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* A part's name (the git part's branches) has no length limit —
+   `studio/<owner id>/work` by default — so it ellipsises inside its pill and the
+   toolbar row keeps its one-line budget. Only the name: the label after it
+   carries the state and is never cut. The whole sentence is the part's tooltip
+   and hidden text. */
+.editor-state-badge__name {
+  display: inline-block;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+/* The acts never shrink: the header's width-based folding (Validate, the git
+   badge) reads the row's overflow, which a shrinking toolbar would hide. */
+.canvas-page > .page-header > .toolbar {
+  flex: 0 0 auto;
+}
+
+/* #1393 — ONE fixed-height line for every editor notice. `height`, not
+   `min-height`: a notice that could grow it would bring the shift back. What
+   does not fit is truncated here and read in full from the overlay list. */
+.editor-status-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  /* #1594 OR40 S6k — a control and 4px above and below it, so a standing
+     banner's buttons never touch its border: 36px compact, 40px comfortable,
+     both inside the 40px header row (`--header-h`). */
+  --editor-strip-h: calc(var(--control-h) + var(--space-2));
+  height: var(--editor-strip-h);
+  /* The minimum holds a standing banner's buttons ("Preview vN" and "Save as
+     vN+1 anyway" are about 230px) with a little of its text beside them. */
+  flex: 1 1 18rem;
+  min-width: 18rem;
+  font-size: var(--type-body-size);
+}
+
+.editor-status-strip__standing {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.editor-status-strip__transient {
+  flex: 0 1 auto;
+  max-width: 45%;
+  min-width: 0;
+}
+
+/* With no standing notice the message has the whole slot: in the toolbar row
+   45% of it is too little to say "Saved v3." and keep its link. */
+.editor-status-strip__standing:empty + .editor-status-strip__transient {
+  max-width: 100%;
+}
+
+.editor-status-strip .notice,
+.editor-status-strip .error {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The message's text gives way first; its link (#1395 "Open run") keeps its
+   width, so an ellipsis never swallows the act. In the `+N more` list too. */
+.editor-status-strip__transient > .notice,
+.editor-status-strip__list > .notice {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.editor-status-strip__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-status-strip__transient > .notice > a,
+.editor-status-strip__list > .notice > a {
+  flex: 0 0 auto;
+}
+
+/* The banners' multi-line card, flattened to one row in the strip. */
+.editor-status-strip__standing > .notice-conflict {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--editor-strip-h);
+  padding: 0 var(--space-2);
+}
+
+.editor-status-strip__standing > .notice-conflict p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.editor-status-strip__standing > .notice-conflict .form-actions {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.editor-status-strip__more {
+  flex: 0 0 auto;
+}
+
+/* #1395 OR4 — the editor's Run form, OVER the canvas like the notice list
+   below: opening it moves nothing (#1393). Anchored to the Run button's right
+   edge so it opens under the button that summoned it. */
+.run-now-anchor {
+  position: relative;
+  /* #1594 OR40 S3 — Debug and Trigger are two toolbar controls, so they take
+     the toolbar's gap rather than touching. */
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* #1594 OR40 S6j — the header's two floating surfaces, the run panels and the
+   strip's `+N more` list, share one skin; each rule below only places it. */
+.run-now-panel,
+.editor-status-strip__list {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  padding: var(--space-3);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--elevation-popup);
+}
+
+.run-now-panel {
+  top: calc(100% + var(--space-1));
+  right: 0;
+  width: min(22rem, 90vw);
+  max-height: 60vh;
+}
+
+/* The heading is the global h2, the section step. No paragraph (its note, a
+   field's hint, the error) brings the browser's 1em margin into the gap. */
+.run-now-panel h2,
+.run-now-panel p {
+  margin: 0;
+}
+
+/* The full list OVER the canvas, not in the flow: opening it moves nothing. */
+.editor-status-strip__list {
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 50vh;
+}
+
+/* A form stretched across a 1200px dock is hard to read: a row of inputs
+   running the width of the screen. Cap the content, not the dock. */
+.property-dock__body > .property-panel > *,
+.panel-tab > * {
+  max-width: 56rem;
+}
+
+/* A tab's panel is the same flex column `.property-panel` is, so a section moved
+   into a tab keeps its spacing. `:not([hidden])` is load-bearing: a bare
+   `display: flex` here would OUTRANK the `hidden` attribute's UA `display: none`
+   and show every tab at once. */
+.panel-tab:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* #1477 OR29 — COMPACT density (the default; `uiStore.density`, mirrored onto
+   `<html data-density>`). The UI standard's numbers: 13px field text, 12px
+   labels, 28px controls, 4/8px spacing. Scoped to the property dock's panel for
+   now — not the dock's run drawer or Problems column — and each later surface
+   that adopts compact adds its selector here. COMFORTABLE matches none of these
+   rules, so it keeps the dock's spacing as it was. (The section hints behind a
+   `?` and the prose removed from the pipeline panel apply in both densities.)
+
+   The numbers are the design tokens (`theme/tokens.css`, #1594 OR40 S1), which
+   hold both densities' values. #1594 OR40 S6l moved the dock's type and the
+   label gap onto the base rules for both densities; what stays here is the
+   compact panel's tighter spacing. */
+:root[data-density='compact'] .property-dock .property-panel {
+  --property-panel-pad: var(--space-2);
+  padding: var(--property-panel-pad);
+  gap: var(--space-2);
+  font-size: var(--type-body-size);
+}
+
+:root[data-density='compact'] .property-dock .property-panel .panel-tab:not([hidden]) {
+  gap: var(--space-2);
+}
+
+:root[data-density='compact'] .property-dock .property-panel .contract-section {
+  gap: var(--space-1);
+  margin-top: 0;
+}
+
+/* The space ABOVE a section, only where something precedes it: a section that
+   opens its tab or its form section starts at the top (the rule the
+   comfortable dock already has for a form section's first field). */
+:root[data-density='compact'] .property-dock .property-panel .contract-section:not(:first-child) {
+  margin-top: var(--space-2);
+}
+
+/* A panel title that is not the node header (a container's, "N selected",
+   an edge's): caption-strong, sentence case (#1594 OR40 S4). Sections are
+   `Section`s, in the section type. */
+:root[data-density='compact'] .property-dock .property-panel h2 {
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-strong);
+  margin: 0;
+}
+
+/* #1477 — the header's h2 is the node's NAME, not a section label: it keeps its
+   own case and reads at field size. */
+:root[data-density='compact'] .property-dock .property-panel .property-panel__header h2 {
+  font-size: var(--type-body-size);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+:root[data-density='compact'] .property-dock .property-panel .field-hint,
+:root[data-density='compact'] .property-dock .property-panel .page-hint {
+  font-size: var(--type-caption-size);
+}
+
+/* #1477 OR29 — a config field's own box (`ConfigEditor`), for the dock's grid
+   below. Everywhere else it generates no box, so the wrapper itself changes no
+   resource form's column. */
+.config-cell {
+  display: contents;
+}
+
+/* #1477 OR29 — a `FieldGrid` where the dock does not pack it (a tab under
+   580px: a narrow or right-docked dock): one column, a field's gap apart. */
+.config-editor.field-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* #1477 OR29, #1594 OR40 S3c — CONTROLS SIZED BY TYPE, not stretched, on every
+   form (the dock, a drawer, a `.field-form`), in both densities and at any
+   width. A native select's own width is its longest option plus its arrow; a
+   number takes 120px. Free text, paths, expressions and JSON still take the
+   row. `align-self` for a flex column parent, `justify-self` for the grid.
+   Not the run drawer, which is not a form. */
+:root[data-density]
+  :is(.property-dock .property-panel:not(.node-detail-panel), .form-drawer-body, .field-form)
+  .labelled-control
+  > select {
+  width: auto;
+  max-width: min(100%, 320px);
+  align-self: flex-start;
+  justify-self: start;
+}
+
+:root[data-density]
+  :is(.property-dock .property-panel:not(.node-detail-panel), .form-drawer-body, .field-form)
+  :is(input.number-input, .labelled-control > input[type='number']) {
+  width: var(--field-s);
+  max-width: 100%;
+  align-self: flex-start;
+  justify-self: start;
+}
+
+/* #1694 OR42 F10 — THREE SIZE CLASSES in the property pane, by what a field
+   holds and never by the width of what it sits in, so a section's boxes end
+   on one of a few edges rather than wherever each happened to land: S
+   (`--field-s`, a number, a duration, a short choice), M (`--field-m`, a name,
+   a connection, a longer choice) and L (the value column: free text, paths,
+   expressions). `fieldSize` (`configForm.ts`) sets `data-size` on a config
+   field; an unmarked choice in the pane is an M. Not a table's cells, which
+   its columns size (`.row-table`), and not a drawer or Settings, whose choices
+   keep their own width (above). */
+:root[data-density]
+  .property-dock
+  .property-panel:not(.node-detail-panel)
+  .labelled-control
+  > select:not([data-size], .row-table *),
+:root[data-density]
+  .property-dock
+  .property-panel:not(.node-detail-panel)
+  :is(select, input)[data-size='m'] {
+  width: var(--field-m);
+  max-width: 100%;
+  align-self: flex-start;
+  justify-self: start;
+}
+
+:root[data-density]
+  .property-dock
+  .property-panel:not(.node-detail-panel)
+  :is(select, input)[data-size='s'] {
+  width: var(--field-s);
+  max-width: 100%;
+  align-self: flex-start;
+  justify-self: start;
+}
+
+/* #1694 OR42 item 5 — a unit drawn inside its box's right edge (`30` `s`,
+   `WithUnit`), so the label carries the title alone and never wraps. The
+   wrapper takes the box's own width, never the column's, or the suffix would
+   sit at the column's edge. */
+.input-unit {
+  position: relative;
+  display: inline-flex;
+  width: max-content;
+  max-width: 100%;
+  align-self: flex-start;
+  justify-self: start;
+}
+
+/* A field with a unit is a quantity, so an S on every surface (Settings'
+   page is not one of the forms above), clear of the suffix: its 8px inset, an
+   8px gap, and its own length (`--unit-ch`, set by `WithUnit` as "5ch" for
+   "bytes"). */
+.input-unit > input {
+  width: var(--field-s);
+  max-width: 100%;
+  padding-right: calc(var(--space-4) + var(--unit-ch));
+}
+
+.input-unit__suffix {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  pointer-events: none;
+}
+
+/* #1694 OR42 F10 — EXPAND ON EDIT. An S or M one-line box holding a `${}`
+   (`data-expr`, ConfigFieldControl) widens to the value column while it has
+   focus, so an expression is not edited through a 120px slot, and goes back
+   to its class when it loses it: in the pane, and for a box with a unit on
+   every surface, which is an S on every surface (above). Width only, and a
+   one-line text field always has a row to itself (`fieldSpan`), so nothing
+   beside or below it moves. */
+:root[data-density]
+  .property-dock
+  .property-panel:not(.node-detail-panel)
+  input[data-size][data-expr]:focus,
+.input-unit:has(> input[data-expr]:focus),
+.input-unit > input[data-expr]:focus {
+  width: 100%;
+}
+
+/* A text box that expands on edit (AutoGrowTextarea `restRows`), and a JSON
+   box sized to its text (JsonEditor `maxRows`, `data-fit`), set their own
+   height; a drag handle would be overwritten at the next keystroke. */
+textarea[data-grow='edit'],
+.json-editor > .json-editor-input[data-fit] {
+  resize: none;
+}
+
+/* #1477 OR29 slice 5b — a connection binding: the select sized by its options
+   as above, Test, Edit and ＋ New beside it on one row. */
+.connection-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  justify-self: start;
+  max-width: 100%;
+}
+/* #1477 slice 5c — the picker is a Fluent Combobox, sized to its widest option
+   by the component (`--picker-ch`). Its own chrome (border, underline,
+   background) is cleared so the inner input takes the control layer (#1594 S2a,
+   which names it), with the app's focus ring in place of the cleared underline,
+   and the chevron over the input's right edge. The input rule keeps its
+   specificity so its right padding beats the layer's. */
+.connection-picker .connection-picker__combobox {
+  position: relative;
+  width: calc(var(--picker-ch, 8) * 1ch + 40px);
+  min-width: 0;
+  max-width: min(100%, 320px);
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+/* #1694 OR42 F10 — in the property pane a binding is an M, like every name. */
+:root[data-density]
+  .property-dock
+  .property-panel:not(.node-detail-panel)
+  .connection-picker
+  .connection-picker__combobox {
+  width: var(--field-m);
+}
+.connection-picker .connection-picker__combobox::after {
+  display: none;
+}
+:root
+  .property-dock
+  .property-panel
+  .connection-picker
+  .connection-picker__combobox
+  > input.fui-Combobox__input {
+  width: 100%;
+  min-width: 0;
+  /* Room for the chevron (an icon at 8px from the edge) and 4px clear of it. */
+  padding-right: calc(var(--icon-size) + var(--space-3));
+  text-overflow: ellipsis;
+}
+.connection-picker .connection-picker__combobox > input:focus-visible {
+  /* Restated, unlike the other inset rules: Fluent's input clears the outline
+     at a specificity the global ring does not beat. */
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--focus-ring-inset);
+}
+.connection-picker .connection-picker__combobox > .fui-Combobox__expandIcon {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* Portalled out of the dock (into `.main-portal`, the end of `main`), so the
+   density's field font is set here. A given mount node skips Fluent's own
+   on-top layer, so the list sets its own: over the expanded dock (15) and every
+   other in-page layer (20 at most). */
+.connection-picker__listbox {
+  z-index: 25;
+  min-width: 240px;
+  max-width: 480px;
+  font-size: var(--type-body-size);
+}
+/* Icon in its own column; the name and its lines share the second. */
+.connection-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: center;
+}
+.connection-option > :not(.kind-icon) {
+  grid-column: 2;
+}
+.connection-option__line {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* #1594 OR40 S3c — THE FORM LAYOUT, one for every form: the property dock,
+   every drawer (`.form-drawer-body`) and a page's `.field-form` (Settings, the
+   Manage import panel). Folded from the dock's own label-left rows (#1477
+   OR29), so there is one set of rules, not one per surface.
+
+   A form is label-left once its CONTEXT is at least 400px wide: the label in
+   a 150px column, 12px, then the control with its hint and error under it.
+   Narrower, the label sits over its control. Both densities: comfortable
+   changes sizes (type, control and row heights), not the layout.
+
+   The query is on the context's width, not the window's: the dock docks bottom
+   or right, is resizable, and shares its width with the Problems column.
+   Measured (#1477): the bottom dock's tab is 429px at 1280 wide, 589px at 1440
+   and 1069px at 1920; the right dock's is 302–463px. A drawer's body is 418px
+   at 1440 (a 460px drawer less its border and 20px sides), so a drawer beside
+   its list is label-left; a drawer at its 340px minimum, and the editor's
+   trigger and connection columns (361px at 1440), keep the label over the
+   control. In the dock, short fields also pack side by side from 580px, where
+   two cells of a 150px label, a 12px gap and a 120px number fit beside a 16px
+   gutter: 2 × 282 + 16 = 580.
+   Nothing inside a context is fixed-position, so the containment this implies
+   changes no containing block that matters. */
+/* The dock's context is the node's own panel's tab only: the run drawer
+   (`.node-detail-panel`) shares the dock but is a page of data, not a form.
+   The tab itself is uncapped so the grid can widen with the dock; inside it
+   the 56rem readability cap still holds for everything but the grid. */
+.property-dock__body > .property-panel:not(.node-detail-panel) > .panel-tab {
+  max-width: none;
+  container: field-form / inline-size;
+}
+
+.form-drawer-body,
+.field-form {
+  container: field-form / inline-size;
+}
+
+/* A page's form (Settings' appearance, the import panel): rows 8px apart. A
+   heading inside it (the import panel's) gives its own margin back to that
+   gap; Settings' heading is its `Section`'s, outside the form. */
+.field-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.field-form > :is(h2, h3) {
+  margin: 0;
+}
+
+/* #1477 OR29 — label-left from 400px: a 150px label, a 12px gap and a 238px
+   control. Measured: at 1280×720 the bottom dock's tab is 429px wide and its
+   fields 113px tall under the pinned header, and stacked there Copy file's
+   destination path sat 189px below the fold
+   (`e2e/activity-required-fit.spec.ts`). Packing short fields side by side
+   still waits for 580px (below). */
+@container field-form (min-width: 400px) {
+  /* LABEL-LEFT: the label in a column of its own, the control, its hint and
+     its error in the next. Only a field row of a form's own sections — not the
+     cells of a row table, which are too narrow, nor a
+     dock fieldset of choices. The trigger form's builders are fieldsets of
+     fields, so they are rows' parents too. `:root[data-density]` (always set)
+     only raises the weight: (0,4,0), over the stacked drawer row
+     (`.connection-form .labelled-control`, 0,3,0). The label, the control
+     column and the `?` head are nested so this parent list is written once
+     (#1623); `&` keeps their old weights, (0,4,1) and (0,5,0). */
+  :root[data-density]
+    :is(
+      .config-cell,
+      .contract-section,
+      .section__body,
+      .panel-tab,
+      .form-drawer-body,
+      .field-form,
+      .recurrence-editor,
+      .window-editor,
+      .run-windows,
+      .run-window-row
+    )
+    > .labelled-control {
+    display: grid;
+    grid-template-columns: var(--form-label-column) minmax(0, 1fr);
+    column-gap: var(--space-3);
+    row-gap: var(--space-1);
+    align-items: start;
+    /* A parent that packs its children to the start (the import panel) would
+       otherwise shrink the row to its content. */
+    align-self: stretch;
+
+    /* Text and required mark on one line, centred on a control's text (a long
+       label wraps inside its column). */
+    & > label {
+      display: block;
+      grid-column: 1;
+      line-height: var(--type-caption-line);
+      padding-block: var(--form-label-inset);
+    }
+
+    & > :not(label, .labelled-control__head) {
+      grid-column: 2;
+    }
+
+    /* A label with a `?` beside it: the pair in the label column, centred on
+       the control's first line like a bare label's text. */
+    & > .labelled-control__head {
+      grid-column: 1;
+      min-height: var(--control-h);
+    }
+  }
+
+  :root[data-density] .labelled-control > .labelled-control__head > label {
+    line-height: var(--type-caption-line);
+  }
+
+  /* Its note opens under the label column but reads across the form, not in
+     150px. */
+  :root[data-density] .labelled-control__head > .help-disclosure--inline > span {
+    width: min(36rem, 100cqi);
+  }
+
+  /* In a full-width row of a section, a checkbox (or the Settings theme
+     switch), and a hint or error slot that is the SIBLING of its control
+     rather than inside it (a checkbox's, a `DraftNumberField`'s, a drawer
+     field's `FieldError`, and the hints after that), line up with the control
+     column. A checkbox keeps
+     its own width: box, 8px, label, never stretched. A field packed into a
+     grid cell (the General tab's policy, since #1477) keeps the cell's whole
+     width, and a builder fieldset's checkboxes and radios sit under its
+     legend. This list and the hint list below are narrower than the
+     label-left one on purpose; `formLayout.test.ts` makes a new parent pick a
+     side in each. */
+  :root[data-density]
+    :is(.contract-section, .section__body, .form-drawer-body, .field-form)
+    > :is(.contract-check, label:has(> input[type='checkbox']), .settings-row) {
+    margin-left: calc(var(--form-label-column) + var(--space-3));
+    align-self: flex-start;
+  }
+
+  :root[data-density]
+    :is(
+      .contract-section,
+      .section__body,
+      .form-drawer-body,
+      .field-form,
+      .recurrence-editor,
+      .window-editor,
+      .run-windows,
+      .run-window-row
+    )
+    > :is(
+      .labelled-control,
+      .contract-check,
+      label:has(> input[type='checkbox']),
+      .page-hint,
+      .field-error-slot
+    )
+    + :is(.page-hint, .field-hint, .field-error-slot) {
+    margin-left: calc(var(--form-label-column) + var(--space-3));
+  }
+}
+
+@container field-form (min-width: 580px) {
+  /* In a packed cell the control column is ~130px: its hint and error read
+     across the whole cell, under the label too, rather than wrapping a word to
+     a line. */
+  :root[data-density]
+    .property-dock
+    .property-panel
+    .config-cell[data-field-span='short']
+    > .labelled-control
+    > :is(.field-hint, .field-error-slot) {
+    grid-column: 1 / -1;
+  }
+
+  /* MULTI-COLUMN: a short field (a choice, a number, a checkbox) packs beside
+     the next; everything else — free text, JSON, row lists, the advisories —
+     spans the row. Not `dense`: fields keep their order, left to right then
+     down, so the flow of decisions still reads in sequence. */
+  :root[data-density] .property-dock .property-panel .config-editor {
+    max-width: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-4);
+    row-gap: var(--space-2);
+    align-items: start;
+  }
+
+  :root[data-density] .property-dock .property-panel .config-editor > * {
+    grid-column: 1 / -1;
+  }
+
+  :root[data-density] .property-dock .property-panel .config-editor > .config-cell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  :root[data-density]
+    .property-dock
+    .property-panel
+    .config-editor
+    > .config-cell[data-field-span='short'] {
+    grid-column: auto;
+  }
+}
+
+/* Three short fields to a row once each cell still holds a label column and
+   a 120px number with room to spare; never four. */
+@container field-form (min-width: 900px) {
+  :root[data-density] .property-dock .property-panel .config-editor {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

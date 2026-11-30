@@ -1,0 +1,613 @@
+/* The runs list and the run page: the runs grid, the run header, the failure banner, activity runs and the filter bar. */
+
+/* #1484 OR35 M1 — the runs list is a dense, full-width grid (the Monitor's
+   principle 1: data, not decoration). The Timeline view shares the page.
+   `--row-h` rows of body type, no wrapping, and numbers right-aligned in tabular
+   figures so durations and costs line up digit for digit.
+   FIXED layout at the columns' set widths, and every cell ellipsizes: whatever
+   a row holds (a 200-character pipeline name, a long trigger name), a column
+   never grows past its width. Measured: with automatic layout, the shared e2e
+   database's rows pushed the table past the viewport. */
+.runs-grid {
+  table-layout: fixed;
+}
+
+/* Row height, padding and type are the one table style's (`table`, above). */
+.runs-grid th,
+.runs-grid td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* #1626 — a status pill cut by its column ellipsises its own word inside a
+   whole ring, rather than the cell clipping the ring off. `middle`, since an
+   `overflow: hidden` inline-block's baseline is its bottom edge and the pill
+   would otherwise ride high. The cell's `title` holds the whole word. */
+.runs-grid td > .run-status {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+/* #1484 — column widths are the `<col>`s' own, set inline from the column
+   definitions and the viewer's resizes (`useGridColumnWidths`), no longer positional
+   shares here. The grid scrolls sideways in its own box once the columns
+   outgrow the page, so the page itself never does. The table sits flush under
+   the filter bar inside it (`.runs-page > .runs-list > .runs-grid-scroll > table`, below). */
+.runs-grid-scroll {
+  overflow-x: auto;
+}
+
+.runs-grid th {
+  position: relative;
+}
+
+/* The trailing filler takes the page's leftover width. It has no padding, so
+   once the columns fill the page it is truly zero wide. */
+.runs-grid .runs-grid__filler {
+  padding: 0;
+}
+
+/* The resize handle sits INSIDE the header's right edge (the cell clips
+   overflow), over the cell's padding, so it never covers a label. A
+   right-aligned header keeps its arrow and label clear of it too. Drawn only
+   on hover and keyboard focus: the line is the affordance, the 8px strip is
+   the target. */
+.runs-grid__resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  /* A drag that starts here must not start a text selection across the rows:
+     `RunRow` reads a selection inside a row as "I was selecting text" and
+     would then ignore the next click on it. */
+  user-select: none;
+}
+
+.runs-grid__resizer::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 3px;
+  width: 2px;
+  background: transparent;
+}
+
+.runs-grid th:hover .runs-grid__resizer::after {
+  background: var(--border);
+}
+
+.runs-grid__resizer:hover::after,
+.runs-grid__resizer:focus-visible::after {
+  background: var(--accent);
+}
+
+.runs-grid__resizer:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* #1484 — a sortable header is a button that looks like the header text
+   (`SortButton`). The arrow's box is always there, so sorting never moves a
+   label. */
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sort-button:hover {
+  text-decoration: underline;
+}
+
+/* #1594 OR40 S6e — the arrow is caption type, the ramp's smallest step. */
+.sort-button__arrow {
+  display: inline-block;
+  width: 0.8em;
+  font-size: var(--type-caption-size);
+}
+
+/* #1484 — the display zone after a time column's label: quieter than the label. */
+.runs-grid__zone {
+  font-weight: var(--weight-regular);
+  color: var(--colorNeutralForeground3);
+}
+
+/* #1484 OR35 M2 — the run's header: the page header, then ONE band of facts
+   (`dt` muted beside its `dd`). It replaces a heading, a status line and a tall
+   two-column list, so the activity runs begin near the top.
+   #1594 OR40 S3 — the title row is the shared `PageHeader` (title, the editor
+   link beside it, the actions at the right), so the band is its own line
+   under it rather than flowing around a floated action group. */
+.run-header {
+  margin-bottom: var(--space-1);
+}
+
+.run-header > .page-header {
+  margin-bottom: 0;
+}
+
+/* #1566 — the editor icon sits tight against the heading. */
+.run-header > .page-header > .run-editor-link {
+  margin-left: calc(-1 * var(--space-1));
+}
+
+/* INLINE flow inside the band, not flex: the facts wrap as one paragraph, so a
+   long band takes two lines and not one line per group. Measured at 1440x900
+   with flex groups: three lines, the first activity row at 278. */
+.run-header__facts {
+  margin: 0;
+  font: var(--type-body);
+}
+
+.run-header__facts > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin-right: var(--space-4);
+  white-space: nowrap;
+}
+
+.run-header__facts dt {
+  color: var(--muted);
+}
+
+.run-header__facts dd {
+  margin: 0;
+}
+
+.run-header__facts .num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* `HelpDisclosure` (`lib/HelpDisclosure.tsx`) — a `?` help. The rerun's cost
+   warning (RS2) is the first: open, it floats under the header rather than
+   pushing the page down. */
+.help-disclosure {
+  position: relative;
+}
+
+.help-disclosure > summary {
+  /* #1594 OR40 S6m — a circle at `--icon-size`, the glyph centred in it. A
+     flex box, not inline: inside the block `<details>` an inline box would sit
+     on the parent's line box and its strut, and drift off-centre. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
+  cursor: pointer;
+  list-style: none;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.help-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.help-disclosure > span {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 10;
+  width: 22rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  /* #1594 OR40 S6 — the body step, so the note is 14px at comfortable. */
+  font-size: var(--type-body-size);
+}
+
+/* #1477 OR29 — a section's `?` (`Section`). The dock scrolls and may be a
+   320px column on the right, so a note anchored to the `?`'s right edge would
+   hang off the panel's left. Inline, the note anchors to the section's heading
+   row (`.section__head`, a positioned `.help-row`) and takes its width instead. */
+.help-disclosure--inline {
+  position: static;
+}
+
+.help-disclosure--inline > span {
+  left: 0;
+  right: auto;
+  /* The row's width, which `placeNote` measures: in the top layer a percentage
+     would be of the viewport. A label head's note sets its own (`100cqi`). */
+  width: var(--help-anchor-width, 100%);
+  max-width: 36rem;
+}
+
+/* #1695 OR43 — open, the note is in the top layer (`popover="manual"`), so no
+   scroller clips it and nothing paints over it. `placeNote` sets its `top` and
+   `left`; this clears the UA popover's centring and its colours. */
+.help-disclosure > span:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: inherit;
+  max-height: calc(100vh - 2 * var(--space-2));
+  overflow: auto;
+}
+
+/* #1484 OR35 M2 — a failed run's banner: one line under the header. */
+.run-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-left: 3px solid var(--error);
+  background: var(--panel-2);
+  /* #1594 OR40 S6o — body type; its button is the shared one, `--control-h`. */
+  font-size: var(--type-body-size);
+}
+
+.run-failure strong {
+  color: var(--error);
+}
+
+.run-failure__kind {
+  color: var(--muted);
+}
+
+.run-failure__message {
+  min-width: 0;
+  max-width: 48rem;
+  overflow-wrap: anywhere;
+}
+
+.run-failure__message pre {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+
+.run-failure__actions {
+  display: inline-flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin-left: auto;
+}
+
+/* The row the banner's "Show activity" asked for. */
+.activity-runs__selected {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* #1484 OR35 M2 — the run's activity runs: the runs grid's density (`--row-h` rows,
+   body text, tabular right-aligned numbers), with columns sized by content and
+   a sideways scroll of its own so the page never scrolls sideways. */
+.activity-runs__scroll {
+  overflow-x: auto;
+}
+
+/* #1557 — the rows are the log's account alone: one line, its limits behind ?. */
+.activity-runs__basis {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+}
+
+/* The table's label, close to it: the first row is what the page is for. Its
+   filters share the label's row, so filtering never pushes the first row down. */
+.activity-runs__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0;
+  font-size: var(--type-body-size);
+}
+
+.activity-runs__bar > h2 {
+  /* #1594 OR40 S6o — the bar's 8px gap alone; a margin here doubled it. */
+  margin: 0;
+}
+
+.activity-runs__bar select {
+  max-width: 10rem;
+}
+
+.activity-runs__search {
+  flex: 0 1 18rem;
+  min-width: 10rem;
+}
+
+.activity-runs__search input {
+  width: 100%;
+}
+
+.activity-runs__table {
+  margin: 0;
+}
+
+.activity-runs__table td {
+  white-space: nowrap;
+}
+
+.activity-runs__why {
+  color: var(--colorNeutralForeground3);
+}
+
+/* #1600 C0d — a user property that could not be resolved reads as an error. */
+.activity-runs__prop-error {
+  color: var(--error);
+}
+
+/* #1566 — the Pipeline cell: the name (which opens the run) takes the room
+   and ellipsises; the editor icon and the row's ⋯ menu always stay visible. A
+   wrapper, not a flex TD, so the cell keeps its table height and alignment. */
+.runs-grid__pipeline-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.runs-grid__pipeline-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.runs-grid__pipeline-line .row-menu__trigger {
+  color: var(--muted);
+}
+
+.runs-grid__row,
+.pipelines-grid__row {
+  cursor: pointer;
+}
+
+.runs-grid__row:hover,
+.pipelines-grid__row:hover {
+  background: var(--panel-2);
+}
+
+.runs-grid__trigger {
+  color: var(--muted);
+}
+
+/* #1484 — "Include child runs": a child is indented 16px (`--space-4`) per level under its
+   parent. Every nested row reserves the disclosure slot, so names line up whether
+   or not a run called anything. */
+.runs-grid__nest {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+}
+
+/* The shared `.icon-button` draws the button; this sizes its slot. 24px is the
+   WCAG 2.2 minimum target, and still inside the grid's 32px row. */
+.runs-grid__disclosure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  /* The cell's text size, not the icon button's glyph token. */
+  font-size: inherit;
+  color: inherit;
+}
+
+.runs-grid__child-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* U26 + #1484 — the runs list's filter bar: ONE row at 1440px. The controls
+   are narrow and the search box (on the title row) takes whatever width is
+   left. It may still wrap on a narrow window rather than push the page
+   sideways. Since #1594 OR40 S3 the runs bar's filters are pills (below); the
+   Pipelines page's bar shares these rules without them. */
+.run-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+/* Measured at 1440×900 beside the hub nav: the bar has ~1080px, and at the
+   app's default control size its widest state (a range of days plus Clear)
+   needed ~1240px. Data-sized controls (13px, the grid's own size) and 7rem
+   selects bring that to ~1050px. */
+.run-filters select,
+.run-filters input,
+.run-filters button:not(.icon-button) {
+  min-height: var(--control-h);
+  font-size: var(--type-body-size);
+  padding: 0 var(--space-1);
+}
+
+.runs-page > .runs-list > .runs-grid-scroll > table.runs-grid {
+  margin-top: 0;
+}
+
+/* The search box, on the title row. The one toolbar control that gives way: a
+   control added to the row narrows the box rather than wrapping a button's
+   label onto a second line and growing the row (measured: Export CSV did
+   exactly that, pushing the first run past y=200). */
+.toolbar > .runs-search {
+  flex: 0 1 24rem;
+  min-width: 12rem;
+}
+
+/* #1484 — what the last CSV export has to say, under the title row. */
+.runs-export-note {
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-body-size);
+}
+
+.runs-search input {
+  width: 100%;
+  font-size: var(--type-body-size);
+}
+
+/* Capped like the selects: one long kind label ("Tumbling window") must not
+   push the bar onto a second row. */
+.run-filters__menu {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-filters .labelled-control:not(.config-field) {
+  display: flex;
+  align-items: center;
+}
+
+/* #1594 OR40 S3 — a filter as a pill (`lib/FilterPill.tsx`): one rounded
+   frame `--control-h` tall around the axis name and its own control, drawn
+   borderless inside it so the pill is the one box. An applied filter takes
+   the accent edge, so "Status: Failed" reads apart from "Status: All". */
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  height: var(--control-h);
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+}
+
+.filter-pill[data-active] {
+  border-color: var(--accent);
+}
+
+.filter-pill .labelled-control:not(.config-field) {
+  gap: var(--space-1);
+}
+
+/* The axis name, the control's own label. The colon has empty alternative
+   text, so it is drawn and not read: the control's name stays "Status". */
+.filter-pill > .labelled-control:first-child > label {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.filter-pill > .labelled-control:first-child > label::after {
+  content: ':' / '';
+}
+
+/* The controls inside: no box of their own, and no hover edge (the global
+   `button:hover` accent border is 0,2,1; these are 0,3,1 or more). The ring stays on
+   the control that has focus, drawn inside it. */
+.filter-pill select,
+.filter-pill input,
+.filter-pill button.run-filters__menu,
+.filter-pill button.run-filters__menu:hover:not(:disabled) {
+  height: calc(var(--control-h) - 2px);
+  min-height: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+/* A pill says its value, "Status: Failed", so its select is as wide as the
+   chosen option rather than the longest (still capped by `.run-filters
+   select`). Measured: at the longest-option width the row's widest state (a
+   range of days) needed ~1160px of the ~1115 beside the hub nav. The width
+   changes only when the viewer changes the value. */
+.filter-pill select {
+  field-sizing: content;
+}
+
+.filter-pill :focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* The ✕, a glyph button fitted inside the pill's border. */
+.filter-pill .filter-pill__remove {
+  width: calc(var(--control-h) - 8px);
+  height: calc(var(--control-h) - 8px);
+  border-radius: var(--radius-pill);
+}
+
+.run-filters button.run-filters__add {
+  padding: 0 var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* #1484 — a reversed day range is refused (`readRunFilters`), and each date
+   input's `min`/`max` makes it natively `:invalid` — drawn, so a range that
+   narrows nothing does not look like one that does. */
+.run-filters input:invalid {
+  outline: 1px solid var(--error);
+}
+
+/* #1484 — a native select is as wide as its longest option, so one long pipeline
+   or trigger name pushed the whole filter bar, and the page, past the viewport
+   (measured: a 200-character name put the Pipeline picker's right edge at 1622px
+   on a 1440px screen). Capped; the closed control ellipsizes, the open list
+   still shows every name in full. */
+.run-filters select {
+  max-width: 7rem;
+}
+
+/* The version number beside a run's pipeline NAME — present but subordinate to
+   the name, which is what the operator is actually scanning for. */
+.run-version {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+/* #931 (U27 slice 2) — the run list's Cost cell. The figure itself keeps the
+   table's normal weight; only the "so far" qualifier is demoted, because it
+   modifies the number rather than being the number. It stays VISIBLE text (not a
+   `title`, which is the demotion this table uses for genuinely secondary detail
+   like the version id) — a live run's spend read as a final total is the exact
+   misreading `costReading` exists to prevent. */
+.run-cost {
+  white-space: nowrap;
+}
+
+/* #1594 OR40 S6f — caption type: it was 0.8rem, 12.8px, off the ramp. */
+.run-cost-unsettled {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+/* #931 + #1484 — the filtered pipeline's lifetime spend, as one dense line.
+   #1594 OR40 S6o: a flex row, so the block `<details>` of its `?` sits on the
+   line, and positioned, so that `?`'s inline note anchors to the line. */
+.runs-summary-line {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--type-body-size);
+  margin-bottom: var(--space-2);
+}
+
+.runs-summary-line__label {
+  color: var(--muted);
+}

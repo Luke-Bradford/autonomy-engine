@@ -438,6 +438,16 @@ pipeline parameter's default. Their refusals still say where the mistake is (bel
   validation and the e2e suite rely on. There is no line-number gutter: a textarea cannot align one
   reliably under zoom or with a horizontal scrollbar. Format selecting the mistake does that job.
 
+## Stylesheets
+
+The app's rules are split by feature under `packages/web/src/styles/` (#1398 OR7): the palette,
+the shell, tables, forms, the editor, the canvas, run detail, config fields, the runs list, the
+editor's side columns, Monitor, the canvas panels and the remaining pages. `index.css` is only
+the list of those sheets, in cascade order. Put a rule in its feature's sheet. A new sheet goes
+into `index.css` at the place its rules should cascade; `styles.test.ts` fails on a sheet that
+is missing from the list, and on any sheet past 2,000 lines. Where this document says a rule is
+"in `index.css`", it is in one of the sheets that file lists.
+
 ## Density
 
 Compact is the default and comfortable is a per-viewer setting (Settings → Appearance → Density,
@@ -458,7 +468,7 @@ still scoped to the compact dock's panel.
 ## Controls
 
 One look per control type (#1594 OR40 S2a), from the tokens, in both densities. The layer is in
-`index.css` beside the bare `button` rule.
+`styles/forms.css` beside the bare `button` rule.
 
 - **Inputs, selects and textareas:** `--control-h` tall (a textarea sizes to its text), 1px
   `--border`, `--radius-control`, body type, accent border on hover, `--error` border on
