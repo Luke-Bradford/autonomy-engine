@@ -9,7 +9,7 @@ import {
   type PipelineVersion,
 } from '@autonomy-studio/shared';
 import { CallPanel } from './CallPanel';
-import { NodePanel } from './PipelineCanvas';
+import { NodePanel } from './NodePanel';
 import {
   buildParams,
   paramPosition,

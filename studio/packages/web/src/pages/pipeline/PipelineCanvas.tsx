@@ -1,7 +1,10 @@
+import { CANVAS_NOTICE_MS } from './canvasNotice';
+import { PropertyDock } from './PropertyDock';
+import { ArchivedNotice, SaveConflictNotice } from './EditorNotices';
+import { EditorMoreMenu } from './EditorMoreMenu';
+import { EditorTriggerMenu } from './EditorTriggerMenu';
 import {
-  Fragment,
   useCallback,
-  useContext,
   useEffect,
   useEffectEvent,
   useId,
@@ -13,29 +16,7 @@ import {
 } from 'react';
 import { useStore } from 'zustand';
 import { ReactFlowProvider } from '@xyflow/react';
-import {
-  Menu,
-  MenuDivider,
-  MenuItem,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-} from '@fluentui/react-components';
-import {
-  ArrowMaximizeRegular,
-  ArrowMinimizeRegular,
-  ArrowRedoRegular,
-  ArrowResetRegular,
-  ArrowUndoRegular,
-  BracesRegular,
-  ChevronDownRegular,
-  ChevronRightRegular,
-  ChevronUpRegular,
-  FormRegular,
-  MoreHorizontalRegular,
-  PanelBottomRegular,
-  PanelRightRegular,
-} from '@fluentui/react-icons';
+import { ArrowRedoRegular, ArrowUndoRegular, BracesRegular } from '@fluentui/react-icons';
 import { useNavigate } from 'react-router';
 import { useLatestSearchParams } from '../../lib/useLatestSearchParams';
 import { readOpenVersion, withOpenVersion } from '../author/pipelinePath';
@@ -44,35 +25,14 @@ import { triggersPath } from '../triggers/triggersPath';
 import { serverOnlyIssues, validationAnnouncement } from './validateDraft';
 import { useElementSize } from './useElementSize';
 import {
-  CONTAINER_KIND_LABELS,
-  autoMapMapping,
-  checkSinkCoverage,
-  checkSourceDrift,
-  projectMappingRows,
-  splitUnwritten,
-  formatZodIssues,
-  switchedOffNodeIds,
-  isInactive,
-  getActivity,
-  authorsCallBlob,
   type ActivePipelineVersion,
-  type CallConfig,
-  type ConnectionKind,
   type ConnectionPublic,
   type Dataset,
-  type Edge,
-  type Node,
   type Pipeline,
   type PipelineVersion,
   type WorkspaceGitStatus,
   type WorkspaceGitPullRequestReading,
-  type ActivityBindingSlot,
-  bindsSourceDataset,
-  SCRIPT_ACTIVITY_TYPE,
 } from '@autonomy-studio/shared';
-import { InlineSourceEditor } from './InlineSourceEditor';
-import { ScriptBlocksEditor } from './ScriptBlocksEditor';
-import { sqlDialectOf } from './inlineSource';
 import {
   clipboardCommandFor,
   arrangeDisabledReason,
@@ -94,7 +54,6 @@ import {
   listPipelineVersions,
   publishPipeline,
   restorePipeline,
-  TRIGGERS_STAY_DISABLED_NOTE,
   validatePipelineDraft,
 } from '../../api/pipelines';
 import { downloadPipelineExport } from '../../api/pipelineExport';
@@ -106,76 +65,15 @@ import { listGlobalParams, toGlobalReads } from '../../api/globalParams';
 import { getWorkspaceSettings } from '../../api/workspaceSettings';
 import { useGuardedLoad } from '../../hooks/useGuardedLoad';
 import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
-import {
-  connectionSlotReason,
-  eligibleForBinding,
-  type ConnectionSlotSide,
-} from './bindingPickers';
-import { ConnectionPicker } from './ConnectionPicker';
 import { ConnectionColumn } from './ConnectionColumn';
 import type { ConnectionColumnRequest } from './connectionColumnRequest';
 import { ActivityToolbox } from './ActivityToolbox';
-import {
-  createCanvasStore,
-  selectionAllInactive,
-  singleSelection,
-  type Selection,
-  type CanvasState,
-} from './canvasStore';
-import { useExpressionPicker } from './useExpressionPicker';
-import { ConfigEditor } from './ConfigEditor';
-import { useConfigEditor } from './useConfigEditor';
-import { autoMappableField, describeSkips } from './copyMappingAids';
-import { PanelHeader } from './PanelHeader';
-import { activityHelpPath } from '../help/guidePages';
-import { CallPanel } from './CallPanel';
-import type { FieldChoices, FieldPicker } from './ConfigFieldControl';
-import { variableWriteChoices } from './variableChoices';
-import { ParamOverridesEditor } from './ParamOverridesEditor';
-import { DraftNumberField, type DraftNumberParse } from './DraftNumberField';
-import { datasetOptionLabel } from '../../lib/resourceOptionLabel';
-import { parseWholeNumber } from '../triggers/formFields';
-import {
-  connectionOverrideResource,
-  datasetOverrideResource,
-  type OverrideResource,
-} from './paramOverrides';
-import { ContainerPanel } from './ContainerPanel';
-import { activityLabels } from './activityLabel';
-import {
-  deriveConfigFields,
-  emptyControlValue,
-  formatFieldValue,
-  isRowList,
-  parseFieldInput,
-  changedConfigKeys,
-  payloadSignature,
-  readConfigDraft,
-  saveableConfigOf,
-  schemaPrecheckCandidate,
-  seedFieldInputs,
-  type ConfigDraft,
-  type ConfigField,
-} from './configForm';
-import {
-  applicableFieldNames,
-  issuesOfShownFields,
-  nodeTypeTabs,
-  undrawnFieldNames,
-  offeredFieldOptions,
-} from './activityTabs';
-import { activityModeTitle } from './activityModes';
-import { containerLabels, issuesBySubject, readableIssue, sameAttribution } from './containerRules';
+import { createCanvasStore, type CanvasState } from './canvasStore';
+import { issuesBySubject, readableIssue, sameAttribution } from './containerRules';
 import { nameIssues, propertyIssues } from './paramRules';
-import { PipelineGeneral } from './PipelineGeneral';
-import { DockPasteButton } from './DockPasteButton';
-import { isDockDrawerEscape } from './dockExpand';
 import { isUnhandledEscape } from '../../lib/escape';
 import { runCanvasCommand, type CanvasCommand } from './canvasCommands';
-import { ContractSection, OutputRow, ParamRow, VariableRow } from './ContractEditor';
-import { OUTPUT_COLUMNS, PARAM_COLUMNS, VARIABLE_COLUMNS } from './contractColumns';
 import {
-  isOwnPolicyIssue,
   descriptionIssues,
   writeAccessWarnings,
   userPropertiesIssues,
@@ -184,32 +82,16 @@ import {
   toVersionBody,
   validateCanvas,
 } from './canvasDoc';
-import { SubjectIssues } from './SubjectIssues';
-import { SubjectIssuesContext, useSubjectIssues, warningCountLabel } from './issueContext';
-import { NodeGeneral } from './NodeGeneral';
-import { PanelTabs } from './PanelTabs';
-import { refusalLead, tabStatusMark, tabStatuses } from './tabStatus';
-import { branchConditionsOf, conditionLabel, declaredConditionsOf } from './ports';
-import {
-  completionSibling,
-  conditionOf,
-  edgeLabel,
-  encodeCondition,
-  isMaxBounces,
-  OPERATIONAL_CONDITIONS,
-  takenConditions,
-  type EdgeCondition,
-} from './edgeCondition';
+import { SubjectIssuesContext } from './issueContext';
 import { FlowCanvas } from './FlowCanvas';
 import { RunCanvas } from '../runs/RunCanvas';
 import { VersionHistoryPanel, VersionPreviewBar } from './VersionHistoryPanel';
 import { PipelineTriggersColumn } from './PipelineTriggersColumn';
-import { newTriggerBinding, newTriggerReason, newTriggerTitle } from './triggerColumnRules';
+import { newTriggerBinding, newTriggerReason } from './triggerColumnRules';
 import {
   activeVersionLabel,
   describePublishRefusal,
   describeRestoreConflict,
-  describeSaveConflict,
   docUnchanged,
   type DocSnapshot,
   followsUrlVersion,
@@ -225,20 +107,18 @@ import {
   restoreRefusal,
   mergeVersionLists,
   contiguousVersionCeiling,
-  saveAnywayLabel,
   type ActiveVersionState,
   selectionIn,
 } from './versionHistory';
 import { useTransientNotice } from './useTransientNotice';
 import { EditorStatusStrip } from './EditorStatusStrip';
-import { DOCK_HEIGHT_VAR, DOCK_WIDTH_VAR, DockSplitter } from './DockSplitter';
+import { DockSplitter } from './DockSplitter';
 import { TOOLBOX_WIDTH_VAR, ToolboxSplitter } from './ToolboxSplitter';
-import { PROBLEMS_WIDTH_VAR, ProblemsSplitter } from './ProblemsSplitter';
 import { pipelinesStore } from '../../stores/pipelinesStore';
-import { TOOLBOX_RAIL_WIDTH, uiStore, type NodeTab, type PipelineTab } from '../../stores/uiStore';
+import { TOOLBOX_RAIL_WIDTH, uiStore } from '../../stores/uiStore';
 import { DebugRunPanel, RunNowPanel } from './RunNowPanel';
-import { EditorRunDrawer, EditorRunProvider } from './editorRun';
-import { EditorRunContext, type EditorRun } from './editorRunContext';
+import { EditorRunProvider } from './editorRun';
+import type { EditorRun } from './editorRunContext';
 import { runDetailPath } from '../runs/runPath';
 import {
   DEBUG_TITLE,
@@ -247,39 +127,19 @@ import {
   validateDisabledReason,
   debugStartedText,
   runDisabledReason,
-  runTitle,
 } from './runNowRules';
 import { useShellUnsaved } from '../../shell/shellLabel';
 import { useUnsavedChangesGuard } from '../../lib/form/useUnsavedChangesGuard';
 import { leavesPath } from '../../lib/form/leavesPath';
 import { UnsavedChangesPrompt } from '../../lib/form/UnsavedChangesPrompt';
-import { AboutHelp } from '../../lib/HelpDisclosure';
-import { RowMoreMenu } from '../../lib/RowMoreMenu';
 import { claimTicket, readPublishState, takeTicket, type ReadSequence } from './publishState';
 import { readWorkspaceGitPullRequest } from '../../api/workspaceGit';
 import { useWorkspaceGitSync } from '../../hooks/useWorkspaceGitSync';
 import { EditorStateBadge } from './EditorStateBadge';
-import { canvasVersion, editingState, gitState, liveState, partText } from './editorState';
-import { LabelledControl } from '../../lib/LabelledControl';
+import { canvasVersion, editingState, gitState, liveState } from './editorState';
 import { useConfirm } from '../../lib/confirm/useConfirm';
 import { useDisplayTimeZone } from '../../lib/useDisplayTimeZone';
 import { PageHeader } from '../../lib/PageHeader';
-
-/**
- * How long a canvas-gesture notice stays up — copy/paste/duplicate, and U9's
- * Arrange.
- *
- * Long enough to read a short sentence unhurriedly, short enough that it is
- * gone before the next thing the operator does — the point of the line is to
- * confirm a gesture landed, and nothing about it is worth going back to.
- *
- * ONE line for all of them, not one per feature. They are the same kind of fact
- * (a gesture that is already over), only one gesture can be the most recent, and
- * two live regions on one page can announce over each other — a collision this
- * canvas already has a ticket for (#960). Arrange reuses it rather than adding
- * the third.
- */
-const CANVAS_NOTICE_MS = 6_000;
 
 interface PipelineCanvasProps {
   pipelineId: string;
@@ -381,12 +241,9 @@ export function PipelineCanvas({
      preferences that survive a reload (`uiStore`). */
   const dockOpen = useStore(uiStore, (s) => s.dockOpen);
   const setDockOpen = useStore(uiStore, (s) => s.setDockOpen);
-  const dockHeight = useStore(uiStore, (s) => s.dockHeight);
   /* #1475 OR27 — bottom or right, per viewer. A FOLDED dock is the header bar
      under the canvas in both, so it never costs the canvas any width. */
   const dockPosition = useStore(uiStore, (s) => s.dockPosition);
-  const setDockPosition = useStore(uiStore, (s) => s.setDockPosition);
-  const dockWidth = useStore(uiStore, (s) => s.dockWidth);
   const dockRight = dockOpen && dockPosition === 'right';
   /* #1477 OR29 — the dock expanded into a full-height drawer over the canvas,
      for long forms. A moment's mode, not a preference: a reload docks it. Only
@@ -395,7 +252,6 @@ export function PipelineCanvas({
   // However the dock is folded, unfolding docks it rather than re-expanding.
   if (dockExpanded && !dockOpen) setDockExpanded(false);
   const dockId = useId();
-  const dockBodyId = useId();
   const canvasMainRef = useRef<HTMLDivElement>(null);
   /* #1475 — the toolbox's width and fold, per viewer. Written onto the grid on
      every render, so a reload paints the operator's width first time. */
@@ -412,9 +268,6 @@ export function PipelineCanvas({
      not a stored preference: a stored "open" would show the column on the first
      issue of the next session, which is the shift #1393 forbids. */
   const [problemsOpen, setProblemsOpen] = useState(false);
-  const problemsWidth = useStore(uiStore, (s) => s.problemsWidth);
-  const dockBodyRef = useRef<HTMLDivElement>(null);
-  const problemsId = useId();
   const unsavedId = useId();
   const saveReasonId = useId();
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
@@ -1030,14 +883,6 @@ export function PipelineCanvas({
   const outputs = useStore(store, (s) => s.outputs);
   const description = useStore(store, (s) => s.description);
   const annotations = useStore(store, (s) => s.annotations);
-  // #852 — read by the folded dock's toggle, so a selection made while the
-  // properties are folded away still gets a visible answer.
-  const selectedCount = useStore(store, (s) => s.selected.length);
-  const foldLabel = dockOpen
-    ? 'Hide properties'
-    : selectedCount > 0
-      ? `Show properties (${String(selectedCount)} selected)`
-      : 'Show properties';
   const loaded = useStore(store, (s) => s.loaded);
 
   const arrangeReason = arrangeDisabledReason({
@@ -1285,7 +1130,6 @@ export function PipelineCanvas({
   // the last one goes (`problemsOpen`).
   const hasProblems = issues.length + warnings.length > 0;
   if (problemsOpen && !hasProblems) setProblemsOpen(false);
-  const problemsShown = problemsOpen && hasProblems;
 
   /**
    * #1141 — why a save is refused, computed ONCE and read by BOTH buttons that
@@ -1377,13 +1221,6 @@ export function PipelineCanvas({
   }, [headerWidth, rowContent, folds, foldable]);
   const validateFolded = folds.length >= 1;
   const gitFolded = folds.length >= 2;
-  const foldedPrLink = gitBadge?.link;
-  const foldedGitAlert =
-    gitFolded && gitBadge !== null && gitBadge.tone !== 'neutral' ? gitBadge : null;
-  const moreActionsLabel =
-    foldedGitAlert === null
-      ? 'More pipeline actions'
-      : `More pipeline actions (git: ${foldedGitAlert.label})`;
   const validateReason = validateDisabledReason({
     ready,
     previewing: previewing !== null,
@@ -1921,21 +1758,13 @@ export function PipelineCanvas({
                 git={gitFolded ? null : gitBadge}
               />
             )}
-            {/* #907 — an archived pipeline refuses every save, so say it BEFORE the
-            work happens. Without this the first Save simply bounces with a 409,
-            after however long the operator spent editing.
-
-            `role="alert"` and the `.notice-conflict` shape (not the transient
-            `.notice` below) for the same reason the save-conflict banner uses
-            them: this is a standing FACT about the pipeline that must be acted
-            on, not a message about the last thing that happened — and it carries
-            the act that resolves it. */}
             {/* #1393 — every notice lives in ONE fixed-height strip, so none of them
             resizes the canvas by arriving or leaving. The standing ones keep their
             role, class and buttons unchanged; only where they are drawn moved.
             Order is priority, but at most one of them can hold at a time: an
             archived pipeline's save is refused before it can conflict, and a
-            failed load has nothing to save.
+            failed load has nothing to save. The two that carry acts are in
+            `EditorNotices.tsx` (#907, #904).
             #1475 OR27 — the strip is a slot IN this toolbar row, between the
             title and the actions, so it costs the canvas no height of its own. */}
             <EditorStatusStrip
@@ -1943,105 +1772,38 @@ export function PipelineCanvas({
                 archived && {
                   key: 'archived',
                   node: (
-                    <div className="notice-conflict" role="alert">
-                      {/* The trailing clause is the SHARED constant, not a second copy:
-                the pipelines-list archive confirmation (#1058) states the same
-                contract, and two hand-written copies would drift. */}
-                      {/* `title`: the strip draws this on one line and truncates it. */}
-                      <p
-                        title={`This pipeline is archived, so saving is refused. Unarchive it to edit again — ${TRIGGERS_STAY_DISABLED_NOTE}.`}
-                      >
-                        This pipeline is archived, so saving is refused. Unarchive it to edit again
-                        — {TRIGGERS_STAY_DISABLED_NOTE}.
-                      </p>
-                      {unarchiveError !== null && (
-                        <p title={`Unarchive failed: ${unarchiveError}`}>
-                          Unarchive failed: {unarchiveError}
-                        </p>
-                      )}
-                      <div className="form-actions">
-                        <button
-                          type="button"
-                          onClick={() => void onUnarchive()}
-                          disabled={unarchiving}
-                        >
-                          {unarchiving ? 'Unarchiving…' : 'Unarchive pipeline'}
-                        </button>
-                      </div>
-                    </div>
+                    <ArchivedNotice
+                      unarchiving={unarchiving}
+                      error={unarchiveError}
+                      onUnarchive={() => void onUnarchive()}
+                    />
                   ),
                 },
-                /* #904 — a refused save. `role="alert"` because it is the ONE save
-               outcome that is not self-explanatory and that the operator must act
-               on: unannounced, the Save button simply appears to have done nothing.
-               Distinct from the `.notice` messages rather than folded into them,
-               because this one carries the two acts that resolve it. */
                 conflict && {
                   key: 'conflict',
                   node: (
-                    <div className="notice-conflict" role="alert">
-                      <p title={describeSaveConflict(conflict.version)}>
-                        {describeSaveConflict(conflict.version)}
-                      </p>
-                      <div className="form-actions">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            // Show them the version that landed, in the surface that
-                            // already exists for it (#903) — a prose pointer to a panel
-                            // they then have to find is not the same thing.
-                            setHistoryOpen(true);
-                            setPreviewing(conflict.version);
-                            // One side column at a time, as the ⋯ menu's item.
-                            if (!triggerFormDirty) setTriggersColumn(null);
-                            if (!connectionFormDirty) setConnectionColumn(null);
-                          }}
-                          // The same lock every other route into the preview carries: this
-                          // is a fourth one, and the reported bug was precisely a route
-                          // nobody had enumerated.
-                          disabled={previewLocked}
-                          // The NAMED reason, not a second hardcoded sentence: this button
-                          // is locked by `restoring` too, and a fixed "Saving…" would be
-                          // flatly wrong on that arm — reachable, and walked by the e2e.
-                          title={historyDisabledReason ?? undefined}
-                        >
-                          {`Preview v${String(conflict.version)}`}
-                        </button>
-                        <button
-                          type="button"
-                          // Re-declares the CAS basis as the head that refused us — an
-                          // informed assertion, not a bypass. If a THIRD save has landed in
-                          // the meantime, this is refused again and lands right back here
-                          // with the newer head, which is the correct behaviour and not a
-                          // loop to be short-circuited.
-                          onClick={() => void saveWith(conflict.id)}
-                          // EXACTLY the Save button's gate, from the same expression — not a
-                          // second one written to match. Two of its terms are load-bearing
-                          // here. `previewing`, because this writes the WORKING graph, which
-                          // is not what is on screen while a version is previewed, so the
-                          // one route this banner offers would otherwise mint a version of
-                          // something the operator cannot see. And `issues` (#1141), because
-                          // this button used to be the ONE save path that escaped the badge
-                          // gate: an author who hit the 409, then edited the doc into an
-                          // invalid state, found Save dead and this one alive, and clicking
-                          // it threw a raw ZodError out of `PipelineVersionWriteSchema.parse`
-                          // before the request was even made. Refusing here is not a new
-                          // refusal — the write was always going to be refused; it is the
-                          // refusal finally being stated where the author can read it.
-                          //
-                          // It cannot dead-end them, and that is worth saying because it is
-                          // the obvious objection. `conflict` is only ever set from the 409
-                          // branch, which does not touch the store, so reaching this banner
-                          // required a Save — which required `issues` to be empty. Every
-                          // issue on screen is therefore an edit made since, and Undo
-                          // (live: nothing is previewing or in flight) walks back out.
-                          disabled={saveReason !== null}
-                          title={saveReason ?? undefined}
-                        >
-                          {saveAnywayLabel(conflict.version)}
-                        </button>
-                      </div>
-                    </div>
+                    <SaveConflictNotice
+                      version={conflict.version}
+                      onPreview={() => {
+                        // Show them the version that landed, in the surface that
+                        // already exists for it (#903) — a prose pointer to a panel
+                        // they then have to find is not the same thing.
+                        setHistoryOpen(true);
+                        setPreviewing(conflict.version);
+                        // One side column at a time, as the ⋯ menu's item.
+                        if (!triggerFormDirty) setTriggersColumn(null);
+                        if (!connectionFormDirty) setConnectionColumn(null);
+                      }}
+                      previewLocked={previewLocked}
+                      previewReason={historyDisabledReason}
+                      // Re-declares the CAS basis as the head that refused us — an
+                      // informed assertion, not a bypass. If a THIRD save has landed in
+                      // the meantime, this is refused again and lands right back here
+                      // with the newer head, which is the correct behaviour and not a
+                      // loop to be short-circuited.
+                      onSaveAnyway={() => void saveWith(conflict.id)}
+                      saveReason={saveReason}
+                    />
                   ),
                 },
                 loadError !== null && {
@@ -2189,55 +1951,25 @@ export function PipelineCanvas({
           >
             Debug
           </button>
-          {/* #1476 OR28 — Trigger ▾, ADF's: Trigger now is #1395's Run (the
-                latest saved version, no trigger); View triggers lists this
-                pipeline's. Always pressable — an item that cannot run says why
-                on its own second line, as the ⋯ menu's do. Fluent's default
-                body portal, as the ⋯ menu (U0: never inside the viewport). */}
-          <Menu>
-            <MenuTrigger disableButtonEnhancement>
-              <button type="button" ref={triggerButtonRef}>
-                Trigger <ChevronDownRegular aria-hidden="true" />
-              </button>
-            </MenuTrigger>
-            <MenuPopover>
-              <MenuList>
-                <MenuItem
-                  disabled={runReason !== null}
-                  subText={
-                    runReason ?? (headVersion !== null ? runTitle(headVersion, dirty) : undefined)
-                  }
-                  onClick={() => {
-                    // Like every save opening with `setSaveMsg(null)`: the next
-                    // Run owns the notice, so it always describes the latest run.
-                    setRunStarted(null);
-                    setDebugOpen(false);
-                    setRunFor(head);
-                  }}
-                >
-                  Trigger now
-                </MenuItem>
-                {/* #1476 slice 3 — create and edit this pipeline's triggers in
-                      a column beside the canvas, without leaving the editor. */}
-                <MenuItem
-                  disabled={newReason !== null || newBinding === null}
-                  subText={
-                    newReason ??
-                    (newBinding !== null && headVersion !== null
-                      ? newTriggerTitle(newBinding, headVersion, gitConnected, dirty)
-                      : undefined)
-                  }
-                  onClick={() => openTriggersColumn(true)}
-                >
-                  New trigger…
-                </MenuItem>
-                <MenuItem onClick={() => openTriggersColumn(false)}>Edit triggers…</MenuItem>
-                <MenuItem onClick={() => void navigate(triggersPath(pipelineId))}>
-                  View triggers
-                </MenuItem>
-              </MenuList>
-            </MenuPopover>
-          </Menu>
+          <EditorTriggerMenu
+            buttonRef={triggerButtonRef}
+            runReason={runReason}
+            headVersion={headVersion}
+            dirty={dirty}
+            onTriggerNow={() => {
+              // Like every save opening with `setSaveMsg(null)`: the next
+              // Run owns the notice, so it always describes the latest run.
+              setRunStarted(null);
+              setDebugOpen(false);
+              setRunFor(head);
+            }}
+            newReason={newReason}
+            newBinding={newBinding}
+            gitConnected={gitConnected}
+            onNewTrigger={() => openTriggersColumn(true)}
+            onEditTriggers={() => openTriggersColumn(false)}
+            onViewTriggers={() => void navigate(triggersPath(pipelineId))}
+          />
           {runFor !== null && runReason === null && (
             <RunNowPanel
               key={runFor.id}
@@ -2272,107 +2004,36 @@ export function PipelineCanvas({
             />
           )}
         </span>
-        {/* #1397 — everything the header does less often, in one ⋯ menu.
-              Fluent's default body portal, like the Factory resources row
-              menu: the U0 spike forbids reparenting a surface into the React
-              Flow viewport. A disabled item says WHY on its own second line,
-              because a `title` is only ever seen by a mouse. */}
-        <Menu>
-          <MenuTrigger disableButtonEnhancement>
-            <button
-              id={moreActionsId}
-              type="button"
-              className="icon-button editor-header__icon-button"
-              // #1476 — a git state that needs attention, folded in here,
-              // must not vanish with its pill: the button takes its colour
-              // and says it in words.
-              data-tone={foldedGitAlert?.tone}
-              aria-label={moreActionsLabel}
-              title={moreActionsLabel}
-            >
-              <MoreHorizontalRegular aria-hidden="true" />
-            </button>
-          </MenuTrigger>
-          <MenuPopover>
-            <MenuList>
-              {validateFolded && (
-                <MenuItem
-                  onClick={() => void onValidate()}
-                  disabled={validateReason !== null}
-                  subText={validateReason ?? undefined}
-                >
-                  Validate
-                </MenuItem>
-              )}
-              {/* The git part, folded: its label is the item, its sentence
-                    the second line, and opening it goes where the repo is
-                    managed. */}
-              {gitFolded && gitBadge !== null && (
-                <MenuItem
-                  data-part="git"
-                  data-tone={gitBadge.tone}
-                  onClick={() => void navigate('/manage/git')}
-                  subText={gitBadge.detail}
-                >
-                  Git: {partText(gitBadge)}
-                </MenuItem>
-              )}
-              {/* `partText` leaves the link out, so the folded PR is its own
-                    item; it opens the host's page in a new tab. */}
-              {gitFolded && foldedPrLink !== undefined && (
-                <MenuItem
-                  onClick={() => window.open(foldedPrLink.href, '_blank', 'noopener,noreferrer')}
-                >
-                  Open {foldedPrLink.label}
-                </MenuItem>
-              )}
-              {/* U9 — Arrange moves the DOCUMENT, not the view, so it is not
-                    in React Flow's `<Controls>` (the camera). Undoable with the
-                    Undo button beside this menu. */}
-              <MenuItem
-                onClick={onArrange}
-                disabled={arrangeReason !== null}
-                subText={arrangeReason ?? undefined}
-              >
-                Arrange
-              </MenuItem>
-              <MenuItem
-                // `previewLocked` — closing the list also drops the preview
-                // (below), which would remount the editor mid-restore.
-                disabled={!ready || previewLocked}
-                subText={historyDisabledReason ?? undefined}
-                onClick={() => {
-                  if (historyOpen) closeHistory();
-                  else {
-                    setHistoryOpen(true);
-                    // One side column at a time — unless the Triggers column
-                    // holds an unsaved form, which is never closed under it.
-                    if (!triggerFormDirty) setTriggersColumn(null);
-                    if (!connectionFormDirty) setConnectionColumn(null);
-                  }
-                }}
-              >
-                {historyOpen ? 'Hide version history' : 'Show version history'}
-              </MenuItem>
-              <MenuItem
-                onClick={() => void onExport()}
-                subText={
-                  dirty ? 'The last saved version — unsaved changes are not included.' : undefined
-                }
-              >
-                Export
-              </MenuItem>
-              <MenuDivider />
-              <MenuItem
-                onClick={() => void onArchive()}
-                disabled={archiveReason !== null}
-                subText={archiveReason ?? undefined}
-              >
-                Archive
-              </MenuItem>
-            </MenuList>
-          </MenuPopover>
-        </Menu>
+        <EditorMoreMenu
+          id={moreActionsId}
+          validateFolded={validateFolded}
+          onValidate={() => void onValidate()}
+          validateReason={validateReason}
+          gitFolded={gitFolded}
+          gitBadge={gitBadge}
+          onOpenGit={() => void navigate('/manage/git')}
+          onArrange={onArrange}
+          arrangeReason={arrangeReason}
+          // `previewLocked` — closing the list also drops the preview
+          // (below), which would remount the editor mid-restore.
+          historyDisabled={!ready || previewLocked}
+          historyReason={historyDisabledReason}
+          historyOpen={historyOpen}
+          onToggleHistory={() => {
+            if (historyOpen) closeHistory();
+            else {
+              setHistoryOpen(true);
+              // One side column at a time — unless the Triggers column
+              // holds an unsaved form, which is never closed under it.
+              if (!triggerFormDirty) setTriggersColumn(null);
+              if (!connectionFormDirty) setConnectionColumn(null);
+            }
+          }}
+          dirty={dirty}
+          onExport={() => void onExport()}
+          onArchive={() => void onArchive()}
+          archiveReason={archiveReason}
+        />
       </PageHeader>
 
       {/* #1475 OR27 — the editor (or a preview) and the version-history column
@@ -2494,255 +2155,23 @@ export function PipelineCanvas({
                       expanded={dockExpanded}
                     />
                   )}
-                  <div
-                    id={dockId}
-                    ref={dockRef}
-                    className={
-                      dockOpen ? 'property-dock' : 'property-dock property-dock--collapsed'
-                    }
-                    /* #1477 OR29 — Escape returns an expanded dock to its place,
-                     with the same tree and so the same drafts. The dock only
-                     catches that Escape as it bubbles up from its controls. */
-                    role="presentation"
-                    onKeyDown={(e) => {
-                      if (!dockExpanded || !isDockDrawerEscape(e)) {
-                        return;
-                      }
-                      e.preventDefault();
-                      setDockExpanded(false);
-                    }}
-                    /* Written from the stored preference on EVERY render, so a
-                     reload paints the operator's height first time rather than
-                     the default and then a jump. `null` leaves the CSS default. */
-                    style={
-                      {
-                        ...(dockHeight === null
-                          ? {}
-                          : { [DOCK_HEIGHT_VAR]: `${String(dockHeight)}px` }),
-                        ...(dockWidth === null
-                          ? {}
-                          : { [DOCK_WIDTH_VAR]: `${String(dockWidth)}px` }),
-                      } as CSSProperties
-                    }
-                  >
-                    {/* #1594 OR40 S2b — the strip: the dock's name and the
-                    Problems disclosure on the left, its acts as icon buttons on
-                    the right. Properties and Problems are NOT tabs: Problems is
-                    shown WITH the properties (a resizable column beside them,
-                    #1475, or stacked under them in a right-hand dock), so tab
-                    semantics — one panel at a time — would be false. */}
-                    <div className="property-dock__header">
-                      <span className="property-dock__title">Properties</span>
-                      {/* Folded, a selection would otherwise change nothing on screen
-                    but the canvas highlight. The dock does NOT reopen by itself:
-                    the operator folded it to look at the graph, and a click or a
-                    drag selects — so the strip says what is waiting instead. */}
-                      {!dockOpen && selectedCount > 0 && (
-                        <span className="property-dock__note" aria-hidden="true">
-                          {String(selectedCount)} selected
-                        </span>
-                      )}
-                      {/* #1393 — the count is on the header, so a folded dock still
-                    says why Save is refused. Opening Problems from a folded
-                    dock opens the dock too: a toggle whose effect is hidden
-                    would read as broken. #1694 OR42 — with nothing to list it
-                    does nothing, and says so, rather than open an empty column. */}
-                      <button
-                        type="button"
-                        className="subtle"
-                        aria-expanded={dockOpen && problemsShown}
-                        aria-controls={problemsId}
-                        aria-disabled={hasProblems ? undefined : true}
-                        title={hasProblems ? undefined : 'No problems'}
-                        onClick={() => {
-                          if (!hasProblems) return;
-                          if (!dockOpen) {
-                            setDockOpen(true);
-                            setProblemsOpen(true);
-                          } else setProblemsOpen(!problemsOpen);
-                        }}
-                      >
-                        Problems{' '}
-                        <span
-                          className={
-                            issues.length > 0 ? 'count-badge count-badge--error' : 'count-badge'
-                          }
-                        >
-                          {issues.length}
-                        </span>
-                        {warnings.length > 0 && (
-                          <span className="count-badge count-badge--warning">
-                            {warnings.length}
-                            <span className="visually-hidden">
-                              {' '}
-                              {warnings.length === 1 ? 'warning' : 'warnings'}
-                            </span>
-                          </span>
-                        )}
-                      </button>
-                      {/* #1477 OR29 — U21's Paste, moved here from a full-width
-                      bar in the nothing-selected panel; then Expand, the dock's
-                      position and its fold, at the row's far end. */}
-                      <span className="property-dock__acts">
-                        <DockPasteButton
-                          store={store}
-                          pipelineId={pipelineId}
-                          onNotice={showCanvasMsg}
-                          busy={previewLocked}
-                        />
-                        {/* #1477 OR29 — room for a long form (a prompt, a mapping,
-                        JSON): the same panel, expanded over the canvas. Like the
-                        position toggle, the name says where it goes. */}
-                        {dockOpen && (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={dockExpanded ? 'Back to dock' : 'Expand properties'}
-                            title={dockExpanded ? 'Back to dock (Esc)' : 'Expand properties'}
-                            aria-controls={dockId}
-                            onClick={() => setDockExpanded(!dockExpanded)}
-                          >
-                            {dockExpanded ? (
-                              <ArrowMinimizeRegular aria-hidden="true" />
-                            ) : (
-                              <ArrowMaximizeRegular aria-hidden="true" />
-                            )}
-                          </button>
-                        )}
-                        {/* #1475 OR27 — the label names where the dock GOES, so it
-                        needs no pressed state on top. Offered folded too: it
-                        decides where the dock opens. Not while expanded, when
-                        moving it would change nothing on screen. */}
-                        {!dockExpanded && (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={
-                              dockPosition === 'right' ? 'Dock to bottom' : 'Dock to right'
-                            }
-                            title={dockPosition === 'right' ? 'Dock to bottom' : 'Dock to right'}
-                            onClick={() =>
-                              setDockPosition(dockPosition === 'right' ? 'bottom' : 'right')
-                            }
-                          >
-                            {dockPosition === 'right' ? (
-                              <PanelBottomRegular aria-hidden="true" />
-                            ) : (
-                              <PanelRightRegular aria-hidden="true" />
-                            )}
-                          </button>
-                        )}
-                        {/* The fold. Its chevron points where the dock goes: down
-                        (or right, docked right or expanded) to hide it, up to
-                        show it — a folded dock is always a strip under the
-                        canvas. Folded with a selection, the name carries the
-                        count the note beside the title shows. */}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-expanded={dockOpen}
-                          aria-controls={dockBodyId}
-                          aria-label={foldLabel}
-                          title={foldLabel}
-                          onClick={() => setDockOpen(!dockOpen)}
-                        >
-                          {!dockOpen ? (
-                            <ChevronUpRegular aria-hidden="true" />
-                          ) : dockPosition === 'right' || dockExpanded ? (
-                            <ChevronRightRegular aria-hidden="true" />
-                          ) : (
-                            <ChevronDownRegular aria-hidden="true" />
-                          )}
-                        </button>
-                      </span>
-                      {/* The page's ONE announcer of a blocked save (#1249). Here
-                      in the always-shown header, not on the list: the list is
-                      `hidden` whenever Problems or the dock is folded, and a
-                      `display: none` region announces nothing. Always mounted,
-                      because a live region is announced only if it already
-                      exists when its content changes. */}
-                      <span className="visually-hidden" role="status">
-                        {issues.length > 0
-                          ? `${String(issues.length)} validation issue(s) — fix these to save.`
-                          : ''}
-                      </span>
-                    </div>
-                    {/* HIDDEN, not unmounted, when collapsed: the panel holds drafts
-                    (an unapplied config form, a half-typed param) that closing
-                    the dock to look at the graph must not throw away. */}
-                    <div
-                      id={dockBodyId}
-                      ref={dockBodyRef}
-                      className="property-dock__body"
-                      hidden={!dockOpen}
-                      /* #1475 — from the stored preference on every render, like
-                       the dock's height, so a reload paints it first time. */
-                      style={
-                        { [PROBLEMS_WIDTH_VAR]: `${String(problemsWidth)}px` } as CSSProperties
-                      }
-                    >
-                      <SelectedRunDrawer store={store} />
-                      <PropertyPanel
-                        store={store}
-                        connections={connections}
-                        datasets={datasets}
-                        pipelineId={pipelineId}
-                        onNotice={showCanvasMsg}
-                        onConnectionColumn={openConnectionColumn}
-                      />
-                      {/* Stacked under the properties in a right-hand dock, at a
-                      fixed height, so there is no width to resize there. */}
-                      {problemsShown && dockPosition === 'bottom' && (
-                        <ProblemsSplitter bodyRef={dockBodyRef} problemsId={problemsId} />
-                      )}
-                      {/* #1393 — the validation list, moved here from above the
-                      canvas, where it grew by one line per issue on every
-                      keystroke. Plain text: the header above announces.
-                      #1694 OR42 — `hidden` (so it takes no width) unless it is
-                      open and lists something; MOUNTED either way, so the
-                      header's `aria-controls` always names an element. */}
-                      <section
-                        id={problemsId}
-                        className="problems-panel"
-                        aria-label="Problems"
-                        hidden={!problemsShown}
-                      >
-                        {issues.length > 0 && (
-                          <div className="badge-list">
-                            {/* #444: this used to say "you can still save … a run will refuse an
-                                invalid graph". Both halves were wrong — nothing refused a save,
-                                and no run refused the doc either. The server now refuses it on
-                                save, so the copy states what actually happens, and no more: the
-                                graph on screen is an editable draft, so anything about immutable
-                                stored versions would just read as "yours is unfixable". */}
-                            <strong>{issues.length} validation issue(s)</strong> — fix these to
-                            save.
-                            <ul>
-                              {issues.map((msg, i) => (
-                                // Indexed, because the messages are NOT unique: three params sharing
-                                // a name emit the identical duplicate-name string twice, and a bare
-                                // `key={msg}` makes that a React duplicate-key warning — which the
-                                // e2e console guard treats as a failure.
-                                <li key={`${String(i)}-${msg}`}>{msg}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                        {/* #1669 — these save; they say what fails at run. */}
-                        {warnings.length > 0 && (
-                          <div className="badge-list badge-list--warning">
-                            <strong>{warningCountLabel(warnings.length)}</strong> — these save, but
-                            fail or skip at run.
-                            <ul>
-                              {warnings.map((msg, i) => (
-                                <li key={`${String(i)}-${msg}`}>{msg}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                      </section>
-                    </div>
-                  </div>
+                  <PropertyDock
+                    store={store}
+                    pipelineId={pipelineId}
+                    connections={connections}
+                    datasets={datasets}
+                    onNotice={showCanvasMsg}
+                    onConnectionColumn={openConnectionColumn}
+                    busy={previewLocked}
+                    dockId={dockId}
+                    dockRef={dockRef}
+                    expanded={dockExpanded}
+                    onExpandedChange={setDockExpanded}
+                    problemsOpen={problemsOpen}
+                    onProblemsOpenChange={setProblemsOpen}
+                    issues={issues}
+                    warnings={warnings}
+                  />
                 </div>
               </div>
             </EditorRunProvider>
@@ -2829,1873 +2258,4 @@ export function PipelineCanvas({
       {confirmDialog}
     </section>
   );
-}
-
-/** #1395 OR4 — the editor run's drawer for the ONE selected activity, if any. */
-function SelectedRunDrawer({ store }: { store: ReturnType<typeof createCanvasStore> }) {
-  const selected = singleSelection(useStore(store, (s) => s.selected));
-  const nodeId = selected?.kind === 'node' ? selected.id : null;
-  const type = useStore(store, (s) =>
-    nodeId === null ? null : (s.nodes.find((n) => n.id === nodeId)?.type ?? null),
-  );
-  // Keyed so a Close lasts only while the same node of the same run is selected.
-  const runId = useContext(EditorRunContext)?.runId ?? '';
-  return <EditorRunDrawer key={`${runId}:${nodeId ?? ''}`} nodeId={nodeId} type={type} />;
-}
-
-/** Edits the currently-selected node, edge or container; empty when nothing is. */
-function PropertyPanel({
-  store,
-  connections,
-  datasets,
-  pipelineId,
-  onNotice,
-  onConnectionColumn,
-}: {
-  store: ReturnType<typeof createCanvasStore>;
-  connections: ConnectionPublic[];
-  datasets: Dataset[];
-  pipelineId: string;
-  onNotice: (message: string) => void;
-  onConnectionColumn: (request: ConnectionColumnRequest, opener: HTMLElement) => void;
-}) {
-  const selection = useStore(store, (s) => s.selected);
-  const nodes = useStore(store, (s) => s.nodes);
-  const edges = useStore(store, (s) => s.edges);
-  const containers = useStore(store, (s) => s.containers);
-  const params = useStore(store, (s) => s.params);
-  const variables = useStore(store, (s) => s.variables);
-  const globals = useStore(store, (s) => s.globals);
-  // #852 / #844 — the dock's tab choices live HERE, above the panels, because
-  // `NodePanel` is keyed per node: selecting another activity remounts it, and
-  // the operator should land on the tab they were using, as ADF does. #1475 —
-  // in `uiStore`, so that holds across a reload and across pipelines too.
-  const nodeTab = useStore(uiStore, (s) => s.dockNodeTab);
-  const setNodeTab = useStore(uiStore, (s) => s.setDockNodeTab);
-  const pipelineTab = useStore(uiStore, (s) => s.dockPipelineTab);
-  const setPipelineTab = useStore(uiStore, (s) => s.setDockPipelineTab);
-  const pipelinePanel = <PipelinePanel store={store} tab={pipelineTab} onTab={setPipelineTab} />;
-
-  // U21 — a marquee selects many, and the editor below edits ONE. `singleSelection`
-  // is the seam: many is its own state with its own panel, not "the first one".
-  if (selection.length > 1) {
-    return (
-      <MultiSelectionPanel
-        store={store}
-        selection={selection}
-        pipelineId={pipelineId}
-        onNotice={onNotice}
-      />
-    );
-  }
-  const selected = singleSelection(selection);
-  if (!selected) return pipelinePanel;
-
-  if (selected.kind === 'edge') {
-    const edge = edges.find((e) => e.id === selected.id);
-    // A selection pointing at an element that no longer exists is, from the
-    // operator's side, indistinguishable from having nothing selected — so it
-    // gets the same pipeline-level panel as the `!selected` branch above.
-    if (!edge) return pipelinePanel;
-    // Keyed like `NodePanel`: `EdgePanel` holds a DRAFT for the bounce cap, and
-    // selecting a different edge must not carry the previous one's half-typed
-    // text (or its error) onto it.
-    return <EdgePanel key={edge.id} store={store} edge={edge} nodes={nodes} edges={edges} />;
-  }
-
-  if (selected.kind === 'container') {
-    const container = containers.find((c) => c.id === selected.id);
-    if (!container) return pipelinePanel;
-    // Keyed for the same reason the other two are: the form holds a draft per
-    // field, and configuring a different container must not carry the previous
-    // one's half-typed values (or its error) onto it.
-    return (
-      <ContainerPanel
-        key={container.id}
-        container={container}
-        nodes={nodes}
-        edges={edges}
-        containers={containers}
-        params={params}
-        variables={variables}
-        globals={globals}
-        onApply={(next) => store.getState().updateContainer(container.id, next)}
-        onGeneral={(patch) => store.getState().setContainerGeneral(container.id, patch)}
-        onUserProperties={(rows, coalesceKey) =>
-          store.getState().setContainerUserProperties(container.id, rows, coalesceKey)
-        }
-        onCopy={() => {
-          if (store.getState().copyContainer(container.id, pipelineId)) {
-            onNotice(
-              `Copied ${containerLabels(containers).get(container.id) ?? CONTAINER_KIND_LABELS[container.kind]}.`,
-            );
-          }
-        }}
-        onDuplicate={() => {
-          if (store.getState().duplicateContainer(container.id) !== null) {
-            onNotice(
-              `Duplicated ${containerLabels(containers).get(container.id) ?? CONTAINER_KIND_LABELS[container.kind]}.`,
-            );
-          }
-        }}
-      />
-    );
-  }
-
-  const node = nodes.find((n) => n.id === selected.id);
-  if (!node) return pipelinePanel;
-  return (
-    <NodePanel
-      // #1600 C1a — and the type: Copy's toggle changes it, and the panel's
-      // draft belongs to the old mode's settings, so it starts over.
-      key={`${node.id}:${node.type}`}
-      store={store}
-      connections={connections}
-      datasets={datasets}
-      nodeId={node.id}
-      nodeType={node.type}
-      config={node.config}
-      connectionId={node.connectionId}
-      call={node.call}
-      tab={nodeTab ?? undefined}
-      onTab={setNodeTab}
-      onConnectionColumn={onConnectionColumn}
-    />
-  );
-}
-
-/**
- * #996 M5 slice 4c (#1139) — one end of a paired DATASET binding. (The
- * connection ends are `ConnectionPicker` since #1477 slice 5b.)
- *
- * Two of these replace what would otherwise be two copies of the same JSX. It keeps that picker's a11y idiom deliberately: the
- * label text sits INSIDE the `<label>` that wraps the control, so the accessible
- * name comes from the association rather than from a hand-written `aria-label`
- * that could drift from what is drawn.
- *
- * `options` are pre-labelled by the caller (`datasetOptionLabel`).
- */
-function BindingSelect({
-  label,
-  value,
-  options,
-  onPick,
-}: {
-  label: string;
-  value: string | undefined;
-  options: { id: string; label: string }[];
-  onPick: (id: string | undefined) => void;
-}) {
-  return (
-    <LabelledControl label={label}>
-      {(id) => (
-        <select id={id} value={value ?? ''} onChange={(e) => onPick(e.target.value || undefined)}>
-          <option value="">— none —</option>
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      )}
-    </LabelledControl>
-  );
-}
-
-/**
- * U21 — what the panel says when a marquee (or ⌘-click) has selected several
- * things at once.
- *
- * It reports the CONNECTIONS as well as the activities, because React Flow
- * selects every edge incident to a lassoed node, so a two-node marquee
- * routinely carries edges the operator did not aim at — and the delete below
- * removes them. Counting only the nodes would make that a surprise.
- *
- * Deleting a connection whose endpoints are both going anyway is not extra
- * destruction: `deleteNodesAndEdges` cascades those edges regardless.
- */
-export function MultiSelectionPanel({
-  store,
-  selection,
-  pipelineId,
-  onNotice,
-}: {
-  store: ReturnType<typeof createCanvasStore>;
-  selection: Selection[];
-  pipelineId: string;
-  onNotice: (message: string) => void;
-}) {
-  const activities = selection.filter((s) => s.kind === 'node').length;
-  const allInactive = useStore(store, selectionAllInactive);
-  const connections = selection.filter((s) => s.kind === 'edge').length;
-  const parts = [
-    `${activities} ${activities === 1 ? 'activity' : 'activities'}`,
-    ...(connections > 0
-      ? [`${connections} ${connections === 1 ? 'connection' : 'connections'}`]
-      : []),
-  ];
-
-  return (
-    <section className="property-panel" aria-label="Properties">
-      <h2>{selection.length} selected</h2>
-      <p className="page-hint">{parts.join(', ')}</p>
-      {/* U21 — the bulk acts, in the order an operator reaches for them. Copy,
-          Cut and Duplicate act on the ACTIVITIES only (an edge travels with the
-          pair it joins, and an edge alone has nothing to copy into), which is
-          why they are disabled when a marquee caught edges and nothing else.
-          Cut is not Copy-then-Delete: it records what it removed around the
-          activities, so a paste puts them back wired (#935, `cutSelection`). */}
-      <button
-        type="button"
-        disabled={activities === 0}
-        onClick={() => {
-          const copied = store.getState().copySelection(pipelineId);
-          onNotice(`Copied ${copied} ${copied === 1 ? 'activity' : 'activities'}.`);
-        }}
-      >
-        Copy selection
-      </button>
-      <button
-        type="button"
-        disabled={activities === 0}
-        onClick={() => {
-          const cut = store.getState().cutSelection(pipelineId);
-          onNotice(`Cut ${cut} ${cut === 1 ? 'activity' : 'activities'}.`);
-        }}
-      >
-        Cut selection
-      </button>
-      <button
-        type="button"
-        disabled={activities === 0}
-        onClick={() => {
-          const made = store.getState().duplicateSelection();
-          onNotice(`Duplicated ${made} ${made === 1 ? 'activity' : 'activities'}.`);
-        }}
-      >
-        Duplicate selection
-      </button>
-      {/* #1694 OR42 (#1680) — every selected activity off, as one undo step;
-          Activate once they all are, as the canvas's right-click says. */}
-      <button
-        type="button"
-        disabled={activities === 0}
-        onClick={() => {
-          const cmd = allInactive ? 'activate' : 'deactivate';
-          const result = runCanvasCommand(store, pipelineId, cmd);
-          if (result.taken && result.notice !== null) onNotice(result.notice);
-        }}
-      >
-        {allInactive ? 'Activate selection' : 'Deactivate selection'}
-      </button>
-      <button type="button" onClick={() => store.getState().deleteSelection()}>
-        Delete selection
-      </button>
-    </section>
-  );
-}
-
-/**
- * U16 — the PIPELINE-level property panel: the typed `params` (inputs) and
- * `outputs` (declared results) contract.
- *
- * Placement is the nothing-selected slot (once a hint; since #1477 OR29 it opens
- * straight onto the tabs, with Paste moved to the dock's header).
- * That is the ADF pattern — click the canvas background to edit the pipeline
- * itself — and it needs no new shell chrome. The spec's U16 row calls for a
- * BOTTOM-pane tab; the bottom pane does not exist yet, and building one is shell
- * work this ticket does not own, so the editor lands where the canvas can
- * actually reach it today and moves when that pane arrives.
- *
- * Exported for its own tests, the same reason `EdgePanel`/`NodePanel` are.
- */
-export function PipelinePanel({
-  store,
-  tab,
-  onTab,
-}: {
-  store: ReturnType<typeof createCanvasStore>;
-  /** #844 — the dock's lifted tab choice; see `PanelTabs`. */
-  tab?: PipelineTab;
-  onTab?: (tab: PipelineTab) => void;
-}) {
-  const params = useStore(store, (s) => s.params);
-  const outputs = useStore(store, (s) => s.outputs);
-  const variables = useStore(store, (s) => s.variables);
-
-  return (
-    <section className="property-panel" aria-label="Properties">
-      {/* #1477 OR29 — named for assistive tech, not drawn: the tabs below
-          (Parameters · Variables · Outputs · General) already say this is the
-          pipeline, and the line they would cost puts the first row lower. */}
-      <h2 className="visually-hidden">Pipeline</h2>
-
-      {/* #844 — the U16 contract editor, as the dock's pipeline-level tabs (ADF's
-          Parameters / Output). Each section keeps its heading inside its tab, so
-          a panel read on its own still says what it is. */}
-      <PanelTabs
-        label="Pipeline properties"
-        selected={tab}
-        onSelect={onTab}
-        tabs={[
-          {
-            key: 'params',
-            label: 'Parameters',
-            content: (
-              <ContractSection
-                heading="Parameters"
-                hint={
-                  <>
-                    The typed inputs a run supplies. Referenced as <code>{'${params.name}'}</code>,
-                    and what a trigger binds its values to. Leave a default blank for no default.
-                  </>
-                }
-                columns={PARAM_COLUMNS}
-                count={params.length}
-                addLabel="Add parameter"
-                onAdd={() => store.getState().addParam()}
-              >
-                {params.map((p, i) => (
-                  <ParamRow key={i} store={store} index={i} param={p} />
-                ))}
-              </ContractSection>
-            ),
-          },
-          {
-            key: 'variables',
-            label: 'Variables',
-            content: (
-              <ContractSection
-                heading="Variables"
-                hint={
-                  // #844 V5 — the set/append activities now write a variable.
-                  <>
-                    Named values a run holds from start to finish, read as{' '}
-                    <code>{'${vars.name}'}</code>. Every run starts each one at its default; a Set
-                    variable activity changes it.
-                  </>
-                }
-                columns={VARIABLE_COLUMNS}
-                count={variables.length}
-                addLabel="Add variable"
-                onAdd={() => store.getState().addVariable()}
-              >
-                {variables.map((v, i) => (
-                  <VariableRow key={i} store={store} index={i} variable={v} />
-                ))}
-              </ContractSection>
-            ),
-          },
-          {
-            key: 'outputs',
-            label: 'Outputs',
-            content: (
-              <ContractSection
-                heading="Outputs"
-                hint="The results this pipeline declares to a caller."
-                columns={OUTPUT_COLUMNS}
-                count={outputs.length}
-                addLabel="Add output"
-                onAdd={() => store.getState().addOutput()}
-              >
-                {outputs.map((o, i) => (
-                  <OutputRow key={i} store={store} index={i} output={o} />
-                ))}
-              </ContractSection>
-            ),
-          },
-          {
-            // #1 F8a — ADF's pipeline properties (description, annotations).
-            // Last, so the dock still opens on Parameters.
-            key: 'general',
-            label: 'General',
-            content: <PipelineGeneral store={store} />,
-          },
-        ]}
-      />
-    </section>
-  );
-}
-
-/**
- * Editor for one edge's CONDITION (U6a) — the picker that replaced the pinned
- * three-value dropdown.
- *
- * It offers the four operational outcomes (`skipped` included: the engine has
- * routed it since #1 F1 and nothing ever refused it — only the canvas pin
- * stopped it being authorable) plus one option per business branch the edge's
- * SOURCE node declares. The branch list is `declaredBranchesOf`, the same SSOT
- * `validatePipelineDoc` reads, so every option offered is one a save accepts.
- *
- * Exported so the option rules can be tested without mounting the page and its
- * whole API surface — the same reason `NodePanel` is exported.
- */
-export function EdgePanel({
-  store,
-  edge,
-  nodes,
-  edges,
-}: {
-  store: ReturnType<typeof createCanvasStore>;
-  edge: Edge;
-  nodes: Node[];
-  edges: Edge[];
-}) {
-  const edgeIssues = useSubjectIssues('edge', edge.id);
-  const current = conditionOf(edge);
-  const currentValue = encodeCondition(current);
-  /* U19 — the source is found ONCE and asked to declare itself ONCE, and both
-     lists below come off that single answer. The panel needs two shapes of it:
-     the branch `<optgroup>` needs `branchConditionsOf`'s tri-state (`null` must
-     hide the group, not show it empty), and `offered` needs the whole set. Asked
-     separately, an `EdgePanel` render scanned `nodes` twice and re-derived the
-     source's branches twice, for one selected edge. */
-  const source = nodes.find((n) => n.id === edge.from);
-  const branchConditions = branchConditionsOf(source);
-  const branches = branchConditions?.map((c) => conditionLabel(c)) ?? null;
-
-  /* The SAME predicate the source ports are drawn from (`declaredConditionsOf`),
-     not a second list assembled the same way. The `orphaned` disabled option
-     below and the canvas's orphan PORT are one fact asked from two sides; built
-     separately they would eventually disagree about which conditions a node
-     offers. */
-  const offered = declaredConditionsOf(source, branchConditions).map((c) => encodeCondition(c));
-
-  /**
-   * Conditions this edge cannot be retyped to — held by another edge between
-   * the same two nodes, or (#1064) overlapping an outcome that pair already
-   * routes on — each with the reason.
-   *
-   * `rewireEdge` refuses such a retype (it would mint a duplicate), and a
-   * refusal the operator cannot see is a control that silently does nothing:
-   * they pick `failure`, React re-renders from the unchanged store, and the
-   * control snaps back with no explanation. Showing the choice DISABLED says the
-   * same "no" before the click, and says why.
-   */
-  const taken = takenConditions(edges, edge);
-  /* #1064 — this edge's `success`/`failure` partner, if the pair is a
-     completion spelled as two edges. */
-  const sibling = completionSibling(edges, edge);
-
-  /**
-   * The persisted condition is one this source no longer declares.
-   *
-   * Reachable without leaving the canvas: `declaredBranchesOf` reads a
-   * `switch`'s `config.cases` LIVE, so editing that config in the node panel can
-   * un-declare a branch an existing edge still uses. (Also via an API- or
-   * git-imported doc.)
-   *
-   * As a `<select>` this was a DISABLED option, because a select whose `value`
-   * matches no option silently renders the first one — a lie about what is
-   * persisted. A radio group has no such fallback: nothing is checked, which is
-   * already truthful. So the orphan is now STATED instead, as a sentence naming
-   * the value, and no radio is offered for it — it is a fact about the doc, not
-   * a choice. `validateCanvas` is already badging the doc as unsavable.
-   */
-  const orphaned = !offered.includes(currentValue);
-  /* Per EDGE, like the radio group's own `name`: two panels on one page must
-     not point their groups at the same note. */
-  const orphanNoteId = `edge-outcome-orphan-${edge.id}`;
-
-  return (
-    <section className="property-panel" aria-label="Properties">
-      <h2>{edge.back === true ? 'Back-edge' : 'Edge'}</h2>
-      {edge.back === true && <BounceCapField store={store} edge={edge} />}
-      {/**
-       * U19 slice 2 — the outcome picker, retired as a `<select>`.
-       *
-       * The row's shape change is that an outcome is a PORT: you draw from the
-       * one you mean, and you retype by dragging that end onto another. This is
-       * the same set, in the same hues, rather than a generic dropdown over
-       * condition strings — it mirrors the ports rather than competing with them,
-       * and both come off `declaredConditionsOf`.
-       *
-       * It is not kept purely for symmetry. React Flow's handles are
-       * `pointer-events`-driven with no `tabIndex`, so the canvas gesture has no
-       * keyboard equivalent; deleting this control outright would leave NO way to
-       * retype an edge without a pointer. A radio group is the keyboard-native
-       * shape for "one of these" — arrow keys move within it, and the group is
-       * one tab stop.
-       */}
-      {/* The orphan note is tied to the GROUP, not left as a loose sibling: with
-          no radio checked, a screen-reader user tabbing in lands on an unchecked
-          `success` and would otherwise get no hint that the edge holds a value
-          this source no longer offers. The old `<select>` announced it for free,
-          because it WAS the control's current value. */}
-      <fieldset className="edge-outcomes" aria-describedby={orphaned ? orphanNoteId : undefined}>
-        <legend>Fires on</legend>
-        {orphaned && (
-          <p className="edge-outcome-orphan" id={orphanNoteId}>
-            {edgeLabel(edge)} — not offered by this source
-          </p>
-        )}
-        {OPERATIONAL_CONDITIONS.map((on) => (
-          <ConditionChoice
-            key={on}
-            store={store}
-            edge={edge}
-            condition={{ on }}
-            label={on}
-            taken={taken}
-            checked={encodeCondition({ on }) === currentValue}
-          />
-        ))}
-        {branches?.map((branch) => (
-          <ConditionChoice
-            key={`branch:${branch}`}
-            store={store}
-            edge={edge}
-            condition={{ on: 'branch', branch }}
-            label={branch}
-            taken={taken}
-            checked={encodeCondition({ on: 'branch', branch }) === currentValue}
-          />
-        ))}
-      </fieldset>
-      {sibling !== null && (
-        <button type="button" onClick={() => store.getState().collapseToCompletion(edge.id)}>
-          Replace both with one completion edge
-        </button>
-      )}
-      <p className="edge-rewire-hint">
-        Drag either end of this edge on the canvas to move it to another activity.
-      </p>
-      <button type="button" onClick={() => store.getState().deleteEdge(edge.id)}>
-        Delete edge
-      </button>
-      {/* #1393 — AFTER the fields, not above them: an issue arriving must not push
-          the control being edited out from under the pointer. The Problems column
-          beside the panel lists it too. */}
-      <SubjectIssues issues={edgeIssues} />
-    </section>
-  );
-}
-
-/**
- * U6e — a back-edge's BOUNCE CAP.
- *
- * The one number that decides whether an authored loop terminates, so it is
- * first in the panel rather than tucked under the condition picker.
- *
- * A `DraftNumberField` (#1315). The cap is REQUIRED: blank is refused, never
- * read as unset — a back-edge with no `maxBounces` is refused by the save gate,
- * and `Number('')` would have made clearing the box a silent cap of zero.
- */
-function BounceCapField({
-  store,
-  edge,
-}: {
-  store: ReturnType<typeof createCanvasStore>;
-  edge: Edge;
-}) {
-  /* An edge with NO cap renders EMPTY, not `DEFAULT_MAX_BOUNCES`.
-     Showing `10` for an absent value was wrong twice over. It stated a cap the
-     doc does not hold — a third answer for one undefined value, against the
-     canvas label's `×?` and the aria-label's "no bounce cap declared" — and,
-     because a blur equal to the stored text is a no-op, it made the field a
-     DEAD END: the operator sees `10`, types `10`, and nothing is written, so
-     the doc stays unsavable ("must declare maxBounces") and the only way out is
-     to type some other number and then type 10 back. Reachable for exactly the
-     imported / pre-#444 doc this feature keeps invoking. Empty is the honest
-     rendering, and `parseBounceCap` already says a cap is required. */
-  return (
-    <DraftNumberField
-      label="Bounce cap"
-      stored={edge.maxBounces}
-      parse={parseBounceCap}
-      onCommit={(n) => store.getState().updateEdgeBounces(edge.id, n)}
-      about={
-        <>
-          How many times this loop may repeat before the run fails as <code>capped</code>. Zero
-          never bounces.
-        </>
-      }
-    />
-  );
-}
-
-/** A bounce cap: a whole number, 0 or more, and never blank. */
-function parseBounceCap(raw: string): DraftNumberParse<number> {
-  const parsed = parseWholeNumber(raw);
-  if (parsed.ok && parsed.value !== undefined && isMaxBounces(parsed.value)) {
-    return { ok: true, value: parsed.value };
-  }
-  return { ok: false, reason: 'A bounce cap must be a whole number, 0 or more' };
-}
-
-/** One condition option, disabled (with the reason) when it cannot be chosen. */
-function ConditionChoice({
-  store,
-  edge,
-  condition,
-  label,
-  taken,
-  checked,
-}: {
-  store: ReturnType<typeof createCanvasStore>;
-  edge: Edge;
-  condition: EdgeCondition;
-  label: string;
-  taken: ReadonlyMap<string, string>;
-  checked: boolean;
-}) {
-  const value = encodeCondition(condition);
-  const reason = taken.get(value);
-  const isTaken = reason !== undefined;
-  return (
-    <label /* The class suffix IS the outcome — the same `${on}` shape
-         `edgeVariantClass` and `SourcePorts` use, and `palette.test.ts`
-         now pins all three to one hue table. */
-      className={`edge-outcome edge-outcome--${condition.on}`}
-    >
-      <input
-        type="radio"
-        /* One group per EDGE, not per panel: the name has to be unique on the
-           page or a second panel's radios would join this group. */
-        name={`edge-outcome-${edge.id}`}
-        value={value}
-        checked={checked}
-        disabled={isTaken}
-        onChange={() => {
-          /* The endpoints do not move — this is the retype half of a rewire.
-             Reading them off the edge (rather than passing them in) keeps the one
-             seam that writes an edge's shape as the only writer. */
-          store.getState().rewireEdge(edge.id, { from: edge.from, to: edge.to, condition });
-        }}
-      />
-      <span className="edge-outcome-swatch" aria-hidden="true" />
-      {isTaken ? `${label} — ${reason}` : label}
-    </label>
-  );
-}
-
-/** A copy of `config` without the `outputs` key — see `NodePanel` for why neither editor holds it. */
-function withoutOutputs(config: Record<string, unknown>): Record<string, unknown> {
-  const rest = { ...config };
-  delete rest.outputs;
-  return rest;
-}
-
-/** A node's two-mode config draft, seeded from its stored config (minus `outputs`). */
-function seedNodeDraft(
-  kind: string,
-  config: Record<string, unknown>,
-  fields: readonly ConfigField[] | null,
-  jsonMode: boolean,
-): ConfigDraft<string> {
-  return {
-    kind,
-    config,
-    inputs: seedFieldInputs(fields, config),
-    jsonText: JSON.stringify(config, null, 2),
-    jsonMode,
-  };
-}
-
-/**
- * #1304 — the overridable view of the bound row, or `null` when this workspace
- * does not list it (see `ParamOverridesEditor.resource`).
- */
-function overrideResourceFor<T extends { id: string }>(
-  rows: readonly T[],
-  id: string,
-  view: (row: T) => OverrideResource,
-): OverrideResource | null {
-  const row = rows.find((r) => r.id === id);
-  return row === undefined ? null : view(row);
-}
-
-/**
- * #1304 — one dataset end's overrides. Rendered only for an end the DOC binds.
- * A half-picked pending end is not in `datasetIds`, and `validateDoc` refuses
- * `datasetParams` for an end with no binding.
- */
-function DatasetOverrides({
-  store,
-  node,
-  side,
-  datasets,
-  picker,
-}: {
-  store: ReturnType<typeof createCanvasStore>;
-  /** The DOC's node, never a pending half-pick. */
-  node: Node | undefined;
-  side: 'source' | 'sink';
-  datasets: readonly Dataset[];
-  picker: FieldPicker | undefined;
-}) {
-  const bound = node?.datasetIds?.[side];
-  if (node === undefined || bound === undefined) return null;
-  const nodeId = node.id;
-  return (
-    <ParamOverridesEditor
-      legend={side === 'source' ? 'Source dataset overrides' : 'Sink dataset overrides'}
-      noun="dataset"
-      resource={overrideResourceFor(datasets, bound, datasetOverrideResource)}
-      value={node.datasetParams?.[side]}
-      onChange={(next, key) => store.getState().setNodeParamOverrides(nodeId, side, next, key)}
-      picker={picker}
-      place={(n, key, v) => ({
-        ...n,
-        datasetParams: {
-          ...n.datasetParams,
-          [side]: { ...n.datasetParams?.[side], [key]: v },
-        },
-      })}
-    />
-  );
-}
-
-/**
- * Editor for one activity node.
- *
- * Settings are authored through a FORM derived from the activity's own
- * `configSchema` (U7 — `configForm.ts` owns the derivation and the apply
- * semantics). The whole-config JSON editor it replaced remains reachable two
- * ways: as an opt-in toggle, and as the automatic surface when a value already
- * saved cannot round-trip through its control. Either path validates against
- * `configSchema` before committing, so an invalid blob never reaches the store —
- * a UX pre-check only; `validateDoc` on the server remains the gate.
- *
- * The two-mode editor itself is the SHARED one the connection and dataset forms
- * use (`useConfigEditor` + `ConfigEditor`, #1088): one toggle idiom, one parse
- * rule, and a toggle that commits the draft it leaves rather than hiding it.
- *
- * The internal `outputs` contract — seeded by `lowerPipelineNodes` on creation
- * AND on load since #526, and authored by U16 — is held by neither editor: the
- * draft is the config WITHOUT it, and Apply puts the stored one back
- * (`withStoredOutputs`). Every OTHER key no derived field owns is preserved by
- * `assembleConfig`'s general rule, which `legacyExtra` in the tests exercises.
- *
- * The connection dropdown is filtered to the kinds this activity accepts.
- * Container membership is not here (#1597): it is a canvas fact, authored by
- * dragging into a box or through the canvas context menu's Move into ▸.
- */
-export function NodePanel({
-  store,
-  connections,
-  nodeId,
-  nodeType,
-  config,
-  connectionId,
-  call,
-  datasets,
-  tab,
-  onTab,
-  onConnectionColumn,
-}: {
-  store: ReturnType<typeof createCanvasStore>;
-  connections: ConnectionPublic[];
-  datasets: Dataset[];
-  nodeId: string;
-  nodeType: string;
-  config: Record<string, unknown>;
-  connectionId: string | undefined;
-  /** #425 — the structural call blob, passed through to `CallPanel` for a call node. */
-  call: CallConfig | undefined;
-  /** #852 — the dock's lifted tab choice; see `PanelTabs`. */
-  tab?: NodeTab;
-  onTab?: (tab: NodeTab) => void;
-  /** #1477 slice 5 — open the editor's connection column; absent, no ＋ New and no Edit. */
-  onConnectionColumn?: (request: ConnectionColumnRequest, opener: HTMLElement) => void;
-}) {
-  const entry = getActivity(nodeType);
-  // Edit config WITHOUT the internal `outputs` contract.
-  const outputs = config.outputs;
-  const editable = withoutOutputs(config);
-
-  // U8a — the whole doc, read reactively, because which references are legal
-  // here is a property of the GRAPH: adding an upstream edge changes the answer
-  // while this panel is open.
-  const docNodes = useStore(store, (s) => s.nodes);
-  const docEdges = useStore(store, (s) => s.edges);
-  const docContainers = useStore(store, (s) => s.containers);
-  const docParams = useStore(store, (s) => s.params);
-  const docVariables = useStore(store, (s) => s.variables);
-  const docGlobals = useStore(store, (s) => s.globals);
-  /**
-   * Every activity's identifying name (#878), built ONCE for this panel and read
-   * by both surfaces that need one — the heading below and the expression
-   * picker's producer list. Two constructions would be two answers that merely
-   * happen to agree.
-   */
-  const nodeNames = useMemo(() => activityLabels(docNodes), [docNodes]);
-  /* #863 — what the validator says is wrong with THIS node. Its own policy
-     refusals are left to `PolicyEditor`, which lists them beside the fields
-     that cause them; showing them here too would print each one twice. */
-  const attributed = useSubjectIssues('node', nodeId);
-  const ownIssues = useMemo(
-    () => attributed.filter((issue) => !isOwnPolicyIssue(issue.raw, nodeId)),
-    [attributed, nodeId],
-  );
-  const policyElsewhere = {
-    count: attributed.length - ownIssues.length,
-    where: 'Run policy, on the General tab',
-  };
-  const picker = useExpressionPicker(
-    docNodes,
-    docEdges,
-    docContainers,
-    docParams,
-    docVariables,
-    docGlobals,
-    { kind: 'node', nodeId },
-    nodeNames,
-  );
-
-  /**
-   * What this panel is a panel FOR.
-   *
-   * It used to read `entry?.title` — a fourth hand-rolled copy of
-   * `activityLabel`, and one that names the activity's KIND. With two
-   * `http_request` nodes on the canvas the box now reads "HTTP request 2" while
-   * its own panel said "HTTP request", which is the disagreement `activityLabel`'s
-   * docblock exists to prevent. Falls back to the catalog title, then the raw
-   * type, for a node the doc no longer holds.
-   */
-  const nodeName = nodeNames.get(nodeId) ?? entry?.title ?? nodeType;
-  // #1694 OR42 — which way the `⋯` menu's switch goes.
-  const nodeInactive = docNodes.some((n) => n.id === nodeId && isInactive(n));
-
-  // U7 — the per-activity form, derived from the activity's own `configSchema`
-  // (see `configForm.ts` for why the schema, not hand-written metadata, is the
-  // source). `null` when the schema is not object-rooted.
-  const fields = useMemo(() => (entry ? deriveConfigFields(entry.configSchema) : null), [entry]);
-
-  const [draft, setDraft] = useState(() => seedNodeDraft(nodeType, editable, fields, false));
-  const [error, setError] = useState<string | null>(null);
-  // Declared HERE, above the render-phase re-seed below that clears it.
-  const [autoMapNotice, showAutoMapNotice, clearAutoMapNotice] =
-    useTransientNotice(CANVAS_NOTICE_MS);
-
-  // A node has exactly one "kind" — its activity — so there are never carried
-  // keys. A schema that is not object-rooted derives no form at all, and the
-  // page forces JSON for it. Memoised on `fields` because `useConfigEditor`
-  // keys its view on these; `fields` is stable per catalog entry.
-  const fieldsFor = useCallback(() => ({ fields: fields ?? [], carried: [] }), [fields]);
-  const forcedJson = useCallback(() => fields === null, [fields]);
-  // Whether a value is UNRENDERABLE is judged on the draft's config, every
-  // render: a value whose type disagrees with its control cannot round-trip, so
-  // the node falls back to the JSON editor rather than corrupting the doc on an
-  // apply the author thinks touched one other field — and the moment they
-  // repair it, the form becomes available again.
-  const editor = useConfigEditor({
-    form: draft,
-    onChange: setDraft,
-    setError,
-    fieldsFor,
-    forcedJson,
-  });
-
-  // #1477 OR29 — what Apply would write, as one comparable string, so Revert is
-  // live only once the draft differs from the node. Read the way an
-  // unsaved-changes guard reads a resource form (`saveableConfigOf`): switching
-  // between fields and JSON is not an edit, and an unreadable draft counts as one.
-  const signatureOf = (d: ConfigDraft<string>) =>
-    payloadSignature(saveableConfigOf(d, fieldsFor, forcedJson));
-  // The draft as it was seeded — what Revert returns to, and what each tab's
-  // pending mark (#1477 tab-label status) compares against, key by key.
-  const [seed, setSeed] = useState(draft);
-  const seedSignature = useMemo(
-    () => payloadSignature(saveableConfigOf(seed, fieldsFor, forcedJson)),
-    [seed, fieldsFor, forcedJson],
-  );
-  const dirty = signatureOf(draft) !== seedSignature;
-  // A refused Apply's pre-check, kept with the paths it named so each tab label
-  // can count its own. It counts only while its message is the one on screen,
-  // as the message itself does: until the next Apply, Revert, view switch or
-  // re-seed, or another error replaces it.
-  const [applyRefusal, setApplyRefusal] = useState<{
-    message: string;
-    paths: readonly (readonly PropertyKey[])[];
-  } | null>(null);
-
-  // #844 V6 — a variable writer names its variable from the DECLARED list, the
-  // one thing its `variable` field may hold. The chooser only fills the draft,
-  // exactly as typing would; Apply is still the act that writes the node. A
-  // name that is no longer declared (renamed or deleted on the Variables tab)
-  // leaves the chooser on its placeholder, and the node's own issue list says
-  // why.
-  // #1600 C12a — and a Set variable's chooser follows its Operation as drafted,
-  // so choosing Append narrows the list to arrays before Apply.
-  const draftOperation = editor.inputs['operation'];
-  const variableChoices = useMemo(
-    () => variableWriteChoices(nodeType, draftOperation, docVariables),
-    [nodeType, draftOperation, docVariables],
-  );
-  const choicesFor = (fieldName: string): FieldChoices | undefined =>
-    fieldName === 'variable' && variableChoices !== undefined
-      ? {
-          label: 'Declared variable',
-          ...variableChoices,
-          onChoose: (value) => editor.setInput('variable', value),
-        }
-      : undefined;
-
-  // Re-seed the draft whenever a DIFFERENT config object arrives.
-  //
-  // Without this, applying in JSON mode and then switching back to the form
-  // would show — and apply — the form's MOUNT-TIME values over the author's
-  // JSON edit, silently reverting work with no message. Re-seeding on identity
-  // is `ParamRow`'s precedent above, and safe for the same reason: the store's
-  // `map` preserves element identity for untouched nodes, so a new `config`
-  // object arrives exactly when this node's config was replaced. The author's
-  // mode choice survives it.
-  //
-  // A render-phase set-on-prop-change, not an effect — React's derived-state
-  // pattern, which this repo's React 19 lint permits where `useEffect` + setState
-  // would not be.
-  const [syncedConfig, setSyncedConfig] = useState(config);
-  if (syncedConfig !== config) {
-    setSyncedConfig(config);
-    const seeded = seedNodeDraft(nodeType, editable, fields, draft.jsonMode);
-    setDraft(seeded);
-    setSeed(seeded);
-    setError(null);
-    // The auto-map line describes a DRAFT. A new `config` identity means that
-    // draft is gone (usually because Apply just committed it), so a notice still
-    // saying "Apply config to save" would be telling the author to do something
-    // they have already done.
-    clearAutoMapNotice();
-  }
-
-  // #996 M5 slice 4c (#1139) — a PAIRED activity (`copy`) binds two connections
-  // and two datasets instead of one connection. Read from the CATALOG, never
-  // inferred from the node: that is the executor's own rule
-  // (`executor.ts` — "a node's shape is operator input"), and a panel that
-  // inferred pairing from a stray `connectionIds` would offer a binding the
-  // dispatch would then ignore.
-  const sinkConnectionKinds = entry?.sinkConnectionKinds;
-  const datasetKinds = entry?.datasetKinds;
-  const paired = sinkConnectionKinds !== undefined;
-  const pending = useStore(store, (s) => s.pendingBindings[nodeId]);
-  const thisNode = docNodes.find((n) => n.id === nodeId);
-  // The node's COMMITTED pair wins; `pendingBindings` only ever holds the
-  // half-picked remainder (see `canvasStore.pendingBindings`).
-  const boundConnections = thisNode?.connectionIds ?? pending?.connections;
-  const boundDatasets = thisNode?.datasetIds ?? pending?.datasets;
-  // #1221 M12 slice 2 — which connection the SOURCE dataset list is narrowed by.
-  // A paired activity (`copy`) binds it on `connectionIds.source`; an UNPAIRED
-  // one (`lookup`) has no pair at all and binds the singular `connectionId`, so
-  // reading only the pair left `boundConnections?.source` permanently
-  // `undefined` there and the connection axis silently degraded to kind-only —
-  // offering every `table` dataset in the workspace, including ones on stores
-  // the node is not bound to, which slice 4a refuses at dispatch with
-  // `DATASET_CONNECTION_MISMATCH`. Falling back rather than branching on
-  // `paired`: the pair is authoritative where it exists, and `validateDoc`
-  // refuses the two fields together, so they can never disagree.
-  const sourceConnectionId = boundConnections?.source ?? thisNode?.connectionId;
-  const sourceConnection = connections.find((c) => c.id === sourceConnectionId);
-  // #1600 OR41 C8c — `datasetKinds.optionalOn`: on this kind the node may bind
-  // no dataset at all, so the Source tab asks nothing of it while none is bound.
-  // C8c-2 — the picker is still drawn there, with "— none —": a file system's
-  // Get metadata reads a path or a delimited or Excel dataset.
-  const datasetOptionalHere =
-    sourceConnection !== undefined &&
-    entry?.datasetKinds?.optionalOn?.includes(sourceConnection.kind) === true &&
-    (thisNode === undefined || !bindsSourceDataset(thisNode)) &&
-    pending?.datasets?.source === undefined;
-  // A pair the author has STARTED but not finished. It is not on the node, so it
-  // is not saved — and saying so is the point: without this the first pick would
-  // survive on screen, vanish on reload, and look like the canvas lost it.
-  const halfBound =
-    (paired && thisNode?.connectionIds === undefined && boundConnections !== undefined) ||
-    (datasetKinds !== undefined &&
-      thisNode?.datasetIds === undefined &&
-      boundDatasets !== undefined);
-
-  /**
-   * Validate a candidate settings blob against the activity's own schema.
-   *
-   * A UX PRE-CHECK, never the gate. Several activities' `configSchema` is palette
-   * metadata whose real constraints live server-side in `validateDoc`, so a clean
-   * result here does not mean the version will save — it only spares the author a
-   * round-trip to a 400 they were going to get anyway.
-   */
-  function schemaIssues(
-    candidate: Record<string, unknown>,
-  ): { message: string; paths: PropertyKey[][] } | null {
-    if (!entry) return null;
-    // #1600 C0c — an inactive activity may hold an unfinished config (ADF's
-    // placeholder use): the save gate skips it, so Apply must not refuse it.
-    // #1600 C0e — and so may one inside an inactive container.
-    if (thisNode !== undefined && switchedOffNodeIds(docNodes, docContainers).has(thisNode.id))
-      return null;
-    const check = entry.configSchema.safeParse(schemaPrecheckCandidate(candidate, fields));
-    if (check.success) return null;
-    // #1600 C12b — a required field the panel does not draw is not refused here.
-    const issues = issuesOfShownFields(entry, fields ?? [], candidate, check.error.issues);
-    if (issues.length === 0) return null;
-    return {
-      message: formatZodIssues(issues),
-      paths: issues.map((i) => i.path),
-    };
-  }
-
-  /**
-   * The stored `outputs` contract put back onto what the editor produced — and
-   * any `outputs` the author typed into the JSON dropped, because U16 owns it
-   * and this editor never showed it. Omitted when the node had none.
-   */
-  function withStoredOutputs(next: Record<string, unknown>): Record<string, unknown> {
-    const rest = withoutOutputs(next);
-    return outputs === undefined ? rest : { ...rest, outputs };
-  }
-
-  function apply() {
-    // `readConfigDraft` reads whichever draft is ON SCREEN — the one answer to
-    // "what would Apply write" that the connection and dataset forms share.
-    const drafted = readConfigDraft(editor.jsonMode, draft, editor.fields);
-    if (!drafted.ok) {
-      setError(drafted.message);
-      return;
-    }
-    // #1600 C12b — a field the panel does not draw is not written (the JSON
-    // editor shows every key, so it drops none).
-    const undrawn = editor.jsonMode
-      ? []
-      : undrawnFieldNames(entry, editor.fields, editor.inputs, editable, sourceConnection?.kind);
-    const read = {
-      config: withoutKeys(drafted.config, undrawn),
-      owned: withoutKeys(drafted.owned, undrawn),
-    };
-    // Stripped before the pre-check too: a `.strict()` schema would otherwise
-    // refuse a typed `outputs` as an unknown key the author cannot see is dropped.
-    const issues = schemaIssues(withoutOutputs(read.owned));
-    setApplyRefusal(issues);
-    if (issues) {
-      setError(issues.message);
-      return;
-    }
-    setError(null);
-    store.getState().updateNodeConfig(nodeId, withStoredOutputs(read.config));
-  }
-
-  // A call node stores its settings in `node.call`, not `node.config`, so this
-  // generic `node.config` editor cannot author it — validating the edited blob
-  // against `entry.configSchema` (`CallConfigSchema`) would always fail
-  // (`pipelineVersionId` lives in `node.call`, unseen here). #425 replaced the
-  // read-only stub that used to stand here with `CallPanel`, the dedicated editor
-  // for that blob. (The hooks above run unconditionally — this early return only
-  // skips the editor JSX.)
-  //
-  // ---- #1170 M8 slice 2 — the copy mapping's authoring aids ----
-  //
-  // Everything here reads a dataset's DECLARED columns, which §7 calls schema
-  // (1) — a mutable authoring aid. The dispatch gate deliberately reads the
-  // store's ACTUAL columns (3) instead, so none of this may ever refuse
-  // anything: it advises, and a stale declared list is a wrong warning rather
-  // than a blocked copy.
-  const mappingField = useMemo(() => autoMappableField(fields), [fields]);
-  const sourceDataset = datasets.find((d) => d.id === boundDatasets?.source);
-  const sinkDataset = datasets.find((d) => d.id === boundDatasets?.sink);
-
-  /**
-   * The draft mapping, projected exactly the way Apply will project it.
-   *
-   * `parseFieldInput` is the ONE draft→config rule (it owns "a cleared optional
-   * cell omits its key" and every per-cell kind), so going through it makes the
-   * advisory describe what Apply would actually write rather than a second
-   * reading of the same cells.
-   *
-   * The `null` branch is DEFENSIVE and unreachable for this field as it stands:
-   * `parseFieldInput` refuses only a `number` cell ("must be a number"), and the
-   * mapping element is four text/enum cells. It is kept because the cell that
-   * makes it live is one schema edit away — add a numeric cell (a batch size, a
-   * column width) and a half-typed value would otherwise reach the aids as a
-   * shape that does not exist. A test for it would assert nothing today, so
-   * there is not one.
-   */
-  // Depends on the MAPPING CELL, not on `inputs`. Every edit in the panel
-  // replaces the whole `inputs` object (`editor.setInput`) while leaving
-  // the other keys' identities intact, so keying on the object would recompute
-  // this — and the `mappedRows`/advisory chain below it — on every keystroke in
-  // an unrelated field.
-  const mappingInput = mappingField ? draft.inputs[mappingField.name] : undefined;
-  const draftMapping = useMemo(() => {
-    if (!mappingField) return null;
-    const parsed = parseFieldInput(mappingField, mappingInput ?? emptyControlValue(mappingField));
-    if (!parsed.ok || parsed.omit || !Array.isArray(parsed.value)) return null;
-    return parsed.value as readonly Record<string, unknown>[];
-  }, [mappingField, mappingInput]);
-
-  /**
-   * The draft rows that actually claim a sink column.
-   *
-   * A row whose `sink` is still blank — "Add column mapping row" inserts an empty one —
-   * names nothing yet, so counting it would report a column as written before
-   * the author has said which.
-   *
-   * The projection itself is SHARED (#1185): M9's dataset detail page reads the
-   * same advisory off a stored mapping, and two hand-written readings of one
-   * shape is the drift `copy-automap.ts` exists to prevent. `unnamed` is dropped
-   * here — this panel already shows the blank row it counts.
-   */
-  const mappedRows = useMemo(() => projectMappingRows(draftMapping ?? []).rows, [draftMapping]);
-
-  const sourceAdvisory =
-    mappingField && sourceDataset && draftMapping !== null
-      ? checkSourceDrift(
-          mappedRows,
-          sourceDataset.columns.map((c) => c.name),
-        )
-      : null;
-  const sinkAdvisory =
-    mappingField && sinkDataset && draftMapping !== null
-      ? checkSinkCoverage(mappedRows, sinkDataset.columns)
-      : null;
-  // The two sides are deliberately asymmetric on an EMPTY mapping.
-  // `checkSourceDrift` reports nothing unmapped for one (listing every source
-  // column would bury `.min(1)`'s refusal under a warning about its
-  // consequence), while the sink side still names its NOT NULL columns —
-  // because those are what makes the copy unrunnable, and they are exactly what
-  // the author needs to see before pressing Auto-map.
-  const { required: requiredUnwritten, optional: optionalUnwritten } = splitUnwritten(
-    sinkAdvisory?.notWritten ?? [],
-  );
-
-  // #1694 OR42 item 4 — why Auto-map is off, as a short state beside it, not a
-  // sentence. It names the side that is missing, and is the button's
-  // description too.
-  const autoMapBlocked =
-    sourceDataset === undefined && sinkDataset === undefined
-      ? 'No datasets bound'
-      : sourceDataset === undefined
-        ? 'No source dataset'
-        : sinkDataset === undefined
-          ? 'No sink dataset'
-          : draftMapping === null
-            ? 'Mapping row unfinished'
-            : null;
-
-  function runAutoMap() {
-    if (!mappingField || !sourceDataset || !sinkDataset || draftMapping === null) return;
-    // Three distinct no-op outcomes, named apart. `columns: []` is a
-    // DELIBERATELY authorable state ("this table has none"), so collapsing it
-    // into "nothing matched" would send the author looking at their column
-    // names when the answer is that a dataset declares no columns at all.
-    if (sourceDataset.columns.length === 0 || sinkDataset.columns.length === 0) {
-      showAutoMapNotice(
-        sourceDataset.columns.length === 0
-          ? `${sourceDataset.name} declares no columns, so there is nothing to map from.`
-          : `${sinkDataset.name} declares no columns, so there is nothing to map to.`,
-      );
-      return;
-    }
-    const result = autoMapMapping(
-      sourceDataset.columns,
-      sinkDataset.columns,
-      mappedRows.map((r) => r.sink),
-    );
-    if (result.rows.length === 0) {
-      // The draft is left ALONE, not cleared: a press that matches nothing must
-      // not cost the author the rows they wrote by hand.
-      showAutoMapNotice(`No new columns matched.${describeSkips(result)}`);
-      return;
-    }
-    const rendered = formatFieldValue(mappingField, [...draftMapping, ...result.rows]);
-    if (!rendered.ok) {
-      // Unreachable for rows this module built — but that refusal is the
-      // property that keeps the button honest if the mapping element ever
-      // changes shape, so it is reported rather than swallowed.
-      setError(`Auto-map could not fill the mapping: ${rendered.reason}`);
-      return;
-    }
-    // Into the DRAFT, never `updateNodeConfig`: the author reviews the rows and
-    // commits them with Apply, which is what puts them through `schemaIssues`.
-    // `ExpressionPicker` writes a computed value the same way.
-    editor.setInput(mappingField.name, rendered.value);
-    showAutoMapNotice(
-      `Mapped ${result.rows.length} column${result.rows.length === 1 ? '' : 's'}.` +
-        `${describeSkips(result)} Apply to save.`,
-    );
-  }
-
-  /**
-   * #1477 OR29 — the tabs after "General", as the catalog declares them. One
-   * resolved list read by the tab strip, the tab bodies and the landing choice.
-   */
-  const typeTabs = useMemo(() => nodeTypeTabs(entry, fields ?? []), [entry, fields]);
-  const landing = typeTabs[0].key;
-  const offered = (key: NodeTab | undefined): key is NodeTab =>
-    key !== undefined && (key === 'general' || typeTabs.some((t) => t.key === key));
-  // The lifted choice is honoured when THIS node has that tab, and otherwise the
-  // node opens on its first type tab — without writing the store, so the choice
-  // survives a visit to a node that lacks it (Copy's Mapping, an HTTP node, back
-  // to Copy: Mapping again). The local copy keeps a panel rendered without a
-  // host (a unit test) switching tabs, and tells the JSON editor which tab it is on.
-  const [ownTab, setOwnTab] = useState<NodeTab>(() => (offered(tab) ? tab : landing));
-  const currentTab: NodeTab = offered(tab) ? tab : offered(ownTab) ? ownTab : landing;
-  const chooseTab = (next: NodeTab) => {
-    setOwnTab(next);
-    onTab?.(next);
-  };
-
-  // #1477 OR29 — each tab label's status: its problems (the validator's, and a
-  // refused Apply's), an edit not yet on the node, or its required settings filled.
-  // Gated on `dirty`, which already discounts a switch between fields and JSON.
-  // Half-typed JSON cannot be pinned to a key, and marking whichever tab shows
-  // the JSON would move the mark as the author changes tab, so no tab is.
-  const changedKeys = useMemo(
-    () => (dirty ? changedConfigKeys(draft, seed, fieldsFor, forcedJson) : 'unreadable'),
-    [dirty, draft, seed, fieldsFor, forcedJson],
-  );
-  const pendingFields: ReadonlySet<string> = changedKeys === 'unreadable' ? new Set() : changedKeys;
-  // A half-picked pair is on screen but not on the node (`halfBound`).
-  const pendingSlots = new Set<ActivityBindingSlot>();
-  if (thisNode?.connectionIds === undefined) {
-    if (pending?.connections?.source !== undefined) pendingSlots.add('sourceConnection');
-    if (pending?.connections?.sink !== undefined) pendingSlots.add('sinkConnection');
-    if (pending?.connections?.log !== undefined) pendingSlots.add('logConnection');
-  }
-  if (thisNode?.datasetIds === undefined) {
-    if (pending?.datasets?.source !== undefined) pendingSlots.add('sourceDataset');
-    if (pending?.datasets?.sink !== undefined) pendingSlots.add('sinkDataset');
-  }
-  const boundSlots = new Set<ActivityBindingSlot>();
-  if (connectionId !== undefined) boundSlots.add('connection');
-  if (thisNode?.connectionIds?.source !== undefined) boundSlots.add('sourceConnection');
-  if (thisNode?.connectionIds?.sink !== undefined) boundSlots.add('sinkConnection');
-  if (thisNode?.connectionIds?.log !== undefined) boundSlots.add('logConnection');
-  // #1600 C1q — an inline source binds the source end as a saved one does.
-  if (thisNode?.datasetIds?.source !== undefined || thisNode?.inlineDatasets !== undefined) {
-    boundSlots.add('sourceDataset');
-  }
-  if (thisNode?.datasetIds?.sink !== undefined) boundSlots.add('sinkDataset');
-  // #1600 OR41 C8c — a source dataset optional on the bound kind (Get metadata
-  // on a file system) asks nothing of the Source tab while none is bound.
-  if (datasetOptionalHere) boundSlots.add('sourceDataset');
-  const refusalPaths =
-    applyRefusal !== null && applyRefusal.message === error ? applyRefusal.paths : [];
-  // #1600 OR41 C6c-1a — the log connection is asked for only while the log is
-  // written to a folder (or one is bound), so otherwise it marks Settings
-  // neither complete nor incomplete.
-  const logConnectionAsked = editable['logTo'] === 'folder' || boundConnections?.log !== undefined;
-  const statusTabs = logConnectionAsked
-    ? typeTabs
-    : typeTabs.map((t) => ({ ...t, bindings: t.bindings.filter((b) => b !== 'logConnection') }));
-  const statuses = tabStatuses({
-    nodeId,
-    tabs: statusTabs,
-    issues: attributed.map((issue) => issue.raw),
-    applyIssues: refusalPaths,
-    pendingFields,
-    pendingSlots,
-    config: editable,
-    boundSlots,
-  });
-  const errorLead = refusalLead(typeTabs, refusalPaths, currentTab);
-
-  function revert() {
-    const seeded = seedNodeDraft(nodeType, editable, fields, draft.jsonMode);
-    setDraft(seeded);
-    setSeed(seeded);
-    setError(null);
-    clearAutoMapNotice();
-  }
-
-  /**
-   * #1477 slice 5b — one connection slot's picker. The slot's refusal reason is
-   * worked out once and given to both the picker and its ＋ New, so the gallery
-   * disables exactly the kinds the picker does. Picking and creating bind the
-   * same way.
-   */
-  function connectionPicker(
-    label: string,
-    value: string | undefined,
-    accepted: readonly ConnectionKind[],
-    side: ConnectionSlotSide,
-    bind: (connectionId: string | undefined) => void,
-  ) {
-    const disabledReason = connectionSlotReason(
-      accepted,
-      activityModeTitle(nodeType, entry?.title ?? nodeType),
-      side,
-    );
-    return (
-      <ConnectionPicker
-        label={label}
-        value={value}
-        connections={connections}
-        disabledReason={disabledReason}
-        onPick={bind}
-        onEdit={
-          onConnectionColumn === undefined
-            ? undefined
-            : (connectionId, opener) =>
-                onConnectionColumn({ mode: 'edit', connectionId, disabledReason }, opener)
-        }
-        onNew={
-          onConnectionColumn === undefined
-            ? undefined
-            : (opener) =>
-                onConnectionColumn(
-                  {
-                    mode: 'new',
-                    disabledReason,
-                    // The activity can be deleted while the column is open.
-                    bind: (connectionId) => {
-                      if (!store.getState().nodes.some((n) => n.id === nodeId)) return false;
-                      bind(connectionId);
-                      return true;
-                    },
-                  },
-                  opener,
-                )
-        }
-      />
-    );
-  }
-
-  /**
-   * #1477 — one binding slot's controls. Each slot sits on exactly one tab (the
-   * catalog says which), and carries its own overrides with it.
-   */
-  function bindingControls(slot: ActivityBindingSlot) {
-    if (entry === undefined) return null;
-    switch (slot) {
-      case 'connection':
-        return (
-          <Fragment key={slot}>
-            {connectionPicker('Connection', connectionId, entry.connectionKinds, 'single', (id) =>
-              store.getState().setNodeConnection(nodeId, id),
-            )}
-            {thisNode?.connectionId !== undefined && (
-              <ParamOverridesEditor
-                legend="Connection overrides"
-                noun="connection"
-                resource={overrideResourceFor(
-                  connections,
-                  thisNode.connectionId,
-                  connectionOverrideResource,
-                )}
-                value={thisNode.connectionParams}
-                onChange={(next, key) =>
-                  store.getState().setNodeParamOverrides(nodeId, 'connection', next, key)
-                }
-                picker={picker}
-                place={(n, key, v) => ({
-                  ...n,
-                  connectionParams: { ...n.connectionParams, [key]: v },
-                })}
-              />
-            )}
-          </Fragment>
-        );
-      case 'sourceConnection':
-        return (
-          <Fragment key={slot}>
-            {connectionPicker(
-              'Source connection',
-              boundConnections?.source,
-              entry.connectionKinds,
-              'source',
-              (id) => store.getState().setNodeBindingEnd(nodeId, 'connections', 'source', id),
-            )}
-          </Fragment>
-        );
-      case 'logConnection': {
-        // #1600 OR41 C6c-1a — the session log's own connection (ADF's
-        // `logLocationSettings`), drawn before the Log folder it holds.
-        const logKinds = entry.logConnectionKinds;
-        return logKinds === undefined ? null : (
-          <Fragment key={slot}>
-            {connectionPicker('Log connection', boundConnections?.log, logKinds, 'log', (id) =>
-              store.getState().setNodeBindingEnd(nodeId, 'connections', 'log', id),
-            )}
-          </Fragment>
-        );
-      }
-      case 'sinkConnection':
-        return sinkConnectionKinds === undefined ? null : (
-          <Fragment key={slot}>
-            {connectionPicker(
-              'Sink connection',
-              boundConnections?.sink,
-              sinkConnectionKinds,
-              'sink',
-              (id) => store.getState().setNodeBindingEnd(nodeId, 'connections', 'sink', id),
-            )}
-          </Fragment>
-        );
-      case 'sourceDataset': {
-        if (datasetKinds === undefined) return null;
-        const saved = (
-          <>
-            {/* #1139 — the dataset ADDRESSES within those stores. Narrowed by the
-                connection bound to the SAME end as well as by kind: slice 4a
-                refuses a node/dataset connection disagreement at dispatch
-                (`DATASET_CONNECTION_MISMATCH`), so an unnarrowed list would offer
-                bindings that cannot run. */}
-            <BindingSelect
-              label="Source dataset"
-              value={boundDatasets?.source}
-              options={eligibleForBinding(
-                datasets,
-                (d) =>
-                  datasetKinds.source.includes(d.kind) &&
-                  (sourceConnectionId === undefined || d.connectionId === sourceConnectionId),
-                boundDatasets?.source,
-              ).map((d) => ({ id: d.id, label: datasetOptionLabel(d) }))}
-              onPick={(id) => store.getState().setNodeBindingEnd(nodeId, 'datasets', 'source', id)}
-            />
-            <DatasetOverrides
-              store={store}
-              node={thisNode}
-              side="source"
-              datasets={datasets}
-              picker={picker}
-            />
-          </>
-        );
-        return (
-          <Fragment key={slot}>
-            {/* #1600 C1q-b — a database source's Use Saved dataset · Table · Query. */}
-            {thisNode === undefined ? (
-              saved
-            ) : (
-              <InlineSourceEditor
-                store={store}
-                node={thisNode}
-                sourceKinds={datasetKinds.source}
-                connectionKind={sourceConnection?.kind}
-                connectionId={sourceConnection?.id}
-                picker={picker}
-                saved={saved}
-              />
-            )}
-          </Fragment>
-        );
-      }
-      case 'sinkDataset':
-        return datasetKinds?.sink === undefined ? null : (
-          <Fragment key={slot}>
-            <BindingSelect
-              label="Sink dataset"
-              value={boundDatasets?.sink}
-              options={eligibleForBinding(
-                datasets,
-                (d) =>
-                  (datasetKinds.sink ?? []).includes(d.kind) &&
-                  (boundConnections?.sink === undefined ||
-                    d.connectionId === boundConnections.sink),
-                boundDatasets?.sink,
-              ).map((d) => ({ id: d.id, label: datasetOptionLabel(d) }))}
-              onPick={(id) => store.getState().setNodeBindingEnd(nodeId, 'datasets', 'sink', id)}
-            />
-
-            <DatasetOverrides
-              store={store}
-              node={thisNode}
-              side="sink"
-              datasets={datasets}
-              picker={picker}
-            />
-          </Fragment>
-        );
-    }
-  }
-
-  /**
-   * A type tab's body: its bindings, then its fields. In JSON mode the WHOLE
-   * config is one document, so it is shown on the tab the author is on — and
-   * only there, so one textarea is ever mounted.
-   */
-  function typeTabContent(t: (typeof typeTabs)[number]) {
-    // On General (no config of its own) the JSON sits on the landing tab, so a
-    // forced JSON editor is never mounted nowhere.
-    const showConfig = editor.jsonMode
-      ? t.key === (currentTab === 'general' ? landing : currentTab)
-      : t.fields.length > 0 || t.bindings.length === 0;
-    const holdsMapping = mappingField !== null && t.fields.some((f) => f === mappingField);
-    const shownFields = applicableFieldNames(
-      entry,
-      t.fields.map((f) => f.name),
-      fields ?? [],
-      editor.inputs,
-      editable,
-      sourceConnection?.kind,
-    );
-    // #1600 OR41 C6c-1a — the log connection sits before the Log folder field,
-    // drawn while the folder is. In JSON mode, or bound while the folder is not
-    // drawn (Write to changed back to Run log), it is drawn with the tab's other
-    // bindings instead, so it can always be seen and cleared.
-    const logInline = !editor.jsonMode && shownFields.includes('logFolder');
-    const topBindings = t.bindings.filter(
-      (slot) =>
-        slot !== 'logConnection' ||
-        (!logInline && (editor.jsonMode || boundConnections?.log !== undefined)),
-    );
-    return (
-      <>
-        {topBindings.map((slot) => bindingControls(slot))}
-        {t.bindings.length > 0 && (
-          <>
-            {/* On every tab holding a binding: a pair is half-picked from either end. */}
-            {halfBound && (
-              <p className="contract-advisory" role="status">
-                Both ends of a binding are needed — a half-bound pair is not saved.
-              </p>
-            )}
-            {/* A `copy` node that arrived by import or an API seed can carry a
-                stray singular `connectionId`. The paired pickers cannot clear it,
-                and `validateDoc` refuses the two together — so without this the
-                doc would be unsaveable with no affordance to repair it. */}
-            {(t.bindings.includes('sourceConnection') || t.bindings.includes('sinkConnection')) && (
-              <>
-                {paired && connectionId !== undefined && (
-                  <p className="contract-advisory">
-                    This node also carries a single-connection binding, which a paired activity may
-                    not have.{' '}
-                    <button
-                      type="button"
-                      onClick={() => store.getState().setNodeConnection(nodeId, undefined)}
-                    >
-                      Clear it
-                    </button>
-                  </p>
-                )}
-              </>
-            )}
-          </>
-        )}
-        {showConfig && (
-          <ConfigEditor
-            editor={editor}
-            kindLabel={activityModeTitle(nodeType, entry?.title ?? nodeType)}
-            className="contract-section"
-            maxRows={10}
-            advisory={null}
-            picker={picker}
-            choicesFor={choicesFor}
-            emptyHint="No settings"
-            fieldNames={shownFields}
-            fieldBefore={(name) =>
-              logInline && name === 'logFolder' ? bindingControls('logConnection') : undefined
-            }
-            fieldControl={(field, value, onChange) =>
-              /* #1600 OR41 C10c — a Script's blocks as blocks, not a row table. */
-              nodeType === SCRIPT_ACTIVITY_TYPE && field.name === 'blocks' ? (
-                <ScriptBlocksEditor
-                  field={field}
-                  rows={isRowList(value) ? value : []}
-                  onChange={onChange}
-                  picker={picker}
-                  dialect={sqlDialectOf(sourceConnection?.kind)}
-                />
-              ) : undefined
-            }
-            optionsFor={(field) =>
-              offeredFieldOptions(entry, field, sourceConnection?.kind, editor.inputs[field.name])
-            }
-            toolbar={false}
-            fieldActions={(name) =>
-              /* #1694 OR42 — Auto-map in the mapping list's own toolbar, beside
-                 its Add, above the rows (ADF's *Import schemas*), and what its
-                 warnings rest on behind its `?` rather than in a paragraph. */
-              holdsMapping && name === mappingField?.name ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={runAutoMap}
-                    disabled={autoMapBlocked !== null}
-                    aria-describedby={
-                      autoMapBlocked === null
-                        ? `${nodeId}-automap-about`
-                        : `${nodeId}-automap-blocked ${nodeId}-automap-about`
-                    }
-                  >
-                    Auto-map columns
-                  </button>
-                  <AboutHelp name="Auto-map columns" noteId={`${nodeId}-automap-about`}>
-                    Maps each sink column to the source column of the same name. It and the warnings
-                    below read each dataset&rsquo;s declared columns, which can be out of date; the
-                    copy is checked against the store itself when it runs.
-                  </AboutHelp>
-                </>
-              ) : undefined
-            }
-            fieldModeExtra={
-              /* #1170 M8 slice 2 — Auto-map (§6.3) and §13's explicit *unmapped*
-                 state, on the tab that holds the mapping. After the derived
-                 controls, never inside them: that loop is the generic U7
-                 renderer. A field-mode extra because it describes the FORM
-                 draft, which the author is not editing in JSON mode. */
-              holdsMapping && (
-                /* A declared column list is an authoring aid and can be stale, so
-                   every line here is a warning and none of them is a refusal. The
-                   gate reads the store's ACTUAL columns at dispatch. */
-                <div className="contract-section">
-                  {autoMapBlocked !== null && (
-                    <p id={`${nodeId}-automap-blocked`} className="page-hint">
-                      {autoMapBlocked}
-                    </p>
-                  )}
-                  {autoMapNotice !== null && (
-                    <p className="contract-advisory" role="status">
-                      {autoMapNotice}
-                    </p>
-                  )}
-                  {/* NOT a live region, deliberately, though it sits beside one that is.
-                  This is recomputed STATE rather than the outcome of a gesture, and
-                  it changes on every keystroke in a mapping cell — announced, it
-                  would talk over the author continuously and collide with the
-                  notice above (#960's two-live-regions failure). It is plain
-                  visible text, always present, read on demand. */}
-                  {requiredUnwritten.length > 0 && (
-                    <p className="contract-advisory">
-                      The sink requires a value for{' '}
-                      {requiredUnwritten.map((c) => c.name).join(', ')}, and nothing writes{' '}
-                      {requiredUnwritten.length === 1 ? 'it' : 'them'} — the copy cannot succeed
-                      until every one is mapped.
-                    </p>
-                  )}
-                  {optionalUnwritten.length > 0 && (
-                    <p className="contract-advisory">
-                      Not copied: {optionalUnwritten.map((c) => c.name).join(', ')}.
-                    </p>
-                  )}
-                  {sinkAdvisory !== null &&
-                    sinkAdvisory.duplicateWrites.map((pair) => (
-                      <p className="contract-advisory" key={`${pair.first}/${pair.second}`}>
-                        {pair.first} and {pair.second} differ only by case, so both write the same
-                        sink column — the store refuses that when the copy runs.
-                      </p>
-                    ))}
-                  {sinkAdvisory !== null && sinkAdvisory.undeclared.length > 0 && (
-                    <p className="contract-advisory">
-                      {sinkAdvisory.undeclared.join(', ')}{' '}
-                      {sinkAdvisory.undeclared.length === 1 ? 'is' : 'are'} not declared by the sink
-                      dataset.
-                    </p>
-                  )}
-                  {sourceAdvisory !== null && sourceAdvisory.unmapped.length > 0 && (
-                    <p className="contract-advisory">
-                      Not read from the source: {sourceAdvisory.unmapped.join(', ')}.
-                    </p>
-                  )}
-                  {sourceAdvisory !== null && sourceAdvisory.missing.length > 0 && (
-                    <p className="contract-advisory">
-                      {sourceAdvisory.missing.join(', ')}{' '}
-                      {sourceAdvisory.missing.length === 1 ? 'is' : 'are'} not declared by the
-                      source dataset.
-                    </p>
-                  )}
-                  {sourceAdvisory !== null && sourceAdvisory.ambiguous.length > 0 && (
-                    <p className="contract-advisory">
-                      {sourceAdvisory.ambiguous.join(', ')} match more than one source column
-                      case-insensitively — name the column exactly.
-                    </p>
-                  )}
-                </div>
-              )
-            }
-          />
-        )}
-      </>
-    );
-  }
-
-  /**
-   * #1477 OR29 — the panel's one header row, pinned with the tab strip: what the
-   * node is, and the acts on the whole node. The description is behind a `?`
-   * (labels, not prose); the type id stays visible, as the one place it shows.
-   *
-   * #1694 OR42 — the draft's acts (JSON toggle, Revert, Apply) are compact and
-   * show only on a tab that holds the draft: General writes straight to the
-   * store (`NodeGeneral`), so there they would commit nothing. Apply stays an
-   * explicit act on the config tabs — it runs the `configSchema` pre-check and
-   * lands as one undo step; applying every keystroke would put half-typed
-   * configs in the store and the undo stack, and JSON needs a commit anyway.
-   * Another tab's unapplied edit shows as that tab's pending mark.
-   */
-  function header(configDraft: boolean) {
-    const editActs = configDraft && currentTab !== 'general';
-    return (
-      <>
-        <PanelHeader
-          name={nodeName}
-          type={nodeType}
-          about={
-            entry === undefined
-              ? undefined
-              : {
-                  title: entry.title,
-                  noteId: `${nodeId}-about`,
-                  body: entry.description,
-                  docsUrl: entry.docsUrl,
-                  guidePath: activityHelpPath(nodeType),
-                }
-          }
-        >
-          {editActs && (
-            <>
-              {editor.canToggle && (
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={editor.jsonMode ? 'Edit as fields' : 'Edit as JSON'}
-                  title={editor.jsonMode ? 'Edit as fields' : 'Edit as JSON'}
-                  onClick={editor.toggleMode}
-                >
-                  {editor.jsonMode ? (
-                    <FormRegular aria-hidden="true" />
-                  ) : (
-                    <BracesRegular aria-hidden="true" />
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Revert"
-                onClick={revert}
-                disabled={!dirty}
-                title="Revert: discard the setting edits not yet applied, on every tab"
-              >
-                <ArrowResetRegular aria-hidden="true" />
-              </button>
-              {/* The name keeps "config": what it applies, and what the
-                    notices and tests call it; the face is the short verb. */}
-              <button
-                type="button"
-                className="primary"
-                aria-label="Apply config"
-                title="Apply config"
-                onClick={apply}
-              >
-                Apply
-              </button>
-            </>
-          )}
-          {/* U21 — Duplicate acts on the node as SAVED into the store, not on
-                  the unapplied draft: the copy carries the config Apply last
-                  wrote. Ungated, like Delete — what #907 gated is the SAVE of an
-                  archived pipeline, which the server refuses. */}
-          <RowMoreMenu
-            name={nodeName}
-            label="More node actions"
-            actions={[
-              {
-                label: 'Duplicate node',
-                onSelect: () => store.getState().duplicateNode(nodeId),
-              },
-              /* #1694 OR42 — the node's own switch, as the canvas's right-click
-                   Deactivate is the selection's: the General tab no longer
-                   carries the state. Ungated, like Duplicate and Delete. */
-              {
-                label: nodeInactive ? 'Activate node' : 'Deactivate node',
-                onSelect: () => {
-                  // Read at the click, not at render: an undo while the menu
-                  // was open must not turn Activate into a second Deactivate.
-                  const st = store.getState();
-                  const now = st.nodes.find((n) => n.id === nodeId);
-                  if (now !== undefined) st.setNodesInactive([nodeId], !isInactive(now));
-                },
-              },
-            ]}
-            destructive={{
-              label: 'Delete node',
-              onSelect: () => store.getState().deleteNode(nodeId),
-            }}
-          />
-        </PanelHeader>
-        {/* Under the header, so Apply's refusal shows on every tab Apply is on. */}
-        {editActs && error && (
-          <p className="error property-panel__error" role="alert">
-            {errorLead}
-            {error}
-          </p>
-        )}
-      </>
-    );
-  }
-
-  // #953 — routed on `authorsCallBlob`, not on the type alone. `Node.call` is an
-  // optional discriminant valid on a node of any type, so a doc carrying the
-  // literal `type: 'call_pipeline'` (reachable by import or an API seed) used to
-  // land on the generic form instead. `authorsCallBlob` is the shared reading of
-  // what actually dispatches the node, so this cannot drift from the reducer.
-  if (authorsCallBlob({ type: nodeType, call })) {
-    return (
-      <section className="property-panel" aria-label="Properties">
-        <PanelTabs
-          label="Activity properties"
-          header={header(false)}
-          selected={currentTab === 'general' ? 'general' : 'settings'}
-          onSelect={chooseTab}
-          tabs={[
-            {
-              key: 'general',
-              label: 'General',
-              status: tabStatusMark(statuses.get('general')),
-              content: (
-                // #1312 — policy: retry applies to a call, and a secure flag is
-                // refused on one, which is explained only if the section is here.
-                <NodeGeneral store={store} nodeId={nodeId} />
-              ),
-            },
-            {
-              key: 'settings',
-              label: 'Settings',
-              content: (
-                <>
-                  {/* `CallPanel` heads its own parts ("Call target", "Parameters")
-                      and applies them itself ("Apply call"), so the header has no Apply, Revert or JSON toggle here, only its ⋯. */}
-                  <CallPanel store={store} nodeId={nodeId} call={call} picker={picker} />
-                </>
-              ),
-            },
-          ]}
-        />
-        {/* #1393 — AFTER the fields, not above them: an issue arriving must not push
-            the control being edited out from under the pointer. */}
-        <SubjectIssues issues={ownIssues} listedElsewhere={policyElsewhere} />
-      </section>
-    );
-  }
-
-  return (
-    <section className="property-panel" aria-label="Properties">
-      {/* #852 / #1477 — ADF's split: how the activity RUNS (retry, timeout,
-          secure input/output) under General, then what it DOES under the tabs
-          its catalog entry declares. The node opens on its first type tab, where
-          its required settings are. */}
-      <PanelTabs
-        label="Activity properties"
-        header={header(true)}
-        selected={currentTab}
-        onSelect={chooseTab}
-        tabs={[
-          {
-            key: 'general',
-            label: 'General',
-            status: tabStatusMark(statuses.get('general')),
-            content: <NodeGeneral store={store} nodeId={nodeId} picker={picker} />,
-          },
-          ...typeTabs.map((t) => ({
-            key: t.key,
-            label: t.label,
-            status: tabStatusMark(statuses.get(t.key)),
-            content: typeTabContent(t),
-          })),
-        ]}
-      />
-      {/* #1393 — AFTER the fields, not above them: an issue arriving must not push
-          the control being edited out from under the pointer. The Problems column
-          beside the panel lists it too. */}
-      <SubjectIssues issues={ownIssues} listedElsewhere={policyElsewhere} />
-    </section>
-  );
-}
-
-/** #1600 C12b — `config` without `keys`. */
-function withoutKeys(
-  config: Record<string, unknown>,
-  keys: readonly string[],
-): Record<string, unknown> {
-  if (keys.length === 0) return config;
-  const out = { ...config };
-  for (const k of keys) delete out[k];
-  return out;
 }

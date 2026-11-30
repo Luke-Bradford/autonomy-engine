@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PipelineVersionSchema, type Edge, type Node } from '@autonomy-studio/shared';
-import { EdgePanel } from './PipelineCanvas';
+import { EdgePanel } from './EdgePanel';
 import { createCanvasStore } from './canvasStore';
 
 const node = (id: string, type: string, config: Record<string, unknown> = {}): Node => ({

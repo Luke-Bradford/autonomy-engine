@@ -8,7 +8,7 @@ import {
   type Connection,
   type ConnectionKind,
 } from '@autonomy-studio/shared';
-import { NodePanel } from './PipelineCanvas';
+import { NodePanel } from './NodePanel';
 import { createCanvasStore } from './canvasStore';
 import { configFieldTitle, deriveConfigFields, rowTitle } from './configForm';
 import { labelProblem } from '../../testing/sentenceCase';

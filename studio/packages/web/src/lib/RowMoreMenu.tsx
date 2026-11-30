@@ -56,7 +56,7 @@ interface RowMoreMenuProps {
 /**
  * #1397 OR6: a row's less common actions, in one `⋯` menu.
  *
- * It is built like the editor header's menu (`PipelineCanvas.tsx`). That menu
+ * It is built like the editor header's menu (`EditorMoreMenu.tsx`). That menu
  * stays separate because it has no destructive item and gives a reason under
  * each disabled entry. This one uses Fluent's default body portal, because
  * the resource pane clips its own overflow and the U0 spike forbids

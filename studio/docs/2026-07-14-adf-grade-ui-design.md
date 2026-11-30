@@ -987,7 +987,7 @@ condition the edge's SOURCE can really emit.
 | Declared branch labels (SSOT) | `shared` `engine/params.ts` — `declaredBranchesOf`, now exported |
 | Edge identity (SSOT) | `shared` `engine/reduce.ts` — `stableEdgeKey`, now exported |
 | Retype action | `pages/pipeline/canvasStore.ts` — `updateEdgeCondition` |
-| The picker | `pages/pipeline/PipelineCanvas.tsx` — `EdgePanel` (exported) |
+| The picker | `pages/pipeline/EdgePanel.tsx` — `EdgePanel` |
 | Colours | `index.css` — `.edge-variant-*` → `--edge-color`; new `--branch` palette var |
 | Browser coverage | `e2e/edge-typing.spec.ts`, `e2e/support/canvasGraph.ts` |
 
@@ -1513,7 +1513,7 @@ resolve and a trigger had nothing typed to bind its values to. Closed here for P
 |---|---|
 | Name gate, field parse/format, `withRequired` | `pages/pipeline/paramRules.ts` |
 | `params`/`outputs` working state + add/update/remove actions | `pages/pipeline/canvasStore.ts` |
-| `PipelinePanel` / `ParamRow` / `OutputRow` | `pages/pipeline/PipelineCanvas.tsx` |
+| `PipelinePanel` / `ParamRow` / `OutputRow` | `pages/pipeline/PipelinePanel.tsx`; the rows in `ContractEditor.tsx` |
 | Card + checkbox styling | `index.css` — `.contract-section`, `.contract-row`, `.contract-check` |
 | Browser coverage | `e2e/params-authoring.spec.ts` |
 

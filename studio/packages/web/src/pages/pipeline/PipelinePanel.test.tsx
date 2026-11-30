@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PipelineVersionSchema, type PipelineVersion } from '@autonomy-studio/shared';
-import { PipelinePanel } from './PipelineCanvas';
+import { PipelinePanel } from './PipelinePanel';
 import { createCanvasStore } from './canvasStore';
 import { FORM_SECTION_HINTS } from '../../lib/form/sectionHints';
 import { labelProblem } from '../../testing/sentenceCase';
