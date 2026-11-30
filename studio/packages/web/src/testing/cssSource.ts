@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * Test-only helpers for asserting against CSS SOURCE TEXT.
@@ -18,6 +19,30 @@ import { readFileSync } from 'node:fs';
 /** Read a stylesheet and strip block comments, so prose mentioning `#fff` never trips a guard. */
 export function readCssSource(path: string): string {
   return readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+/** The app's stylesheet entry, from `src/`: only `@import`s of the `styles/` sheets (#1398). */
+export const APP_STYLESHEET = 'index.css';
+
+const SRC = join(import.meta.dirname, '..');
+
+/**
+ * Every sheet `index.css` imports, in its cascade order, each read as
+ * {@link readCssSource} reads one. `file` is the path from `src/`.
+ */
+export function appSheets(): { file: string; css: string }[] {
+  const entry = readCssSource(join(SRC, APP_STYLESHEET));
+  return [...entry.matchAll(/@import\s+'\.\/([^']+)'\s*;/g)].map(([, file = '']) => ({
+    file,
+    css: readCssSource(join(SRC, file)),
+  }));
+}
+
+/** All the app's feature sheets as one text, in cascade order (what the browser receives). */
+export function readAppStyles(): string {
+  return appSheets()
+    .map(({ css }) => css)
+    .join('\n');
 }
 
 /**

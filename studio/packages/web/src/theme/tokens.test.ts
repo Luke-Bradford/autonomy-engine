@@ -1,6 +1,13 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { customProps, literalDeclarations, readCssSource, ruleBody } from '../testing/cssSource';
+import {
+  appSheets,
+  customProps,
+  literalDeclarations,
+  readAppStyles,
+  readCssSource,
+  ruleBody,
+} from '../testing/cssSource';
 
 /**
  * #1594 OR40 S1 — the design tokens are the one source of truth for type,
@@ -14,7 +21,7 @@ const dir = import.meta.dirname;
 const tokens = readCssSource(join(dir, 'tokens.css'));
 const sheets = {
   'theme/tokens.css': tokens,
-  'index.css': readCssSource(join(dir, '..', 'index.css')),
+  ...Object.fromEntries(appSheets().map(({ file, css }) => [file, css])),
   'theme/xyThemeBridge.css': readCssSource(join(dir, 'xyThemeBridge.css')),
 };
 
@@ -150,7 +157,7 @@ describe('design tokens', () => {
    * leaves the page blank past it. Its shimmer stops under reduced motion.
    */
   it('shows a skeleton after the skeleton delay, and stills it under reduced motion', () => {
-    const index = sheets['index.css'];
+    const index = readAppStyles();
     expect(compact.get('--skeleton-delay')).toBe('100ms');
     expect(ruleBody(index, '.skeleton')).toMatch(/animation:[^;]*var\(--skeleton-delay\)/);
     const reduced = [

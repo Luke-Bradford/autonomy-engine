@@ -14,7 +14,7 @@ import {
 } from '@autonomy-studio/shared';
 import { HUBS } from '../shell/hubs';
 import { APP_TITLE } from '../shell/routeHandle';
-import { readCssSource } from './cssSource';
+import { appSheets, readCssSource } from './cssSource';
 import { labelProblem, sentenceCaseProblem } from './sentenceCase';
 
 /**
@@ -75,9 +75,10 @@ describe('UI names are sentence case', () => {
 
 describe('no stylesheet capitalises text', () => {
   const src = join(import.meta.dirname, '..');
-  const sheets = ['index.css', ...readdirSync(join(src, 'theme')).map((f) => `theme/${f}`)].filter(
-    (f) => f.endsWith('.css'),
-  );
+  const sheets = [
+    ...appSheets().map(({ file }) => file),
+    ...readdirSync(join(src, 'theme')).map((f) => `theme/${f}`),
+  ].filter((f) => f.endsWith('.css'));
 
   it.each(sheets)('%s sets no capitalising text-transform', (sheet) => {
     expect(readCssSource(join(src, sheet))).not.toMatch(

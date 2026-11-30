@@ -1,0 +1,651 @@
+/* Run detail: webhook secrets, external waits, node details, the status pills, run facts and the run graph's tones. */
+
+/* One-time reveal of a freshly-minted webhook secret, and (#901) the in-place
+   editor for completing a wait. Both expand ONE list item into a thing to act on,
+   and both can be open at once, so they share the card rather than each having a
+   near-identical one. */
+.secret-reveal,
+.external-wait-complete {
+  padding: var(--space-3);
+  background: var(--panel);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-surface);
+  max-width: 640px;
+  /* #1594 OR40 S6t — a column at the scale's gap, so its paragraphs need no
+     margin of their own (the browser's 1em is off the 4px scale). */
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.secret-reveal > p,
+.external-wait-complete > p {
+  margin: 0;
+}
+
+/* Dismiss and Hide callback URL keep their own width rather than stretching.
+   No margin: on the Triggers page the page header's margin is above it and the
+   table's own margin below. */
+.secret-reveal {
+  align-items: flex-start;
+}
+
+.secret-reveal code {
+  word-break: break-all;
+}
+
+/* #900 — the run monitor's pending external waits. A list because it genuinely is
+   one (a run can park several nodes on callbacks at once), but unbulleted: each
+   item is a stacked block of prose, a reveal control and — once asked for — a
+   `.secret-reveal`, which reads as a card rather than as a bullet. */
+.external-waits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* #1594 OR40 S6t — each wait's parts at the scale's gap: no paragraph or card
+   margin (a margin would add to the gap). A grid, not a wrapping flex row: each
+   part spans its own row however narrow its `max-width` leaves it, and the Show
+   callback URL and Complete wait buttons share one. */
+.external-waits > li {
+  display: grid;
+  grid-template-columns: repeat(2, max-content) 1fr;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.external-waits > li > * {
+  margin: 0;
+}
+
+.external-waits > li > :not(button) {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+}
+
+.external-waits > li + li {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--border);
+}
+
+/* ── P6 live run monitor ─────────────────────────────────────────────────── */
+
+/* #882 — the raw node id, SECONDARY to the name beside it. It has to stay on
+   screen (it is what the doc's `${nodes.<id>…}` expressions and the ids in the
+   event feed below are keyed on) without competing with the name for the eye, so
+   it is dimmed and set smaller rather than dropped.
+
+   `display: block` puts it on its own line under the name: a minted id is
+   `n_7c44a16f-98f1-4958-…`, too long to sit inline beside it.
+
+   #1594 OR40 S6h — the caption on the ramp, which is smaller than every size
+   that names it (the activity panel's <h2> is the section or body size), and
+   regular, so the name beside it is the strong one. */
+.node-id {
+  display: block;
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-regular);
+  color: var(--muted);
+}
+
+/* The activity panel's gap from what sits above it in the editor's run drawer;
+   the run page's drawer resets it below. */
+.node-detail-panel {
+  margin-top: var(--space-3);
+}
+
+/* #1594 OR40 S6h — the Duration line: the figure and its `?` on one row, then
+   any sentence about this record's state. A `div` (the `?` is a `<details>`),
+   spaced as the paragraphs around it are. */
+.node-duration {
+  margin: var(--space-3) 0;
+}
+
+/* A `JSON.stringify` dump has no spaces to break on, so it needs an explicit
+   break opportunity or it pushes the panel sideways — the same fix `.run-meta
+   dd` already carries — plus a cap, since an agent node's output is unbounded.
+
+   The height cap here and `MAX_OUTPUT_CHARS` in `NodeActivityPanel.tsx` are NOT
+   redundant, in the same pairing `.node-tool-calls` makes with `MAX_TOOL_ROWS`:
+   this stops the payload taking over the PANEL, the constant stops it entering
+   the DOCUMENT. Neither substitutes for the other. */
+.node-detail-outputs {
+  display: block;
+  /* #1484 M2 — the drawer's JSON is indented; keep its line breaks. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+/* #1484 M2 — a JSON block's Copy and Download, side by side. */
+.capped-value-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* #1484 M2 — an error verbatim: its own line breaks, wrapped, and scrolled
+   rather than taking over the drawer. */
+.node-error-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 14rem;
+  overflow-y: auto;
+  font-size: var(--type-body-size);
+}
+
+/* #1484 M2 — the Logs tab's lines, bounded like the tool calls, but on a
+   wrapper, so the table stays a table to assistive tech. */
+.node-logs {
+  font-size: var(--type-caption-size);
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+/* OR9 — an agent's streamed chunk is several lines of its output; keep them. */
+.node-logs td code {
+  white-space: pre-wrap;
+}
+
+/* #1772 — the Logs tab's name filter and pager: one row of controls, their
+   bottoms aligned so a labelled select sits level with the buttons. The page
+   buttons are a nested row of the same rule. */
+.node-logs-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.node-logs-controls > .node-logs-controls {
+  margin-bottom: 0;
+}
+
+.node-logs-controls__range {
+  line-height: var(--control-h);
+}
+
+/* #605 — a captured prompt/completion. Pre-wrapped, because a prompt's line
+   breaks are part of what it said, and capped + scrolled like
+   `.node-detail-outputs`: the server's capture budget stops the text entering
+   the log unbounded, this stops one exchange taking over the PANEL. */
+.node-capture-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 14rem;
+  overflow-y: auto;
+  margin: var(--space-1) 0;
+}
+
+.node-capture-field h4 {
+  margin: var(--space-2) 0 0;
+}
+
+/* #866 — the per-node tool-call list. Dense by design: it is a log, and an
+   agent loop routinely runs dozens of calls, so it must stay scannable inside a
+   panel rather than dominate it. Capped and scrolled for the same reason
+   `.node-detail-outputs` is. */
+.node-tool-calls {
+  /* `display: block` is what makes a <table> scrollable at all. Rows, cells
+     and type are the one table style's (#1594 OR40 S3d), so a row is
+     `--row-h` and the box shows about six of them before it scrolls. */
+  display: block;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.node-tool-calls td {
+  white-space: nowrap;
+}
+
+/* An errored tool result is a TOOL-level defect the model saw and carried on
+   from — not a node failure — so it is marked in the failure colour without a
+   pill, which is the vocabulary reserved for node/run status. */
+.tool-call-error {
+  color: var(--error);
+}
+
+/* A small status pill, shared by run-level and node-level state. The colour
+   families read at a glance: neutral (pending/waiting), blue (in flight),
+   green (success), red (failure/interrupted), muted (skipped). */
+.run-status,
+.node-status,
+.stream-phase,
+.editor-state-badge__part {
+  /* #1594 OR40 S6 — the ramp's caption, not 11.52px. The size only: the
+     line height stays inherited, so no pill grows a row. */
+  font-size: var(--type-caption-size);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+.run-status-running,
+.node-status-dispatched,
+.stream-phase-replaying,
+.stream-phase-connecting {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.run-status-success,
+.node-status-success {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.run-status-failure,
+.run-status-interrupted,
+.node-status-failure,
+.stream-phase-error {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.run-status-pending,
+.run-status-waiting,
+.stream-phase-closed {
+  color: var(--muted);
+}
+
+/* U25 — two RUN statuses that reach the screen with no rule of their own, so
+   they inherited `--text` and read as if nothing were unusual. `queued` is live
+   today (#5 S6a admission writes it, and the run detail header falls back to the
+   REST row status, so it shows on BOTH the runs list and the detail page);
+   `skipped` has no server producer yet but is in the enum, and the pill is
+   keyed by string concat, so leaving it out would just be the same hole waiting.
+   Muted, matching the pre-`run.started`/inert family beside them. */
+/* CX1 (#1320) — `cancelled` joins them: the cancel spec (D9) makes it NEUTRAL,
+   never red. The operator stopped the run on purpose, so nothing went wrong. */
+/* CX4 (#1320) — "Cancelling…", the header's word while a folded cancel drains
+   in-flight work. Muted like the `cancelled` it is becoming, not the accent of a
+   run still doing what it was asked. */
+.run-status-queued,
+.run-status-skipped,
+.run-status-cancelled,
+.run-status-cancelling {
+  color: var(--muted);
+  border-color: var(--muted);
+}
+
+/* #483 — a PARKED node. Muted, since a park is routine. Split out of the group
+   above to carry a matching `border-color`: every other node pill rings itself
+   in its own colour, and this one kept the default `--border` ring. That was
+   invisible until #483 — the node table had no parked status before it, so the
+   class never painted.
+
+   U25 split the one `waiting` class into the engine's three parks (a timer, an
+   inbound callback, a child run in flight). They deliberately SHARE a colour:
+   the reason is carried by the label, and giving each park its own hue would
+   claim a difference in urgency that does not exist between them. What must not
+   be shared is the retry hue below. */
+.node-status-waiting,
+.node-status-wait_pending,
+.node-status-external_wait_pending {
+  color: var(--muted);
+  border-color: var(--muted);
+}
+
+/* #483 — a node HELD for its retry interval. Amber, deliberately NOT the red it
+   used to inherit from its `node.failed`: the run is healthy and the node is
+   coming back, so it must not read as a failure. Amber rather than the muted
+   grey a parked node takes, because a retry follows a failure and is worth an
+   operator's attention; a park is routine.
+
+   This is also why the table's pills are keyed by STATUS and not by the graph's
+   six tones: `holding` covers a retry backoff AND a routine park, so tone-keying
+   would have collapsed exactly the distinction #483 established. */
+.node-status-retry_pending {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+
+/* U25 — the three statuses only the doc-aware projection can report, so they
+   had no pill until the table read it. Muted: nothing has happened to a
+   `pending`/`ready` node, and a `skipped` one was routed around and never will
+   run. `skipped` shares the grey rather than taking a colour of its own, which
+   matches the settled edge encoding (a skipped edge is grey) and the graph's
+   own `skipped` tone — "this did not run" reads the same everywhere. */
+/* #1329 — `node-status-cancelled` is the pill of a node a cancelled run left
+   non-terminal (`nodeStatusPillClass`), whatever live status it kept: without
+   it a stopped `dispatched` node kept the accent and a stopped retry the amber
+   of something still coming, beside a muted `cancelled` run pill. Muted, like
+   the run it belongs to. */
+.node-status-pending,
+.node-status-ready,
+.node-status-skipped,
+.node-status-cancelled {
+  color: var(--muted);
+  border-color: var(--muted);
+}
+
+/* The blinking "● live" indicator, so a running stream is unmistakable. */
+.stream-phase-live {
+  color: var(--success);
+  border-color: var(--success);
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* An indefinitely-repeating pulse is precisely what this preference exists to
+   stop. The indicator stays legible without it — `● live` is a text label, not
+   a colour/motion-only signal. */
+@media (prefers-reduced-motion: reduce) {
+  .stream-phase-live {
+    animation: none;
+  }
+}
+
+/* #1594 OR40 S6 — a list of facts (a run's, the Settings master key's): the
+   label in the caption type, 4px between rows and 16px to the value. */
+.run-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-4) 0;
+}
+
+.run-meta dt {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+.run-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* #1392 — the version beside the pipeline's name in the run heading reads as a
+   qualifier, not as part of the name: muted, in the title's own type (#1594
+   OR40 S6g — it was 20/400, which is off the ramp). */
+.run-heading__version {
+  color: var(--muted);
+}
+
+/* #1566 — a run's secondary way into the editor: a small muted icon with a
+   24px target, beside a name that opens the run. */
+.run-editor-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+  /* #1594 OR40 S6o — the glyph is 1em, so this is the icon's size. */
+  font-size: var(--icon-size);
+  color: var(--muted);
+  border-radius: var(--radius-control);
+}
+
+.run-editor-link:hover,
+.run-editor-link:focus-visible {
+  color: var(--accent);
+}
+
+/* #1392 — a short id, its copy button and the copy result on one line. The
+   status is always mounted (it is a live region) and simply empty until used. */
+.copyable-id {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.copyable-id__status {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+/* RS6 — the start time beside each link in the run detail page's `Reruns` row:
+   secondary to the link, the same weight as the `<dt>` labels. */
+.rerun-history-when {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+/* #996 M9 (#1185) — an unbulleted, unindented list used inside a table cell, a
+   `.run-meta` <dd> and (since #1231) a `.contract-section` on the run monitor's
+   node drill-in, where a default disc + 40px indent would read as a nested
+   document rather than as the surrounding block's own content. Deliberately
+   generic: it carries no colour, so `.contract-advisory` on an <li> still
+   decides emphasis. */
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── U11 run overlay ─────────────────────────────────────────────────────────
+ *
+ * The run monitor's canvas: the authored graph with a run's node/container
+ * state drawn on it (`RunCanvas.tsx`).
+ *
+ * NO new palette variables. Ten engine node statuses are grouped into five
+ * TONES (`runProjection.ts` states the grouping and why), and each tone reuses
+ * the variable the run table's status pills already use — `index.css`'s edge
+ * block records the same commitment, so the canvas, the pills and the edges
+ * cannot come to disagree about what green means. The exact status word is
+ * rendered as TEXT on the node, so the grouping loses no information.
+ *
+ * `outline`, never `border-color`: `.flow-node.selected` owns the border, and a
+ * status that competed with it would be decided by specificity. The outline sits
+ * outside the box, so the two channels stay independent — which matters the day
+ * this vocabulary is reused on the author canvas.
+ */
+.run-canvas {
+  height: 60vh;
+  min-height: 320px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+}
+
+/* THE RUN MONITOR STACKS, and this rule is what keeps it doing so.
+ *
+ * `RunActivityNode` reuses `.flow-node` for the box, type scale and spacing, but
+ * it carries a SECOND line the author canvas does not — the run status — and it
+ * has always read title-above-status. When `.flow-node` became an icon-and-name
+ * ROW with a fixed width, this view inherited that and would have squeezed the
+ * title and the status side by side. Caught in review, not by looking: the
+ * visual pass only ever opened the authoring canvas.
+ *
+ * The width is kept so the two canvases still draw boxes of one size; only the
+ * DIRECTION goes back.
+ *
+ * #1394 OR3 — the top line is now the author canvas's whole card (glyph, the
+ * two-line name, summary, badges) in `.run-node-card`, which is the author's
+ * ROW again; the status and what the run measured sit under it in one
+ * fixed-height foot, so a duration arriving on settle never resizes the box. */
+.run-node {
+  /* Places the open button (#1484 M2) over the whole card. */
+  position: relative;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.run-node-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Caption type ONCE, here, so the status and the facts both take its 16px
+   line: the card is drawn at a fixed `RUN_NODE_BASE_HEIGHT`, and a child that
+   kept the body's 20px line would push the foot out of it. */
+.run-node-foot {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  height: var(--type-caption-line);
+  min-width: 0;
+  white-space: nowrap;
+  font: var(--type-caption);
+}
+
+.run-node-status {
+  flex: none;
+}
+
+.run-node-facts {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.run-node-neutral {
+  outline-color: var(--muted);
+}
+
+/* #1541 — the node a link asked to see: the failed activity, from a failed
+   run's "Open in editor". Marked on the BORDER, as the editor's selection is,
+   because the outline is the status tone's (above); the inset ring thickens it
+   without moving the box. A container's dashed border turns solid, as
+   `.flow-container--selected` does. */
+/* #1484 M2 — the button that opens a node's activity run: the whole card,
+   inside its border, so it adds nothing to the card's layout. It draws nothing
+   of its own; the global `button` rules give it the pointer and the accent
+   edge on hover. Nothing under it loses a tooltip: React Flow already gives
+   this canvas's nodes no pointer events (see `pointer-events` below). */
+.run-node-open {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  background: transparent;
+  /* React Flow sets `pointer-events: none` on a node nothing can select, drag
+     or click, as on this canvas, and the property inherits: without this the
+     pane under the node takes the click. */
+  pointer-events: auto;
+}
+
+/* Inside the card, clear of the status outline `.run-node` draws outside it. */
+.run-node-open:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+.run-node--selected,
+.run-container--selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.run-container--selected {
+  border-style: solid;
+}
+
+.run-node-running {
+  outline-color: var(--accent);
+}
+
+.run-node-holding {
+  outline-color: var(--warning);
+}
+
+.run-node-success {
+  outline-color: var(--success);
+}
+
+.run-node-failure {
+  outline-color: var(--error);
+}
+
+/* Skipped is grey like `neutral` and DASHED — the settled encoding for a
+   skipped EDGE, so "this did not run" reads the same everywhere. The dash is
+   what separates it from a node nothing has happened to yet. */
+.run-node-skipped {
+  outline-color: var(--muted);
+  outline-style: dashed;
+}
+
+/* #1395 OR4 — the run the editor started, under each AUTHORING card. Absolute,
+   so it is outside the box's measured size: a run arriving moves no node and
+   re-routes no edge (#1393). The tone is a left rule rather than the monitor's
+   outline, because the author canvas's outline is the SELECTION ring. Inert to
+   the pointer so it never swallows a click on whatever lies beneath it. */
+.flow-node-run {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding-left: var(--space-2);
+  border-left: 3px solid transparent;
+  font: var(--type-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.flow-node-run--neutral {
+  border-left-color: var(--muted);
+}
+
+.flow-node-run--running {
+  border-left-color: var(--accent);
+}
+
+.flow-node-run--holding {
+  border-left-color: var(--warning);
+}
+
+.flow-node-run--success {
+  border-left-color: var(--success);
+}
+
+.flow-node-run--failure {
+  border-left-color: var(--error);
+}
+
+.flow-node-run--skipped {
+  border-left-color: var(--muted);
+  border-left-style: dashed;
+}
+
+/* Containers take the same tones on their own border. Theirs is already dashed
+   (every container box is), so `skipped` is distinguished by the label text
+   rather than by a second dash.
+
+   Exactly the tones `containerStatusTone` can emit — no `holding` (no container
+   status maps to it) and no gaps. `palette.test.ts` asserts that correspondence
+   in both directions, so a tone without a rule, or a rule without a tone, fails
+   rather than painting a container in the default border. */
+.run-container-neutral {
+  border-color: var(--muted);
+}
+
+.run-container-skipped {
+  border-color: var(--muted);
+}
+
+.run-container-running {
+  border-color: var(--accent);
+}
+
+.run-container-success {
+  border-color: var(--success);
+}
+
+.run-container-failure {
+  border-color: var(--error);
+}

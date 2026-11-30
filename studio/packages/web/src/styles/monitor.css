@@ -1,0 +1,427 @@
+/* Monitor: AI activity, the timelines, the token-flow chart and audit. */
+
+/* --- #917 Monitor › AI activity ------------------------------------------- */
+
+.quota-table,
+.ai-model-table {
+  margin-top: var(--space-2);
+}
+
+/* The reset instant's relative half MODIFIES the instant beside it rather than
+   being the instant, so it is demoted the same way `.run-cost-unsettled` is —
+   and stays visible text rather than a `title`. */
+.quota-reset-relative {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+.quota-overage {
+  color: var(--warning);
+}
+
+.monitor-panel {
+  margin-top: var(--space-6);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-2);
+}
+
+/* #988 — the reported-activity section. Set apart from studio's own figures by
+   a rule rather than by a heading alone: the whole defect was a reader taking
+   one panel's numbers to cover everything, so the boundary between "what studio
+   ran" and "what reported in" should be visible, not merely stated. */
+.reported-activity {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.reported-activity-summary {
+  color: var(--muted);
+}
+
+.ai-window-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* #1594 OR40 S6r — the window picker's label: the caption type, muted, beside
+   the select it names. */
+.ai-window-picker > label {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+/* U12a (#1007) — the attempt timeline. Bars are absolutely positioned inside a
+   relative track, so one row is one node and horizontal position IS time; the
+   percentages come from `placeSpans`, which owns the arithmetic (and the
+   divide-by-zero floor that keeps a degenerate window from emitting `NaN%`). */
+.attempt-timeline {
+  margin-top: var(--space-5);
+}
+
+/* #1594 OR40 S6g — the timeline's text is caption (the axis note) or the
+   inherited body; it was 0.9rem, 14.4px, off the ramp. */
+.timeline-axis-note {
+  color: var(--muted);
+  font: var(--type-caption);
+  margin: 0 0 var(--space-3);
+}
+
+.timeline-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.timeline-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 12rem) 1fr;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.timeline-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-track {
+  position: relative;
+  display: block;
+  height: 1.1rem;
+  background: var(--border);
+  border-radius: var(--radius-control);
+}
+
+.timeline-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-control);
+  background: var(--muted);
+  /* A measured span shorter than a pixel of the axis still HAPPENED, and a bar
+     with no width reads as a missing node rather than a fast one. */
+  min-width: 2px;
+}
+
+/* An OPEN span makes a different claim from a long one — "started here, no end
+   on record" — so it is hatched rather than solid and runs to the right edge.
+   The stripes are the only encoding here that is not colour, which is
+   deliberate: it is also the only distinction whose meaning is not restated in
+   the bar's `title` and visually-hidden text. */
+.timeline-span[data-open='true'] {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--panel) 0,
+    var(--panel) 3px,
+    transparent 3px,
+    transparent 7px
+  );
+  opacity: 0.75;
+}
+
+/* Exactly the tones `nodeStatusTone` can emit, no gaps and nothing beyond them —
+   the same correspondence `palette.test.ts` already asserts in both directions
+   for `.run-node-*`, extended to this surface so a bar can never fall through to
+   the default grey and silently misreport a failure as a park. */
+.timeline-span[data-tone='neutral'] {
+  background-color: var(--muted);
+}
+
+.timeline-span[data-tone='running'] {
+  background-color: var(--accent);
+}
+
+.timeline-span[data-tone='holding'] {
+  background-color: var(--warning);
+}
+
+.timeline-span[data-tone='success'] {
+  background-color: var(--success);
+}
+
+.timeline-span[data-tone='failure'] {
+  background-color: var(--error);
+}
+
+/* `--muted`, NOT `--border`: the track itself is `--border`, so a skipped bar in
+   that colour would be an INVISIBLE bar — the exact "falls through and says
+   nothing" failure the exhaustive tone set above exists to prevent, reintroduced
+   by a coincidence of two rules naming one token. `.run-node-skipped` sets the
+   same precedent (grey like neutral, distinguished by a non-colour cue). */
+.timeline-span[data-tone='skipped'] {
+  background-color: var(--muted);
+}
+
+.timeline-untimed {
+  margin-top: var(--space-4);
+  color: var(--muted);
+}
+
+.timeline-untimed h3 {
+  margin: 0 0 var(--space-1);
+}
+
+.timeline-untimed ul {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.timeline-untimed-name {
+  color: var(--text);
+}
+
+/* U29 (#1015) — the cross-run timeline (`.run-timeline`, a hook with no rule
+   of its own since #1594 OR40 S6h made it a `Section`, whose frame and heading
+   are the primitive's). Everything inside reuses U12a's `.timeline-*` rules
+   unchanged, so the two charts cannot drift apart on what a bar or an open
+   span looks like. A lane's name is the ramp's h3, with no size of its own. */
+.run-timeline-group + .run-timeline-group {
+  margin-top: var(--space-4);
+}
+
+.run-timeline-group-name {
+  margin: 0 0 var(--space-1);
+}
+
+/* A third column for the measured length. The bar owns POSITION on the axis and
+   the label owns the VALUE, because the runs list has no bounded window: on a
+   month-wide axis every short run sits at `.timeline-span`'s 2px floor, and a
+   row of identical dots would assert they were all the same length. */
+.run-timeline-row {
+  grid-template-columns: minmax(6rem, 12rem) 1fr minmax(3.5rem, auto);
+}
+
+.run-timeline-length {
+  color: var(--muted);
+  font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Spaced like every other grouped control on this page (`.run-filters`), rather
+   than leaving the two toggles flush against each other. */
+.run-view-toggle {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* #1484 — Live's one-line status beside the toggle: quiet, and never wrapping
+   the title row. Empty (and so zero-width) while Live is off, but never
+   removed: a live region must already exist when its text first changes.
+   #1594 OR40 S6r — AI activity's "Activity as of" line is the same quiet
+   status, beside its window picker. */
+.runs-live-status {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  white-space: nowrap;
+}
+
+/* #967 — the token-flow chart. Hand-rolled bars; see TokenFlowChart.tsx for why
+   there is no charting library. Every colour here is a palette custom property,
+   so the chart themes with everything else rather than carrying its own. */
+.token-flow {
+  margin: var(--space-4) 0 0;
+}
+
+.token-flow-caption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  /* Text wears TEXT colours, never a series colour — the swatches carry
+     identity, the words stay readable. */
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  margin-bottom: var(--space-1);
+}
+
+.token-flow-scale {
+  font-variant-numeric: tabular-nums;
+}
+
+.token-flow-bars {
+  display: flex;
+  align-items: flex-end;
+  /* The 2px gap IS the separator between adjacent bars — a border drawn around
+     each mark would read as chrome and thicken the whole plot. */
+  gap: var(--mark-gap);
+  height: 96px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.token-flow-bucket {
+  flex: 1 1 0;
+  height: 100%;
+  min-width: 2px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.token-flow-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  /* Same surface gap between the two stacked segments as between bars. */
+  gap: var(--mark-gap);
+  width: 100%;
+  height: 100%;
+}
+
+.token-flow-seg {
+  display: block;
+  width: 100%;
+  /* Rounded data-end only on the top of the stack; the bottom is anchored to
+     the baseline and a rounded foot would float the bar off its own axis. */
+  border-radius: var(--radius-mark) var(--radius-mark) 0 0;
+}
+
+.token-flow-seg--in {
+  background: var(--chart-tokens-in);
+}
+
+.token-flow-seg--out {
+  background: var(--chart-tokens-out);
+}
+
+/* ONE side of the exchanges reported, the other not. `coalesce(sum(…), 0)` hands
+   the omitted side over as a confident 0, so a zero-height segment would draw a
+   measurement nobody made — the plotted-zero failure the whole-bucket hatch
+   prevents, at half scale. It keeps its series hue (identity survives) and wears
+   the hatch at a fixed sliver height that encodes no magnitude.
+
+   TWO classes in the selector, deliberately: `.token-flow-seg--in/out` set the
+   `background` SHORTHAND, which resets `background-image` to `none`. Equal
+   specificity would leave this rule's stripes hostage to declaration order. */
+.token-flow-seg.token-flow-seg--unreported {
+  /* `flex: none` so the sliver holds its height rather than being shrunk along
+     with the percentage segments when a full-height stack plus the row gap asks
+     for more room than the plot has — a marker that shrinks starts encoding the
+     magnitude it exists to say it does not have. */
+  flex: none;
+  height: 6px;
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--panel) 0,
+    var(--panel) 2px,
+    transparent 2px,
+    transparent 5px
+  );
+}
+
+/* An incomplete period makes a weaker claim than a finished one, so it is drawn
+   weaker. The reading is also restated in the bar's title and hidden text, so
+   this is never the only encoding. */
+.token-flow-stack[data-partial='true'] {
+  opacity: 0.6;
+}
+
+/* Exchanges happened and NOBODY counted the tokens. Hatched, and at a fixed
+   height that encodes nothing — a short bar would claim a small measured value
+   where there is no measurement at all. Matches the open-span hatch idiom. */
+.token-flow-unmeasured {
+  display: block;
+  width: 100%;
+  height: 12px;
+  border-radius: var(--radius-mark);
+  background-color: var(--muted);
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--panel) 0,
+    var(--panel) 2px,
+    transparent 2px,
+    transparent 5px
+  );
+}
+
+.token-flow-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+  margin-top: var(--space-1);
+}
+
+.token-flow-legend {
+  display: flex;
+  gap: var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+.token-flow-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.token-flow-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-mark);
+}
+
+/* #1035 — the legend's key to BOTH hatched marks: the half-scale sliver
+   (`.token-flow-seg--unreported`) and the whole-bucket marker
+   (`.token-flow-unmeasured`).
+
+   Its OWN class rather than either mark's, deliberately. Those two carry a
+   `height` that encodes "no magnitude" inside a stack — meaningless on a 10px
+   swatch — and `.token-flow-seg` is a counted mark in the chart's own tests, so
+   borrowing it would put a legend entry into the bar counts. This sets the hatch
+   and nothing else, over the neutral the whole-bucket marker already uses. */
+.token-flow-swatch--unreported {
+  background-color: var(--muted);
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--panel) 0,
+    var(--panel) 2px,
+    transparent 2px,
+    transparent 5px
+  );
+}
+
+/* --- #1075 Monitor › Audit ------------------------------------------------- */
+
+/* The particulars of an entry, after its act on the same line. Not a second
+   column: the detail is a full sentence whose length varies by an order of
+   magnitude between variants (a branch name vs a named list of every imported
+   path), and a column sized for the longest would leave the short ones mostly
+   empty. Muted, so the scannable part stays the act itself. #1594 OR40 S3d
+   moved it from a block under the act onto the act's line, so an entry is one
+   `--row-h` row like every list's; the cell is cut to one line (`OneLine`)
+   with the act and detail whole in its tooltip. */
+.audit-detail {
+  color: var(--muted);
+}
+
+.activity-toolbox__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.activity-toolbox__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The glyph takes the text colour on hover so the row lifts as ONE object,
+   rather than a name brightening beside a grey icon that did not. */
+.activity-toolbox__item:hover .activity-toolbox__icon {
+  color: var(--text);
+}
