@@ -51,7 +51,6 @@ import {
   hasRunFilterParams,
   isDefaultRunSort,
   nextRunSort,
-  NO_RUNS_YET,
   readKinds,
   readRunFilters,
   readRunGridHiddenParam,
@@ -87,6 +86,8 @@ import { PageHeader, ToolbarDivider } from '../../lib/PageHeader';
 import { FilterPill } from '../../lib/FilterPill';
 import { pageHelpId } from '../../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../../lib/form/sectionHints';
+import { Skeleton } from '../../lib/Skeleton';
+import { NoRunsYet } from './NoRunsYet';
 
 /**
  * U29 (#1015) — which rendering of the SAME filtered rows is on screen. A view,
@@ -1027,15 +1028,13 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
       {costSummary && <PipelineSpend summary={costSummary} />}
       {costError && <p className="page-hint">{costError}</p>}
 
-      {loading && pageError === null && <p>Loading runs…</p>}
+      {loading && pageError === null && <Skeleton label="Loading runs…" shape="table" />}
 
       {/* Three distinct empty states, because they call for three different
           things. "You have none" sends the operator to the Triggers page;
           "none MATCH" sends them to the Clear control right above, and saying
           the first when the second is true is simply false. */}
-      {runs !== null && runs.length === 0 && pageError === null && !filtered && (
-        <p>{NO_RUNS_YET}</p>
-      )}
+      {runs !== null && runs.length === 0 && pageError === null && !filtered && <NoRunsYet />}
       {runs !== null && runs.length === 0 && pageError === null && filtered && (
         <p>No runs match these filters. Widen them, or clear them, to see more.</p>
       )}

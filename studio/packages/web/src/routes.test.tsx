@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { lazy } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { LEGACY_REDIRECTS, ROUTES } from './routes';
+import { AppShell } from './shell/AppShell';
 import { HUBS } from './shell/hubs';
 import { PANE_ELEMENT_ID } from './shell/SecondaryPane';
 import { pipelinesStore } from './stores/pipelinesStore';
@@ -208,8 +210,9 @@ vi.mock('./api/triggers', async (importActual) => ({
  * The canvas heading assertion below was racing a cold dynamic `import()`.
  * `routes.tsx` pulls `PipelineCanvasRoute` from `PipelineCanvasRoute.lazy.ts`,
  * which is `lazy(() => import('./PipelineCanvasRoute.js'))`, and `AppShell`
- * renders the outlet under `<Suspense fallback={null}>`. So until that chunk
- * resolves, `<main class="content">` contains LITERALLY NOTHING.
+ * rendered the outlet under `<Suspense fallback={null}>`. So until that chunk
+ * resolved, `<main class="content">` contained LITERALLY NOTHING. (#1398 OR7
+ * made the fallback a page skeleton; the warm-up below still applies.)
  *
  * That empty `<main class="content" />` is exactly what #985 reported, and it
  * is what identifies the cause rather than merely being consistent with it: if
@@ -656,6 +659,25 @@ describe('route tree', () => {
     expect(page().getByRole('link', { name: 'Go to the guide’s contents' })).toHaveAttribute(
       'href',
       '/help',
+    );
+  });
+
+  /**
+   * #1398 OR7 — while a lazy route's chunk loads, `<main>` holds a page
+   * skeleton, not nothing. The empty `<main class="content" />` #985 found is
+   * what the operator saw on a slow load: a blank editor for about 2s. A chunk
+   * that never resolves holds the shell in exactly that state.
+   */
+  it('fills main with a page skeleton while a lazy route loads', async () => {
+    const Pending = lazy(() => new Promise<{ default: () => null }>(() => {}));
+    const router = createMemoryRouter(
+      [{ path: '/', element: <AppShell />, children: [{ index: true, element: <Pending /> }] }],
+      { initialEntries: ['/'] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(await page().findByRole('status', { name: 'Loading page…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
     );
   });
 

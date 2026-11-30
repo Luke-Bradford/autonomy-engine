@@ -109,7 +109,7 @@ describe('design tokens', () => {
     for (const [file, css] of Object.entries(sheets)) {
       const read = [
         ...css.matchAll(
-          /var\(\s*(--(?:space|type|weight|radius|font|root|focus)[\w-]*|--control-h|--row-h|--icon-size[\w-]*|--header-h|--form-label-column|--form-label-inset|--border-width|--cell-text-[\w-]+|--row-cell-inset|--mark-[\w-]+)/g,
+          /var\(\s*(--(?:space|type|weight|radius|font|root|focus)[\w-]*|--control-h|--row-h|--icon-size[\w-]*|--header-h|--form-label-column|--form-label-inset|--border-width|--cell-text-[\w-]+|--row-cell-inset|--mark-[\w-]+|--elevation-[\w-]+|--skeleton-[\w-]+)/g,
         ),
       ].map(([, name = '']) => name);
       expect(
@@ -117,6 +117,48 @@ describe('design tokens', () => {
         file,
       ).toEqual([]);
     }
+  });
+
+  /**
+   * #1398 OR7 — elevation. A popup (a menu, a picker list) and a drawer cast
+   * one shadow each, named here once. The shadow's colour stays the palette's
+   * `--shadow`, so light mode still lightens it.
+   */
+  it('declares the elevation scale on the palette shadow colour', () => {
+    expect(compact.get('--elevation-popup')).toBe('0 8px 20px var(--shadow)');
+    expect(compact.get('--elevation-drawer')).toBe('-4px 0 16px var(--shadow)');
+    expect([...comfortable.keys()].filter((name) => name.startsWith('--elevation-'))).toEqual([]);
+  });
+
+  /* An `inset` box-shadow is a rule or an accent bar drawn inside the box,
+     not elevation, so it is left alone. */
+  it('casts every drop shadow from an elevation token', () => {
+    for (const [file, css] of Object.entries(sheets)) {
+      const drops = [...css.matchAll(/(?:^|[;{\s])box-shadow\s*:\s*([^;{}]+)/g)]
+        .map(([, value = '']) => value.trim())
+        .filter((value) => !/\binset\b/.test(value));
+      expect(
+        drops.filter((value) => !/^var\(--elevation-[a-z]+\)$/.test(value)),
+        file,
+      ).toEqual([]);
+    }
+  });
+
+  /**
+   * #1398 OR7 — a loading skeleton waits `--skeleton-delay` before it shows,
+   * so a load that finishes at once never flashes one, and a slow one never
+   * leaves the page blank past it. Its shimmer stops under reduced motion.
+   */
+  it('shows a skeleton after the skeleton delay, and stills it under reduced motion', () => {
+    const index = sheets['index.css'];
+    expect(compact.get('--skeleton-delay')).toBe('100ms');
+    expect(ruleBody(index, '.skeleton')).toMatch(/animation:[^;]*var\(--skeleton-delay\)/);
+    const reduced = [
+      ...index.matchAll(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/g),
+    ].map(([, body = '']) => body);
+    expect(reduced.some((body) => /\.skeleton__bar\s*\{[^}]*animation:\s*none/.test(body))).toBe(
+      true,
+    );
   });
 
   it('leaves no copy of the old dock-only density tokens', () => {

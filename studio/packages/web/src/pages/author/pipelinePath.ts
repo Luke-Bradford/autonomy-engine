@@ -1,5 +1,8 @@
 import { withParams } from '../../lib/withParams';
 
+/** The pipelines list: where the canvas's "back" goes, and where a run starts. */
+export const PIPELINES_PATH = '/author/pipelines';
+
 /**
  * The ONE place a pipeline-canvas path is built (U4).
  *
@@ -14,7 +17,7 @@ import { withParams } from '../../lib/withParams';
  * that file exports components only (`react-refresh/only-export-components`).
  */
 export function pipelinePath(pipelineId: string, version?: number, nodeId?: string): string {
-  const path = `/author/pipelines/${encodeURIComponent(pipelineId)}`;
+  const path = `${PIPELINES_PATH}/${encodeURIComponent(pipelineId)}`;
   if (version === undefined) return path;
   const query = new URLSearchParams({ [OPEN_VERSION_PARAM]: String(version) });
   if (nodeId !== undefined) query.set(OPEN_NODE_PARAM, nodeId);

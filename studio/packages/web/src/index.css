@@ -240,6 +240,116 @@ body {
   border: 0;
 }
 
+/* #1398 OR7 — the loading skeleton (`lib/Skeleton.tsx`). Hidden for
+   `--skeleton-delay`, so a load that ends at once flashes nothing, then grey
+   bars in the shape of what is loading, pulsing until it arrives. */
+.skeleton {
+  animation: skeleton-appear 0s linear var(--skeleton-delay) both;
+}
+
+.skeleton__bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skeleton__bar {
+  height: var(--control-h);
+  border-radius: var(--radius-control);
+  background: var(--panel-2);
+  animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+
+/* A page: a header-width bar, then its content. */
+.skeleton--page .skeleton__bar:first-child {
+  width: 40%;
+  height: var(--header-h);
+}
+
+/* A table: one bar a row, on the row pitch. */
+.skeleton--table .skeleton__bars {
+  gap: var(--space-1);
+}
+
+.skeleton--table .skeleton__bar {
+  height: var(--row-h);
+}
+
+/* A list: rows of uneven length, so it reads as names, not a grid. */
+.skeleton--list .skeleton__bar:nth-child(even) {
+  width: 70%;
+}
+
+/* A canvas: one surface filling the space the graph will take. */
+.skeleton--canvas,
+.skeleton--canvas .skeleton__bars {
+  flex: 1;
+}
+
+.skeleton--canvas .skeleton__bar {
+  flex: 1;
+  min-height: calc(10 * var(--row-h));
+  border-radius: var(--radius-surface);
+}
+
+@keyframes skeleton-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton__bar {
+    animation: none;
+  }
+}
+
+/* #1398 OR7 — the empty state (`lib/EmptyState.tsx`): a picture, what is
+   missing, how it fills, and the one action, centred where the rows would be. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-6);
+  text-align: center;
+}
+
+.empty-state__picture {
+  width: calc(4 * var(--space-4));
+  height: calc(3 * var(--space-4));
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.empty-state__title {
+  margin: 0;
+  font: var(--type-section);
+}
+
+.empty-state__body {
+  margin: 0;
+  color: var(--muted);
+}
+
+.empty-state__action {
+  margin-top: var(--space-2);
+}
+
 .hub-rail__list {
   list-style: none;
   margin: 0;
@@ -1536,7 +1646,7 @@ td button + button {
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);
   background: var(--panel);
-  box-shadow: 0 8px 20px var(--shadow);
+  box-shadow: var(--elevation-popup);
 }
 
 /* #1594 OR40 S3 — the ONE section (`lib/Section.tsx`): its heading in the
@@ -2595,7 +2705,7 @@ button.danger {
   padding: var(--space-2);
   background: var(--panel);
   border-inline-start: 1px solid var(--border);
-  box-shadow: -4px 0 16px var(--shadow);
+  box-shadow: var(--elevation-drawer);
 }
 
 /* As in the right-hand dock: wrap rather than clip on a narrow column. */
@@ -2959,7 +3069,7 @@ button.danger {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);
-  box-shadow: 0 8px 20px var(--shadow);
+  box-shadow: var(--elevation-popup);
 }
 
 .run-now-panel {
@@ -5723,7 +5833,7 @@ textarea[data-grow='edit'],
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);
-  box-shadow: 0 8px 20px var(--shadow);
+  box-shadow: var(--elevation-popup);
 }
 
 .expression-picker-list h3 {
@@ -7404,7 +7514,7 @@ textarea[data-grow='edit'],
   display: flex;
   background: var(--panel);
   border-left: 1px solid var(--border);
-  box-shadow: -4px 0 16px var(--shadow);
+  box-shadow: var(--elevation-drawer);
 }
 
 .run-drawer__splitter {

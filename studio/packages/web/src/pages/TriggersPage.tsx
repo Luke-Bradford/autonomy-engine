@@ -34,6 +34,7 @@ import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { OneLine } from '../lib/OneLine';
+import { Skeleton } from '../lib/Skeleton';
 
 /**
  * The outcome of one "Fire now", kept per TRIGGER (#1247).
@@ -424,7 +425,7 @@ export function TriggersPage() {
       {guard.routeHold}
       <div className={form ? 'drawer-layout-open' : undefined}>
         <div>
-          {triggers === null && !loadError && <p>Loading triggers…</p>}
+          {triggers === null && !loadError && <Skeleton label="Loading triggers…" shape="table" />}
 
           {pipelineFilter !== null && (
             <p className="page-hint" data-testid="trigger-pipeline-filter">

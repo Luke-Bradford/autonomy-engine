@@ -74,6 +74,7 @@ import { RowMoreMenu, type RowMenuOrigin } from '../lib/RowMoreMenu';
 import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { OneLine } from '../lib/OneLine';
+import { Skeleton } from '../lib/Skeleton';
 
 // #1600 C2b — Inline rows live in a Copy activity, not as a saved dataset.
 const KINDS = SAVED_DATASET_KINDS;
@@ -500,7 +501,7 @@ export function DatasetsPage() {
       {guard.routeHold}
       <div className={form ? 'drawer-layout-open' : undefined}>
         <div>
-          {datasets === null && !loadError && <p>Loading datasets…</p>}
+          {datasets === null && !loadError && <Skeleton label="Loading datasets…" shape="table" />}
 
           {datasets !== null && datasets.length === 0 && (
             <p>

@@ -4,7 +4,7 @@ import { HUBS } from '../shell/hubs';
 import { listRuns } from '../api/runs';
 import { usePagedList } from '../hooks/usePagedList';
 import { runStatusLabel } from './runs/runStatus';
-import { NO_RUNS_YET } from './runs/runFilters';
+import { NoRunsYet } from './runs/NoRunsYet';
 import { runDetailPath } from './runs/runPath';
 import { versionLabel } from '../lib/versionLabel';
 import { DemoPanel } from './DemoPanel';
@@ -14,6 +14,7 @@ import { Section } from '../lib/Section';
 import { OneLine } from '../lib/OneLine';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { RunStatusPill } from './runs/RunStatusPill';
+import { Skeleton } from '../lib/Skeleton';
 
 /**
  * How many recent runs Home shows.
@@ -79,9 +80,9 @@ export function HomePage() {
             empty line while pending would manufacture an absent fact as a
             benign default — the shape of #473, and the reason `usePagedList`
             draws the null/`[]` distinction at all. */}
-        {loading && error === null && <p>Loading runs…</p>}
+        {loading && error === null && <Skeleton label="Loading runs…" shape="table" />}
 
-        {runs !== null && runs.length === 0 && error === null && <p>{NO_RUNS_YET}</p>}
+        {runs !== null && runs.length === 0 && error === null && <NoRunsYet />}
 
         {runs !== null && runs.length > 0 && (
           <table className="recent-runs" aria-label="Recent runs">

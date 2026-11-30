@@ -13,6 +13,7 @@ import { LabelledControl } from '../lib/LabelledControl';
 import { PageHeader } from '../lib/PageHeader';
 import { Section } from '../lib/Section';
 import { When } from '../lib/When';
+import { Skeleton } from '../lib/Skeleton';
 
 /** The section's `?` where the concern has no bring-your-own seam yet. */
 const NO_SEAM_HELP =
@@ -186,7 +187,7 @@ export function IntegrationsPage() {
           {error}
         </p>
       )}
-      {view === null && error === null && <p>Loading…</p>}
+      {view === null && error === null && <Skeleton label="Loading integrations…" shape="table" />}
       {view !== null && (
         <>
           <p className="integration-latest-source">

@@ -39,6 +39,7 @@ import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { LabelledControl } from '../lib/LabelledControl';
 import { OneLine } from '../lib/OneLine';
+import { Skeleton } from '../lib/Skeleton';
 
 /** `id === null` means creating; otherwise this form REPLACES that secret's
  *  value (#1061). The `id: string | null` discriminator is the shape
@@ -194,7 +195,7 @@ export function SecretsPage() {
       {guard.routeHold}
       <div className={form ? 'drawer-layout-open' : undefined}>
         <div>
-          {secrets === null && !loadError && <p>Loading secrets…</p>}
+          {secrets === null && !loadError && <Skeleton label="Loading secrets…" shape="table" />}
 
           {secrets !== null && secrets.length === 0 && (
             <p>No secrets yet. Add one to give a pipeline a credential to reference by name.</p>

@@ -329,11 +329,14 @@ export function dayRangeBounds(
 }
 
 /**
- * What an empty run list says. One string, because the Runs page and Home both
+ * What an empty run list says. One copy, because the Runs page and Home both
  * show it, and it names every way a run starts (#1395 added the editor's Run).
+ * #1398 OR7 — a title and a body, for the empty state (`NoRunsYet`).
  */
-export const NO_RUNS_YET =
-  "No runs yet. Press Run in a pipeline's editor, or fire a trigger, to start one.";
+export const NO_RUNS_YET = {
+  title: 'No runs yet',
+  body: "Press Run in a pipeline's editor, or fire a trigger, to start one.",
+} as const;
 
 /** Whether ANY axis is narrowing — the empty state needs to tell the operator
  * "nothing matches these filters" apart from "you have no runs". */

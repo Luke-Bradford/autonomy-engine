@@ -25,6 +25,7 @@ import { ShellLabelContext, withLabel, type ShellLabelApi } from './shellLabel';
 import { MainPortalContext } from './mainPortal';
 import { PANE_MAX_WIDTH, PANE_MIN_WIDTH, PANE_RESIZE_STEP, uiStore } from '../stores/uiStore';
 import { UpdateBanner } from './UpdateBanner';
+import { Skeleton } from '../lib/Skeleton';
 
 /** The custom property the secondary pane takes its width from. */
 const PANE_WIDTH_VAR = '--pane-width';
@@ -168,11 +169,13 @@ export function AppShell() {
             than the eager import it replaced. Structural: `routes.test.tsx`
             reads `<main>` SYNCHRONOUSLY via `getByRole('main')`, so hoisting
             the boundary above `AppShell` would suspend the chrome those tests
-            query. The fallback is deliberately empty — a spinner here would
-            flash on a local-first app whose chunks load in milliseconds. */}
+            query. #1398 OR7 — the fallback is a page skeleton, not nothing: a
+            chunk that loads in milliseconds still flashes nothing, because the
+            skeleton waits `--skeleton-delay` before it shows, and a slow one no
+            longer leaves the workspace blank. */}
           <main className="content">
             <MainPortalContext.Provider value={mainPortal}>
-              <Suspense fallback={null}>
+              <Suspense fallback={<Skeleton label="Loading page…" shape="page" />}>
                 <Outlet />
               </Suspense>
             </MainPortalContext.Provider>
