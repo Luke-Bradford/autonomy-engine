@@ -66,6 +66,15 @@ describe('HubRail', () => {
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
   });
 
+  // #1414 OR23 S3 — the user guide, from the foot like Settings, lit on any page of it.
+  it('reaches the user guide from the foot, lit on a page of it', () => {
+    renderRail('/help/activities/copy');
+    const help = screen.getByRole('link', { name: 'Help' });
+    expect(help).toHaveAttribute('href', '/help');
+    expect(help).toHaveAttribute('aria-current', 'page');
+    expect(activeLabels()).toEqual([]);
+  });
+
   /**
    * These four cases pin the matching rules the rail RELIES ON. They are
    * written against the rendered rail rather than a path helper of our own,

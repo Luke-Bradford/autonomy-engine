@@ -305,19 +305,27 @@ describe('NodePanel says what the activity does (#1413)', () => {
     expect(help?.open).toBe(false);
     const note = within(row).getByRole('note');
     expect(note.textContent).toBe(
-      `${getActivity('http_request')!.description} Azure Data Factory docs (opens in a new tab)`,
+      `${getActivity('http_request')!.description} Azure Data Factory docs (opens in a new tab) User guide (opens in a new tab)`,
     );
     // #1573 S4 — and the ADF page for the same activity, read off the catalog.
-    expect(within(note).getByRole('link').getAttribute('href')).toBe(
-      getActivity('http_request')!.docsUrl,
-    );
+    expect(
+      within(note)
+        .getByRole('link', { name: /Azure Data Factory/ })
+        .getAttribute('href'),
+    ).toBe(getActivity('http_request')!.docsUrl);
+    // #1414 OR23 S3 — and its page in the user guide.
+    expect(
+      within(note)
+        .getByRole('link', { name: /User guide/ })
+        .getAttribute('href'),
+    ).toBe('#/help/activities/http_request');
   });
 
   it('links no ADF page for a studio-only activity (#1573 S4)', () => {
     const { row } = about(LLM_CALL_ACTIVITY_TYPE);
     expect(getActivity(LLM_CALL_ACTIVITY_TYPE)!.docsUrl).toBeNull();
     expect(within(row).getByRole('note').textContent).toBe(
-      getActivity(LLM_CALL_ACTIVITY_TYPE)!.description,
+      `${getActivity(LLM_CALL_ACTIVITY_TYPE)!.description} User guide (opens in a new tab)`,
     );
   });
 

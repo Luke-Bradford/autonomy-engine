@@ -7,6 +7,10 @@ values between activities, and how to follow and fix a run.
 The design documents in `studio/docs/` say how Studio is built. This guide says
 how to use it.
 
+In Studio, open this guide with **Help**, the `?` at the foot of the left-hand
+rail. The `?` beside an activity's name in the editor links to that activity's
+page.
+
 ## Start here
 
 - [Getting started](getting-started.md): install Studio, add a connection,

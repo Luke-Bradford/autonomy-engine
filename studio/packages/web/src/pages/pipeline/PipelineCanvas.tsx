@@ -127,6 +127,7 @@ import { ConfigEditor } from './ConfigEditor';
 import { useConfigEditor } from './useConfigEditor';
 import { autoMappableField, describeSkips } from './copyMappingAids';
 import { PanelHeader } from './PanelHeader';
+import { activityHelpPath } from '../help/guidePages';
 import { CallPanel } from './CallPanel';
 import type { FieldChoices, FieldPicker } from './ConfigFieldControl';
 import { variableWriteChoices } from './variableChoices';
@@ -4523,6 +4524,7 @@ export function NodePanel({
                   noteId: `${nodeId}-about`,
                   body: entry.description,
                   docsUrl: entry.docsUrl,
+                  guidePath: activityHelpPath(nodeType),
                 }
           }
         >
