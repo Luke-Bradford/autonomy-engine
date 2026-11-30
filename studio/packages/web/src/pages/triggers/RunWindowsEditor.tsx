@@ -14,14 +14,21 @@ import { LabelledControl } from '../../lib/LabelledControl';
 
 /**
  * The modes an automatic fire is actually gated by `isWithinRunWindows`:
- * `schedule` (`scheduler/schedule-tick.ts`), `webhook` (`routes/webhooks.ts`)
- * and `event` (`routes/events.ts`). The others are deliberate non-gates, and
+ * `schedule` (`scheduler/schedule-tick.ts`), `webhook` (`routes/webhooks.ts`),
+ * `event` (`routes/events.ts`) and `storage_event` (`scheduler/storage-event.ts`,
+ * which skips a poll while closed so a file that arrives then fires once it
+ * opens). The others are deliberate non-gates, and
  * saying so is the point of the advisory below — a structured editor is a much
  * more inviting control than the JSON textarea it replaces, and configuring a
  * window that nothing consults is a silent no-op an operator would only find by
  * waiting for a fire that comes anyway.
  */
-const WINDOW_GATED_MODES: readonly TriggerMode[] = ['schedule', 'webhook', 'event'];
+const WINDOW_GATED_MODES: readonly TriggerMode[] = [
+  'schedule',
+  'webhook',
+  'event',
+  'storage_event',
+];
 
 /** Why a run window does not gate this mode. Absent = the mode is gated. */
 const UNGATED_REASON: Partial<Record<TriggerMode, string>> = {

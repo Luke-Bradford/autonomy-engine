@@ -64,7 +64,7 @@ export const TRIGGER_MODE_DESCRIPTIONS: Record<TriggerMode, string> = {
   schedule: 'Runs on a recurring schedule, such as every hour or each weekday at 09:00.',
   webhook: 'Runs when another system posts a signed request to its webhook URL.',
   event: 'Runs when an event with its name is posted to the studio events endpoint.',
-  continuous: 'Not built: never runs on its own. New triggers cannot use it.',
+  continuous: 'Not built: it never runs on its own, and no new trigger can use it.',
   tumbling: 'Runs once for each fixed-size time window, when that window closes.',
   storage_event:
     'Runs once for each new or changed file in a folder, checked every so many seconds.',

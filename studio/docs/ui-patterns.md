@@ -147,8 +147,9 @@ required marks and display names; its layout is its own, below.
   in shared, beside the label maps. `LabelledControl`'s `hint` draws it as a `.field-hint` and hands
   its id to the picker's `aria-describedby`. `kind-descriptions.test.ts` holds them to the house
   rule activities follow: one sentence of at most 120 characters, not the name, no two the same. A
-  kind that is not built yet says "Planned:" rather than claim a behaviour (`continuous`); the form's
-  own note under the picker says why.
+  kind that is not built says so rather than claim a behaviour (`continuous`, "Not built: …"), and
+  the picker offers it only to a row that already has it (#1408); the form's own note under the
+  picker says why.
 - **Every section says what it holds** (#1413), in one line behind the `?` beside its heading
   (#1477 OR29 in the dock; every surface since #1594 OR40 S3): the UI standard keeps prose off the
   page. `Section`'s `help` is required, so a section without one does not compile. **The properties

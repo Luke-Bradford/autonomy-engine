@@ -291,8 +291,17 @@ export function regateTriggersForConnection(
 ): string[] {
   return db.transaction((tx) => {
     const disabled: string[] = [];
+    // #1408 OR17 — a storage event trigger depends on the connection it
+    // watches as well as on its pipeline's: gone or unready, it is off.
+    const watched = getConnection(tx, connectionId);
+    const watchedUnready = watched === null || connectionNotReadyReason(watched) !== null;
     for (const trigger of listTriggers(tx)) {
       if (!trigger.enabled) continue;
+      if (watchedUnready && trigger.storageEvent?.connectionId === connectionId) {
+        updateTrigger(tx, trigger.id, { enabled: false });
+        disabled.push(trigger.id);
+        continue;
+      }
       if (trigger.pipelineVersionId === null) continue;
       const unready = unreadyConnectionsForVersion(
         tx,
@@ -386,6 +395,11 @@ export function connectionDependents(
 
   for (const trigger of listTriggers(db, { ownerId })) {
     if (!trigger.enabled) continue;
+    // #1408 OR17 — the watched connection, as the reverse gate above counts it.
+    if (trigger.storageEvent?.connectionId === connectionId) {
+      triggers.push({ id: trigger.id, name: trigger.name });
+      continue;
+    }
     if (trigger.pipelineVersionId === null) continue;
 
     let refs = refsByVersion.get(trigger.pipelineVersionId);

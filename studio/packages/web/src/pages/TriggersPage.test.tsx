@@ -8,6 +8,7 @@ import { answerConfirm } from '../testing/confirmDialog';
 import userEvent from '@testing-library/user-event';
 import { FIELD } from '../testing/fieldQuery';
 import type {
+  ConnectionPublic,
   Pipeline,
   PipelineVersion,
   TriggerPublic,
@@ -20,6 +21,7 @@ import * as workspaceGitApi from '../api/workspaceGit';
 import * as runsApi from '../api/runs';
 import * as downloadApi from '../api/download';
 import * as portabilityApi from '../api/portability';
+import * as connectionsApi from '../api/connections';
 import { ROUTES } from '../routes';
 import { uiStore } from '../stores/uiStore';
 import { ApiError } from '../api/client';
@@ -103,6 +105,12 @@ vi.mock('../api/portability', async (importActual) => ({
   importEnvelope: vi.fn(),
 }));
 
+// #1408 OR17 — the storage-event editor reads the connection list to offer.
+vi.mock('../api/connections', async (importActual) => ({
+  ...(await importActual<typeof import('../api/connections')>()),
+  listConnections: vi.fn(),
+}));
+
 /** A promise this test resolves by hand, so a load can be held open across
  *  other interactions and answered out of order. */
 function deferred<T>() {
@@ -125,6 +133,24 @@ const workspaceGitMock = vi.mocked(workspaceGitApi.getWorkspaceGit);
 const downloadMock = vi.mocked(downloadApi.downloadTextFile);
 const exportMock = vi.mocked(portabilityApi.exportTrigger);
 const importMock = vi.mocked(portabilityApi.importEnvelope);
+const listConnectionsMock = vi.mocked(connectionsApi.listConnections);
+
+function connection(overrides: Partial<ConnectionPublic>): ConnectionPublic {
+  return {
+    id: 'conn_fs',
+    resourceId: 'res_conn_fs',
+    ownerId: 'local',
+    name: 'Drop folder',
+    kind: 'fs',
+    config: { roots: ['/data'] },
+    parameters: [],
+    secretStatus: 'not_required',
+    enabled: true,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  } as ConnectionPublic;
+}
 
 function trigger(overrides: Partial<TriggerPublic> = {}): TriggerPublic {
   return {
@@ -196,6 +222,10 @@ beforeEach(() => {
   // DB-only workspace, nothing published — the default this app ships in.
   workspaceGitMock.mockResolvedValue(null);
   activeVersionMock.mockResolvedValue(null);
+  listConnectionsMock.mockResolvedValue([
+    connection({}),
+    connection({ id: 'conn_pg', name: 'Warehouse', kind: 'postgres', config: {} }),
+  ]);
 });
 
 afterEach(() => {
@@ -1042,16 +1072,79 @@ describe('#854 — the trigger modes that had no config UI', () => {
     expect(updateMock.mock.calls[0]![1].window).toEqual(window);
   });
 
-  it('says plainly that a continuous trigger is never dispatched', async () => {
-    // Nothing in the server branches on `continuous` — it can only be fired by
-    // hand. The control keeps offering the mode (the API and the DB CHECK both
-    // accept it) but stops implying it will do something.
+  // #1408 OR17 — nothing dispatches `continuous`, so a new trigger is not
+  // offered it (the API refuses it too); a stored one still shows its mode.
+  it('does not offer Continuous on a new trigger', async () => {
     const user = userEvent.setup();
     renderWithDataRouter(<TriggersPage />);
     await user.click(await screen.findByRole('button', { name: /New trigger/i }));
     const form = within(screen.getByRole('form', { name: /Trigger form/i }));
-    await user.selectOptions(form.getByLabelText('Mode'), 'continuous');
-    expect(form.getByText(/not dispatched yet/i)).toBeInTheDocument();
+    const modes = within(form.getByLabelText('Mode'))
+      .getAllByRole('option')
+      .map((o) => (o as HTMLOptionElement).value);
+    expect(modes).not.toContain('continuous');
+    expect(modes).toContain('storage_event');
+  });
+
+  it('shows a stored continuous trigger its mode, and says it never runs on its own', async () => {
+    const user = userEvent.setup();
+    listTriggersMock.mockResolvedValue([
+      trigger({ name: 'Old loop', mode: 'continuous', schedule: null }),
+    ]);
+    renderWithDataRouter(<TriggersPage />);
+    await chooseRowAction(user, 'Old loop', 'Edit');
+    const form = within(screen.getByRole('form', { name: /Trigger form/i }));
+    expect(form.getByLabelText('Mode')).toHaveValue('continuous');
+    expect(form.getByText(/Continuous triggers are not built/i)).toBeInTheDocument();
+  });
+
+  it('authors a storage event watch, offering only watchable connections', async () => {
+    const user = userEvent.setup();
+    renderWithDataRouter(<TriggersPage />);
+    await user.click(await screen.findByRole('button', { name: /New trigger/i }));
+    const form = within(screen.getByRole('form', { name: /Trigger form/i }));
+    await user.type(form.getByLabelText('Name'), 'On arrival');
+    await user.selectOptions(form.getByLabelText('Pipeline version'), 'plv_1');
+    await user.selectOptions(form.getByLabelText('Mode'), 'storage_event');
+
+    const picker = form.getByLabelText(/Connection/, FIELD);
+    await waitFor(() =>
+      expect(within(picker).getByRole('option', { name: /Drop folder/ })).toBeInTheDocument(),
+    );
+    expect(within(picker).queryByRole('option', { name: /Warehouse/ })).toBeNull();
+
+    await user.selectOptions(picker, 'conn_fs');
+    await user.type(form.getByLabelText(/Folder/, FIELD), 'inbox');
+    await user.clear(form.getByLabelText('File name', FIELD));
+    await user.type(form.getByLabelText('File name', FIELD), '*.csv');
+    await user.click(form.getByRole('checkbox', { name: /Enabled/i }));
+    await user.click(form.getByRole('button', { name: /Create trigger/i }));
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    const body = createMock.mock.calls[0]![0];
+    expect(body.mode).toBe('storage_event');
+    expect(body.storageEvent).toEqual({
+      connectionId: 'conn_fs',
+      folderPath: 'inbox',
+      fileName: '*.csv',
+      recursive: false,
+      pollSeconds: 60,
+    });
+  });
+
+  it('refuses to enable a storage event trigger that watches nothing', async () => {
+    const user = userEvent.setup();
+    renderWithDataRouter(<TriggersPage />);
+    await user.click(await screen.findByRole('button', { name: /New trigger/i }));
+    const form = within(screen.getByRole('form', { name: /Trigger form/i }));
+    await user.type(form.getByLabelText('Name'), 'Nowhere');
+    await user.selectOptions(form.getByLabelText('Pipeline version'), 'plv_1');
+    await user.selectOptions(form.getByLabelText('Mode'), 'storage_event');
+    await user.click(form.getByRole('checkbox', { name: /Enabled/i }));
+    await user.click(form.getByRole('button', { name: /Create trigger/i }));
+
+    expect(await form.findByRole('alert')).toHaveTextContent(/must watch a folder/i);
+    expect(createMock).not.toHaveBeenCalled();
   });
 });
 

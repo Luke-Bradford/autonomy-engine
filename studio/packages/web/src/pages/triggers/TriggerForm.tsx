@@ -6,14 +6,17 @@ import {
   type ConcurrencyPolicy,
   type EventConfig,
   type Recurrence,
+  type StorageEventConfig,
   type TriggerMode,
   type WindowConfig,
 } from '@autonomy-studio/shared';
 import { Link } from 'react-router';
 import { RecurrenceEditor } from './RecurrenceEditor';
 import { WindowEditor } from './WindowEditor';
+import { StorageEventEditor } from './StorageEventEditor';
 import { RunWindowsEditor } from './RunWindowsEditor';
 import { formToEvent } from './eventForm';
+import { formToStorageEvent } from './storageEventForm';
 import { formToWindow } from './windowForm';
 import { formToRunWindows } from './runWindowsForm';
 import { formToRecurrence, type ScheduleKind } from './recurrenceForm';
@@ -51,7 +54,7 @@ import { KindSelect } from '../../lib/KindName';
 import { TRIGGER_MODE_ICONS } from '../../lib/kindIcons';
 
 import {
-  MODES,
+  modeOptions,
   POLICIES,
   type BindingOption,
   type PipelineOption,
@@ -249,6 +252,7 @@ export function TriggerForm({
     // 400 that made these modes uneditable once configured.
     let eventConfig: EventConfig | null = null;
     let windowConfig: WindowConfig | null = null;
+    let storageEventConfig: StorageEventConfig | null = null;
     if (form.mode === 'event') {
       const converted = formToEvent(form.event);
       if (!converted.ok) {
@@ -263,6 +267,13 @@ export function TriggerForm({
         return;
       }
       windowConfig = converted.window;
+    } else if (form.mode === 'storage_event') {
+      const converted = formToStorageEvent(form.storageEvent);
+      if (!converted.ok) {
+        setError(`Invalid storage watch — ${converted.reason}`);
+        return;
+      }
+      storageEventConfig = converted.storageEvent;
     }
 
     // The server's `assertBindableIfEnabled` is mirrored by `triggerChecks`,
@@ -289,6 +300,12 @@ export function TriggerForm({
       setError('An enabled event trigger must carry an event name (or disable it).');
       return;
     }
+    if (form.enabled && form.mode === 'storage_event' && storageEventConfig === null) {
+      setError(
+        'An enabled storage event trigger must watch a folder — choose a connection and a folder (or disable it).',
+      );
+      return;
+    }
     if (form.enabled && form.mode === 'tumbling' && windowConfig === null) {
       setError(
         'An enabled tumbling trigger must carry a window — give it a start time (or disable it).',
@@ -311,6 +328,7 @@ export function TriggerForm({
       recurrence,
       event: eventConfig,
       window: windowConfig,
+      storageEvent: storageEventConfig,
       webhook: null,
       concurrency,
       runWindows,
@@ -577,7 +595,7 @@ export function TriggerForm({
                 value={form.mode}
                 onChange={(e) => onChange(withMode(form, e.target.value as TriggerMode))}
               >
-                {MODES.map((mode) => (
+                {modeOptions(form.mode).map((mode) => (
                   <option key={mode} value={mode}>
                     {TRIGGER_MODE_LABELS[mode]}
                   </option>
@@ -681,10 +699,18 @@ export function TriggerForm({
           />
         )}
 
+        {form.mode === 'storage_event' && (
+          <StorageEventEditor
+            value={form.storageEvent}
+            onChange={(storageEvent) => onChange({ ...form, storageEvent })}
+            validation={validation}
+          />
+        )}
+
         {form.mode === 'continuous' && (
           <p className="page-hint">
-            Continuous triggers are not dispatched yet — nothing schedules one. It can be saved and
-            run with “Fire now”, but it will never fire on its own.
+            Continuous triggers are not built: this one never runs on its own, only with “Fire now”.
+            Choose another mode to have it run by itself; once changed, it cannot be set back.
           </p>
         )}
 

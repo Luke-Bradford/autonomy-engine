@@ -102,7 +102,10 @@ export interface UnserializableRefDetail {
     | 'binding'
     // #1114 (M2) — a DATASET's ref to the connection it lives in. Resource-level
     // like `binding` (so `nodeId` is null), not node-level.
-    | 'store';
+    | 'store'
+    // #1408 OR17 — a storage event TRIGGER's ref to the connection it watches.
+    // Resource-level, like `binding`.
+    | 'watch';
   nodeId: string | null;
   danglingId: string;
 }
@@ -128,7 +131,7 @@ export function describeUnserializable(detail: UnserializableRefDetail): string 
   // tail of this chain is `pipeline version`, so a new ref kind added without
   // one is not merely unlabelled, it is labelled WRONG.
   const what =
-    detail.ref === 'connection' || detail.ref === 'store'
+    detail.ref === 'connection' || detail.ref === 'store' || detail.ref === 'watch'
       ? `connection "${detail.danglingId}"`
       : detail.ref === 'connectionSource'
         ? `source connection "${detail.danglingId}"`
@@ -742,12 +745,28 @@ export function serializeTrigger(trigger: Trigger, maps: OwnerRefMaps): ExportEn
     nodeId: null,
     danglingId: trigger.pipelineVersionId!,
   }));
+  // #1408 OR17 — the watched connection, by its resourceId like a dataset's
+  // store: a DB id in a shared repo resolves to nothing, or to another one.
+  const watch = trigger.storageEvent;
+  const storageEvent =
+    watch === null
+      ? null
+      : {
+          ...watch,
+          connectionId: remapRef(watch.connectionId, maps.connectionResourceId, () => ({
+            ref: 'watch',
+            nodeId: null,
+            danglingId: watch.connectionId,
+          }))!,
+        };
   return ExportEnvelopeSchema.parse({
     schemaVersion: SCHEMA_VERSION,
     catalogVersion: CATALOG_VERSION,
     kind: 'trigger',
     exportedAt: 0,
-    data: omitPinBinding(TriggerExportDataSchema.parse({ ...trigger, pipelineVersionId, webhook })),
+    data: omitPinBinding(
+      TriggerExportDataSchema.parse({ ...trigger, pipelineVersionId, webhook, storageEvent }),
+    ),
   });
 }
 

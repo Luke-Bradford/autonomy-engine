@@ -17,8 +17,8 @@ export function editorFields(validation: FieldSlots, base: string, prefix?: stri
   const key = (path: string) => (prefix === undefined ? path : `${prefix}.${path}`);
   const errorId = (path: string) => `${base}-${path}`;
   return {
-    /** Spread on the control. */
-    attrs: (path: string) => validation.attrsFor(key(path), errorId(path)),
+    /** Spread on the control; `hintId` joins its `aria-describedby` after the error. */
+    attrs: (path: string, hintId?: string) => validation.attrsFor(key(path), errorId(path), hintId),
     /** Spread on a `<fieldset>` of controls (ARIA allows no `aria-invalid` on a group). */
     groupAttrs: (path: string) =>
       fieldAttrs({

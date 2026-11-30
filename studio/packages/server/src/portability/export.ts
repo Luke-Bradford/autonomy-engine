@@ -276,19 +276,30 @@ export function exportConnection(db: Db, id: string, ownerId: string): ExportEnv
 /**
  * Exports a trigger as a version-stamped envelope. `pipelineVersionId` is
  * nulled (cross-workspace binding is meaningless — re-bind on the receiving
- * side) and `webhook.secretRef` is stripped (via `WebhookPublicConfigSchema`,
- * same as `TriggerPublicSchema`).
+ * side), `webhook.secretRef` is stripped (via `WebhookPublicConfigSchema`,
+ * same as `TriggerPublicSchema`) and a storage watch names its connection by
+ * `resourceId`.
  */
 export function exportTrigger(db: Db, id: string, ownerId: string): ExportEnvelope {
   const trigger = getTrigger(db, id);
   if (!trigger || trigger.ownerId !== ownerId) throw new NotFoundError('trigger', id);
 
   const webhook = trigger.webhook ? WebhookPublicConfigSchema.parse(trigger.webhook) : null;
+  // #1408 OR17 — the watched connection travels by its resourceId, as a
+  // dataset's store does (`exportDataset`), so the importer's own copy of that
+  // connection is found. One that is gone leaves no watch.
+  const watch = trigger.storageEvent;
+  const watched = watch === null ? null : getConnection(db, watch.connectionId);
+  const storageEvent =
+    watch === null || watched === null || watched.ownerId !== ownerId
+      ? null
+      : { ...watch, connectionId: watched.resourceId };
   const data: TriggerExportData = omitPinBinding(
     TriggerExportDataSchema.parse({
       ...trigger,
       pipelineVersionId: null,
       webhook,
+      storageEvent,
     }),
   );
 
