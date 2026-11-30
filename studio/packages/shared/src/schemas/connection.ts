@@ -50,6 +50,10 @@ export const ConnectionKindSchema = z.enum([
   // a service account's JSON key is the connection secret, and `config.prefix`
   // is its root. APPENDED, as above.
   'gcs',
+  // #1406 OR15 S4a — a MySQL (or MariaDB) server: the second networked SQL
+  // store. Credentialled as `postgres` is, so it joins
+  // `SECRET_REQUIRING_CONNECTION_KINDS`. APPENDED, as above.
+  'mysql',
 ]);
 export type ConnectionKind = z.infer<typeof ConnectionKindSchema>;
 
@@ -70,6 +74,7 @@ export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = {
   s3: 'Amazon S3',
   azure_blob: 'Azure Blob storage',
   gcs: 'Google Cloud storage',
+  mysql: 'MySQL',
 };
 
 /**
@@ -90,6 +95,7 @@ export const CONNECTION_KIND_DESCRIPTIONS: Record<ConnectionKind, string> = {
   azure_blob:
     'Reads files in an Azure Blob Storage or ADLS Gen2 container, with an account key or a SAS token.',
   gcs: 'Reads files in a Google Cloud Storage bucket, with a service account key.',
+  mysql: 'Connects to a MySQL or MariaDB server with a user name and password.',
 };
 
 /**
@@ -103,7 +109,7 @@ export const CONNECTION_KIND_GROUPS: readonly {
   readonly label: string;
   readonly kinds: readonly ConnectionKind[];
 }[] = [
-  { key: 'database', label: 'Database', kinds: ['sqlite', 'postgres'] },
+  { key: 'database', label: 'Database', kinds: ['sqlite', 'postgres', 'mysql'] },
   { key: 'file', label: 'File', kinds: ['fs', 's3', 'azure_blob', 'gcs'] },
   { key: 'http', label: 'HTTP/API', kinds: ['http'] },
   { key: 'ai', label: 'AI', kinds: ['anthropic_api', 'openai_api', 'ollama', 'agent_cli'] },
@@ -140,7 +146,15 @@ export const AGENT_CLI_CONNECTION_KIND: ConnectionKind = 'agent_cli';
  * backfill snapshots this set, so the miss would be baked into stored rows too.
  */
 export const SECRET_REQUIRING_CONNECTION_KINDS: ReadonlySet<ConnectionKind> =
-  new Set<ConnectionKind>(['anthropic_api', 'openai_api', 'postgres', 's3', 'azure_blob', 'gcs']);
+  new Set<ConnectionKind>([
+    'anthropic_api',
+    'openai_api',
+    'postgres',
+    's3',
+    'azure_blob',
+    'gcs',
+    'mysql',
+  ]);
 
 /** Whether `kind` requires a connection-level `secretRef` to dispatch (the G8a
  * readiness derivation's kind axis). */

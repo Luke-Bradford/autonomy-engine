@@ -501,6 +501,9 @@ describe('DATASET_CONNECTION_KINDS (#1145)', () => {
     // made at all, rather than the map quietly continuing to claim a `table` can
     // only live in SQLite, and it is what will force the same question for the
     // next store.
+    //
+    // #1406 OR15 S4a asked it for `mysql` and answered NOT YET, as M10 slice 1
+    // did: a store with no reader joins `table`/`query` with its reader.
     expect([...ConnectionKindSchema.options]).toEqual([
       'anthropic_api',
       'openai_api',
@@ -513,6 +516,7 @@ describe('DATASET_CONNECTION_KINDS (#1145)', () => {
       's3',
       'azure_blob',
       'gcs',
+      'mysql',
     ]);
   });
 

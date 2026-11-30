@@ -1141,7 +1141,7 @@ The **capture level** (workspace setting, overridable per pipeline and per activ
 | Delete | ✓ one file, wildcard, subfolders, dates, empty folders (C9a); session log (C9c) | — (Script) | — (Script) | — | ✓ S3: one object, wildcard, subfolders, dates, run-log session log (OR13 S3b); ✓ Azure Blob: the same (OR13 S4c); SFTP OR13 | — |
 | Script | — | ✓ (C10a) | ✓ (C10b-1, C10b-2a Out parameters, C10b-2b messages and block timeout) | — | — | OR15 |
 | Web | — | — | — | ✓ fail-on-error, cap, parse, Retry-After (C11a); ✓ callback, with or without a URL (C11c) | — | — |
-| Test connection | ✓ roots | ✓ `select 1` | ✓ `select 1` | ✓ HEAD | ✓ S3: list one key under the prefix (OR13 S1); Blob/SFTP OR13 | OR15 |
+| Test connection | ✓ roots | ✓ `select 1` | ✓ `select 1` | ✓ HEAD | ✓ S3: list one key under the prefix (OR13 S1); Blob/SFTP OR13 | ✓ MySQL: `select 1` (OR15 S4a); SQL Server, Snowflake OR15 |
 | Preview / import schema | OR10 #1401 | OR10 | OR10 | OR10 | OR13 | OR15 |
 
 The matrix is generated from adapter capability declarations, and **OR39 #1574 makes it a CI gate**. A cell this doc marks ✓ or T without a passing conformance test fails the build.

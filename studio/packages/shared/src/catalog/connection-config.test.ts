@@ -70,6 +70,7 @@ describe('connection config catalog', () => {
       s3: { region: 'us-east-1', bucket: 'landing', accessKeyId: 'example-key-id' },
       azure_blob: { account: 'landingacct', container: 'landing' },
       gcs: { bucket: 'landing' },
+      mysql: { host: 'db.example.test', database: 'app', user: 'app_ro', sslmode: 'require' },
     };
     for (const kind of CONNECTION_KINDS) {
       expect(connectionConfigSchema(kind).safeParse(samples[kind]).success).toBe(true);
