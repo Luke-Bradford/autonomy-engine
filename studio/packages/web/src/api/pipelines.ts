@@ -275,7 +275,7 @@ export function listArchivedPipelines(signal?: AbortSignal): Promise<Pipeline[]>
  * fire a pipeline the operator had said they were done with).
  *
  * A shared constant because TWO surfaces state it — the canvas banner
- * (`pages/pipeline/PipelineCanvas.tsx`) and this module's archive confirmation
+ * (`pages/pipeline/EditorNotices.tsx`) and this module's archive confirmation
  * — and two hand-written copies of one contract is exactly the drift
  * `describeDeleteFailure` exists to prevent. `e2e/archived-pipeline.spec.ts`
  * asserts on this literal.
@@ -294,7 +294,7 @@ export const GIT_COMMIT_DELETES_FILES_NOTE =
  *
  * Extracted and exported (the `restoreConfirmMessage` shape) because the SAME
  * contract is already stated on the canvas banner — "its triggers stay disabled
- * either way" (`pages/pipeline/PipelineCanvas.tsx`) — and a second hand-written
+ * either way" (`pages/pipeline/EditorNotices.tsx`) — and a second hand-written
  * copy is exactly the drift `describeDeleteFailure` exists to prevent.
  *
  * It names four consequences, and the fourth is the one an operator would not

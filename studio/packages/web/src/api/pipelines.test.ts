@@ -150,7 +150,7 @@ describe('pipelines API', () => {
       // Not a delete — the fact that makes archive the right answer to a 409.
       expect(msg).toMatch(/run history are KEPT/i);
       // The one a reader would otherwise assume wrongly, worded as the canvas
-      // banner words it (`PipelineCanvas`), so the two cannot drift.
+      // banner words it (`EditorNotices`), so the two cannot drift.
       expect(msg).toContain('triggers stay disabled');
       // #666 — the widest-blast-radius consequence: the next Commit deletes
       // the pipeline's file, and its triggers' files, from the branch.

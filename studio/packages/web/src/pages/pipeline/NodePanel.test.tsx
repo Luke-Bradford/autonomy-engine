@@ -10,7 +10,7 @@ import {
   type Param,
 } from '@autonomy-studio/shared';
 import type { ConnectionColumnRequest } from './connectionColumnRequest';
-import { NodePanel } from './PipelineCanvas';
+import { NodePanel } from './NodePanel';
 import { useStore } from 'zustand';
 import { createCanvasStore } from './canvasStore';
 import { deriveConfigFields } from './configForm';
