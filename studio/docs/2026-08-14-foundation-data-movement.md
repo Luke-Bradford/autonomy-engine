@@ -1854,6 +1854,9 @@ content-form/import-result` + the §2.3 exhaustiveness pin.
 - **`transform` / data-flow authoring** — ADF's Mapping Data Flows are a separate Spark runtime with
   their own authoring surface, and a thin imitation is exactly the false promise #993 objects to.
   Per-column expressions (§6.1) cover concat/cast/constant/conditional without pretending otherwise.
+  **Superseded (OR16, #1407):** [`2026-12-01-transformations.md`](2026-12-01-transformations.md)
+  adds per-row expressions to Copy and a Transform activity that compiles a step list to SQL, run
+  on a database or an embedded DuckDB, not a Spark imitation.
 - **Document / NoSQL stores** — a schema-less source has no column list to map from; it needs a
   projection design, not a mapping design. Adding one would not exercise this abstraction, it would
   demand a second.
