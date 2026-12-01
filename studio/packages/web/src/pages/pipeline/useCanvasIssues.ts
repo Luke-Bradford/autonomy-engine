@@ -1,7 +1,8 @@
 import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ConnectionPublic } from '@autonomy-studio/shared';
 import { writeAccessWarnings } from './canvasDoc';
-import { locatedIssues, unlocatedIssues, type CheckedDoc } from './canvasIssues';
+import { checkSettleMs, locatedIssues, unlocatedIssues, type CheckedDoc } from './canvasIssues';
+import { useSettledValue } from '../../lib/useSettledValue';
 import { issuesBySubject, readableIssue, sameAttribution } from './containerRules';
 import { docUnchanged, type DocSnapshot } from './versionHistory';
 
@@ -35,10 +36,14 @@ export function useCanvasIssues({
    * memos below are keyed on this copy's fields, which keep their identity
    * while unchanged, so a param edit still re-runs only what reads params.
    *
+   * A big doc (`SETTLED_CHECK_FROM`) is checked only once edits pause
+   * (`useSettledValue`): deferred alone, the check still ran as one task after
+   * each keystroke, and on a slow machine the next keystroke waited behind it.
+   *
    * In the moment the check is behind, Save is gated on the doc before the
    * edit; `saveWith` re-checks the live doc in exactly that case
    * (`staleCheckRefusal`). Tests run inside `act()`, which flushes the deferred
-   * render, so they see the check current.
+   * render, so with a small doc they see the check current.
    */
   const {
     nodes,
@@ -65,7 +70,7 @@ export function useCanvasIssues({
     }),
     [nodes, edges, containers, params, outputs, variables, description, annotations, globals],
   );
-  const checked = useDeferredValue(liveDoc);
+  const checked = useDeferredValue(useSettledValue(liveDoc, checkSettleMs(nodes.length)));
   const checkRef = useRef({ checked, live: liveDoc });
   useLayoutEffect(() => {
     checkRef.current = { checked, live: liveDoc };

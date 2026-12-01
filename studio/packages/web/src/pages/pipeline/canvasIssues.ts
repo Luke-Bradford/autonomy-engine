@@ -17,6 +17,21 @@ import {
 import { nameIssues, propertyIssues } from './paramRules';
 
 /**
+ * #1411 OR20 — from this many activities the editor's validation waits for
+ * edits to pause (`CHECK_SETTLE_MS`) instead of re-running after each one. A
+ * check over the whole doc grows with its size; below this it is quick enough
+ * to keep pace with typing, and the issues update as the operator types.
+ */
+export const SETTLED_CHECK_FROM = 50;
+/** How long edits must pause before a big doc is checked again. */
+export const CHECK_SETTLE_MS = 250;
+
+/** The `useSettledValue` delay for the validation of a doc this size. */
+export function checkSettleMs(nodeCount: number): number {
+  return nodeCount >= SETTLED_CHECK_FROM ? CHECK_SETTLE_MS : 0;
+}
+
+/**
  * #1411 OR20 — the doc as the editor's validation reads it: every slice the
  * save body carries, plus the workspace's globals that `${globals.x}` reads are
  * checked against.

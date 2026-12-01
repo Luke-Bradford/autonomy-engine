@@ -22,6 +22,7 @@ import { useTickingNow } from '../../hooks/useTickingNow';
 import { DURATION_TICK_MS } from './format';
 import { useVirtualRows, type VirtualRows } from '../../lib/useVirtualRows';
 import { VirtualPad } from '../../lib/VirtualPad';
+import { gappedRows } from '../../lib/gappedRows';
 
 /** One line per run; the estimate for rows not yet measured. */
 const RUN_ROW_HEIGHT = 36;
@@ -208,6 +209,7 @@ export function RunsGrid({
   const {
     attachBody: runAttachBody,
     indexes: runIndexes,
+    gapBefore: runGapBefore,
     padTop: runPadTop,
     padBottom: runPadBottom,
     rowCount: runRowCount,
@@ -254,29 +256,35 @@ export function RunsGrid({
         </thead>
         <tbody ref={runAttachBody}>
           <VirtualPad height={runPadTop} columns={span} />
-          {runIndexes
-            .map((i) => [i, rows[i]!] as const)
-            .map(([i, { run: r, depth, shown, expanded }]) => (
-              <RunRow
-                key={r.id}
-                rowProps={runRowProps(i)}
-                run={r}
-                columns={columns}
-                loadedAt={clock}
-                zone={zone}
-                {...(nested
-                  ? {
-                      nest: {
-                        depth,
-                        shown,
-                        total: r.childRunCount,
-                        expanded,
-                        onToggle: () => toggle(r.id),
-                      },
-                    }
-                  : {})}
-              />
-            ))}
+          {gappedRows(
+            runIndexes,
+            runGapBefore,
+            span,
+            (i) => rows[i]!.run.id,
+            (i) => {
+              const { run: r, depth, shown, expanded } = rows[i]!;
+              return (
+                <RunRow
+                  rowProps={runRowProps(i)}
+                  run={r}
+                  columns={columns}
+                  loadedAt={clock}
+                  zone={zone}
+                  {...(nested
+                    ? {
+                        nest: {
+                          depth,
+                          shown,
+                          total: r.childRunCount,
+                          expanded,
+                          onToggle: () => toggle(r.id),
+                        },
+                      }
+                    : {})}
+                />
+              );
+            },
+          )}
           <VirtualPad height={runPadBottom} columns={span} />
         </tbody>
       </table>

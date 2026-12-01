@@ -9,6 +9,7 @@ import { OneLine } from '../../lib/OneLine';
 import { Skeleton } from '../../lib/Skeleton';
 import { useVirtualRows, type VirtualRows } from '../../lib/useVirtualRows';
 import { VirtualPad } from '../../lib/VirtualPad';
+import { gappedRows } from '../../lib/gappedRows';
 
 /** When, Who, What happened. */
 const AUDIT_COLUMNS = 3;
@@ -63,6 +64,7 @@ export function AuditPage() {
   const {
     attachBody: auditAttachBody,
     indexes: auditIndexes,
+    gapBefore: auditGapBefore,
     padTop: auditPadTop,
     padBottom: auditPadBottom,
     rowCount: auditRowCount,
@@ -133,10 +135,15 @@ export function AuditPage() {
           </thead>
           <tbody ref={auditAttachBody}>
             <VirtualPad height={auditPadTop} columns={AUDIT_COLUMNS} />
-            {auditIndexes.map((i) => {
-              const row = items[i]!;
-              return <AuditRow key={row.id} row={row} rowProps={auditRowProps(i)} />;
-            })}
+            {gappedRows(
+              auditIndexes,
+              auditGapBefore,
+              AUDIT_COLUMNS,
+              (i) => items[i]!.id,
+              (i) => (
+                <AuditRow row={items[i]!} rowProps={auditRowProps(i)} />
+              ),
+            )}
             <VirtualPad height={auditPadBottom} columns={AUDIT_COLUMNS} />
           </tbody>
         </table>

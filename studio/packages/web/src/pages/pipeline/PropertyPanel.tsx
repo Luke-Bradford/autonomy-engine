@@ -1,3 +1,4 @@
+import { useDeferredValue } from 'react';
 import { EdgePanel } from './EdgePanel';
 import { MultiSelectionPanel } from './MultiSelectionPanel';
 import { NodePanel } from './NodePanel';
@@ -42,7 +43,11 @@ export function PropertyPanel({
   onNotice: (message: string) => void;
   onConnectionColumn: (request: ConnectionColumnRequest, opener: HTMLElement) => void;
 }) {
-  const selection = useStore(store, (s) => s.selected);
+  // #1411 OR20 — deferred: a click on the canvas paints its selection first,
+  // and the panel for it (a whole form, mounted fresh) follows in a background
+  // render. Mounted in the click's own render, on a 200-node pipeline that form
+  // was most of the click's latency.
+  const selection = useDeferredValue(useStore(store, (s) => s.selected));
   // #1411 OR20 — subscribe to what the panel on show reads, and no more. With
   // nothing selected, or one activity, the panel no longer re-renders on every
   // edit anywhere in the graph: an activity is read alone (its object keeps its

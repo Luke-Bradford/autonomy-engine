@@ -21,6 +21,12 @@ import { fluentRootReady } from './support/theme';
  * pipeline's own description with nothing selected.
  */
 
+/* No trace for this spec. Playwright records a trace by capturing a DOM
+   snapshot before and after each action, in the page's own main thread, and on
+   a 200-node canvas that capture lands inside the very events timed here (on
+   a CPU slowed 4×, a third of a click's time). The measure is of the app. */
+test.use({ trace: 'off' });
+
 const NODE_COUNT = 200;
 const COLUMNS = 20;
 const BUDGET_MS = 100;

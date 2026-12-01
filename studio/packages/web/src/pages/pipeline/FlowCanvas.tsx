@@ -160,6 +160,32 @@ interface ActivityData extends Record<string, unknown> {
 }
 
 /**
+ * #1411 OR20 — `existing` itself when `next` draws the same box, else `next`.
+ *
+ * The reconcile below rebuilds every view entry from the domain nodes, and an
+ * edit to one activity (a keystroke in its description) gives every node a new
+ * domain object. Kept by identity, the boxes that did not change are skipped by
+ * React Flow's memoised node renderer; rebuilt, all of them re-render.
+ */
+function sameOrNext(existing: FlowNode | undefined, next: FlowNode): FlowNode {
+  if (existing === undefined || existing.type !== next.type) return next;
+  if (existing.selected !== next.selected) return next;
+  if (existing.position.x !== next.position.x || existing.position.y !== next.position.y) {
+    return next;
+  }
+  const was = existing.data as ActivityData;
+  const now = next.data as ActivityData;
+  const same =
+    was.title === now.title &&
+    was.type === now.type &&
+    was.summary === now.summary &&
+    was.description === now.description &&
+    JSON.stringify(was.ports) === JSON.stringify(now.ports) &&
+    JSON.stringify(was.badges) === JSON.stringify(now.badges);
+  return same ? existing : next;
+}
+
+/**
  * #863 — the count of validation issues attributed to one box, drawn on it so
  * the operator can see WHICH activity or container stops the save without
  * reading the badge list and matching names.
@@ -985,7 +1011,7 @@ export function FlowCanvas({
       const byId = new Map(prev.map((n) => [n.id, n]));
       return nodes.map((n) => {
         const existing = byId.get(n.id);
-        return {
+        return sameOrNext(existing, {
           ...existing,
           id: n.id,
           type: 'activity',
@@ -1029,7 +1055,7 @@ export function FlowCanvas({
           // cannot disagree — the set is simply large enough to hold what React
           // Flow reports instead of collapsing it to the last member.
           selected: selected.some((s) => s.kind === 'node' && s.id === n.id),
-        };
+        });
       });
     });
   }, [nodes, nodeLabels, portsOf, selected, setFlowNodes, datasetName]);
@@ -1703,44 +1729,62 @@ export function FlowCanvas({
    * variable — RF renders marker defs once, outside every edge `<g>` — so U6b
    * gives them their own defs and their own CSS rules: `EdgeMarkers`.)
    */
-  const sole = singleSelection(selected);
-  /* #992/#997 — two edges between the same pair of activities now leave from the
+  // #1411 OR20 — memoised in two steps. Rebuilt on every render, the list
+  // handed React Flow a new edge list on every keystroke anywhere in the
+  // editor, and React Flow re-indexes and re-renders every edge it is given.
+  // The views are built once per `edges`, unselected; a selection then swaps in
+  // a new object only for the edges it selects, so a click on one activity
+  // leaves every other edge's view, and its render, as it was.
+  const edgeViews: FlowEdge[] = useMemo(() => {
+    /* #992/#997 — two edges between the same pair of activities now leave from the
      same collapsed point, so they would paint on top of each other. See
      `parallelEdges.ts`. */
-  const spreads = parallelEdgeOffsets(edges);
-  const flowEdges: FlowEdge[] = edges.map((e) => {
-    const isSelected = selected.some((s) => s.kind === 'edge' && s.id === e.id);
-    return {
+    const spreads = parallelEdgeOffsets(edges);
+    return edges.map((e) => ({
       ...toFlowEdge(e),
       type: 'spread',
       data: { spread: spreads.get(e.id) ?? 0 },
-      selected: isSelected,
-      /**
-       * U19 slice 2 — only the SELECTED edge offers reconnect anchors.
-       *
-       * Not a refinement: without it the anchors are ambiguous by construction.
-       * Every edge into a node ends on the one `in` port (`TARGET_PORT_ID`), so a
-       * node with three inbound edges would stack three grab circles on the same
-       * pixel, and two edges leaving one outcome port stack two more — with no
-       * z-order tiebreak (`elevateEdgesOnSelect` is off), you would get whichever
-       * React Flow happened to render last. Gating on selection makes the anchor
-       * name one edge, shrinks the anchor-vs-port overlap from every edge on the
-       * canvas to one, and gives the gesture a discoverable order: select it,
-       * then drag its end.
-       *
-       * Set HERE and not in `toFlowEdge`, which the read-only run monitor also
-       * calls: interaction is the author canvas's to grant.
-       *
-       * U21 keeps that decision intact under multi-select, which is why this
-       * reads `sole` and not `isSelected`. A marquee selects every edge incident
-       * to a lassoed node (React Flow's `commitUserSelectionRect` walks
-       * `connectionLookup`), so painting anchors on "any selected edge" would
-       * hand back exactly the stacked-anchor ambiguity above — several at once,
-       * on edges the operator never aimed at.
-       */
-      reconnectable: sole?.kind === 'edge' && sole.id === e.id,
-    };
-  });
+      selected: false,
+      reconnectable: false,
+    }));
+  }, [edges]);
+  const flowEdges: FlowEdge[] = useMemo(() => {
+    const sole = singleSelection(selected);
+    const chosen = new Set(selected.filter((s) => s.kind === 'edge').map((s) => s.id));
+    if (chosen.size === 0) return edgeViews;
+    return edgeViews.map((view) =>
+      chosen.has(view.id)
+        ? {
+            ...view,
+            selected: true,
+            /**
+             * U19 slice 2 — only the SELECTED edge offers reconnect anchors.
+             *
+             * Not a refinement: without it the anchors are ambiguous by construction.
+             * Every edge into a node ends on the one `in` port (`TARGET_PORT_ID`), so a
+             * node with three inbound edges would stack three grab circles on the same
+             * pixel, and two edges leaving one outcome port stack two more — with no
+             * z-order tiebreak (`elevateEdgesOnSelect` is off), you would get whichever
+             * React Flow happened to render last. Gating on selection makes the anchor
+             * name one edge, shrinks the anchor-vs-port overlap from every edge on the
+             * canvas to one, and gives the gesture a discoverable order: select it,
+             * then drag its end.
+             *
+             * Set HERE and not in `toFlowEdge`, which the read-only run monitor also
+             * calls: interaction is the author canvas's to grant.
+             *
+             * U21 keeps that decision intact under multi-select, which is why this
+             * reads `sole` and not `isSelected`. A marquee selects every edge incident
+             * to a lassoed node (React Flow's `commitUserSelectionRect` walks
+             * `connectionLookup`), so painting anchors on "any selected edge" would
+             * hand back exactly the stacked-anchor ambiguity above — several at once,
+             * on edges the operator never aimed at.
+             */
+            reconnectable: sole?.kind === 'edge' && sole.id === view.id,
+          }
+        : view,
+    );
+  }, [edgeViews, selected]);
 
   /**
    * #737 — mirror one React Flow `select` change into the store.

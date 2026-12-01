@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { Fragment } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useVirtualRows, VIRTUALIZE_FROM } from './useVirtualRows';
 import { VirtualPad } from './VirtualPad';
 
 function Table({ count }: { count: number }) {
-  const { attachBody, rowCount, padTop, padBottom, indexes, rowProps } = useVirtualRows({
+  const { attachBody, rowCount, padTop, padBottom, indexes, gapBefore, rowProps } = useVirtualRows({
     count,
     rowHeight: 30,
     headerRows: 0,
@@ -14,9 +15,14 @@ function Table({ count }: { count: number }) {
       <tbody ref={attachBody}>
         <VirtualPad height={padTop} columns={1} />
         {indexes.map((i) => (
-          <tr key={i} {...rowProps(i)}>
-            <td>row {i}</td>
-          </tr>
+          <Fragment key={i}>
+            <VirtualPad height={gapBefore(i)} columns={1} />
+            <tr {...rowProps(i)}>
+              <td>
+                row {i} <button type="button">open {i}</button>
+              </td>
+            </tr>
+          </Fragment>
         ))}
         <VirtualPad height={padBottom} columns={1} />
       </tbody>
@@ -71,14 +77,39 @@ describe('useVirtualRows', () => {
     // 300px of 30px rows plus the overscan either side: far fewer than 1000.
     expect(drawn.length).toBeGreaterThan(5);
     expect(drawn.length).toBeLessThan(50);
-    expect(screen.getByText('row 0')).toBeInTheDocument();
-    expect(screen.queryByText('row 999')).toBeNull();
+    expect(screen.getByRole('button', { name: 'open 0' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'open 999' })).toBeNull();
     // Assistive tech is told the whole count, and where each drawn row sits.
     expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', String(count));
     expect(drawn[0]).toHaveAttribute('aria-rowindex', '1');
     const pads = container.querySelectorAll<HTMLElement>('tr[aria-hidden="true"]');
     const bottom = pads[pads.length - 1]!;
     expect(parseFloat(bottom.style.height)).toBe((count - drawn.length) * 30);
+  });
+
+  it('keeps the row that last held focus drawn when it scrolls out of the window', () => {
+    // A drawer or dialog opened from a row's button takes focus away and may
+    // scroll the page; closing it hands focus back to that button, which must
+    // still be in the DOM.
+    const count = 1000;
+    const { container } = render(<Scroller count={count} />);
+    screen.getByRole('button', { name: 'open 3' }).focus();
+    const scroller = container.querySelector<HTMLElement>(`.${SCROLLER}`)!;
+    act(() => {
+      scroller.scrollTop = 15_000;
+      fireEvent.scroll(scroller);
+    });
+    expect(screen.queryByRole('button', { name: 'open 0' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'open 3' })).toBeInTheDocument();
+    // The window moved: row 500 is drawn, and a spacer between row 3 and it
+    // stands in for the rows not drawn, so every row keeps its place.
+    expect(screen.getByRole('button', { name: 'open 500' })).toBeInTheDocument();
+    const rows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+    const at3 = rows.findIndex((r) => r.textContent?.includes('row 3 '));
+    const gap = rows[at3 + 1]!;
+    expect(gap).toHaveAttribute('aria-hidden', 'true');
+    const next = Number(rows[at3 + 2]!.getAttribute('data-index'));
+    expect(parseFloat(gap.style.height)).toBe((next - 4) * 30);
   });
 
   it('renders every row when the scroll box has no size (nothing to window against)', () => {

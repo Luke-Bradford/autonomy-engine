@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 
 /**
  * #1411 OR20 — below this many rows a table renders them all. A short list
@@ -12,6 +12,8 @@ export const VIRTUALIZE_FROM = 100;
  * scroll does not show blank space before the next window renders. */
 const OVERSCAN = 10;
 
+const noGap = () => 0;
+
 export interface VirtualRows {
   /** On the `<tbody>`: where the rows start inside the scroll box. */
   attachBody: (el: HTMLTableSectionElement | null) => void;
@@ -20,6 +22,9 @@ export interface VirtualRows {
   /** Heights for the `VirtualPad` rows before and after them. */
   padTop: number;
   padBottom: number;
+  /** Height for a `VirtualPad` just before this drawn row: the rows skipped
+   * between it and the drawn row above. 0 except beside a kept row (below). */
+  gapBefore: (index: number) => number;
   /** For the `<table>`'s `aria-rowcount`; undefined while every row is drawn. */
   rowCount: number | undefined;
   /** Spread on each rendered `<tr>`: measures its real height, and gives its
@@ -97,12 +102,37 @@ export function useVirtualRows({
     );
   }, [long, count, body]);
 
+  // The row that last held focus stays drawn when it scrolls out of the window.
+  // A drawer or dialog opened from a row's button takes focus and may scroll
+  // the page; closing it hands focus back to that button, so the button must
+  // still be in the DOM. Read from the rows' own `data-index`.
+  const [kept, setKept] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (body === null) return;
+    const onFocus = (event: FocusEvent) => {
+      const row = (event.target as Element | null)?.closest?.('tr[data-index]');
+      if (row) setKept(Number(row.getAttribute('data-index')));
+    };
+    body.addEventListener('focusin', onFocus);
+    return () => body.removeEventListener('focusin', onFocus);
+  }, [body]);
+  const keptIndex = kept !== null && kept < count ? kept : null;
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const shown = defaultRangeExtractor(range);
+      if (keptIndex === null || shown.includes(keptIndex)) return shown;
+      return [...shown, keptIndex].sort((a, b) => a - b);
+    },
+    [keptIndex],
+  );
+
   const windowed = long && scroller !== null;
   const virtualizer = useVirtualizer<HTMLElement, HTMLTableRowElement>({
     count: windowed ? count : 0,
     getScrollElement: () => scroller?.el ?? null,
     estimateSize: () => rowHeight,
     overscan: OVERSCAN,
+    rangeExtractor,
     scrollMargin: scroller?.margin ?? 0,
     initialRect: scroller
       ? { width: scroller.el.clientWidth, height: scroller.el.clientHeight }
@@ -136,6 +166,7 @@ export function useVirtualRows({
       indexes: Array.from({ length: count }, (_, i) => i),
       padTop: 0,
       padBottom: 0,
+      gapBefore: noGap,
       rowCount: undefined,
       scrollToIndex,
       rowProps: allProps,
@@ -144,11 +175,17 @@ export function useVirtualRows({
   const margin = scroller?.margin ?? 0;
   const first = items[0]!;
   const last = items[items.length - 1]!;
+  const gaps = new Map<number, number>();
+  for (let at = 1; at < items.length; at += 1) {
+    const gap = items[at]!.start - items[at - 1]!.end;
+    if (gap > 0) gaps.set(items[at]!.index, gap);
+  }
   return {
     attachBody,
     indexes: items.map((item) => item.index),
     padTop: first.start - margin,
     padBottom: Math.max(0, virtualizer.getTotalSize() - (last.end - margin)),
+    gapBefore: (index) => gaps.get(index) ?? 0,
     rowCount: count + headerRows,
     scrollToIndex,
     rowProps: windowProps,

@@ -19,6 +19,8 @@ import { DraftNumberField } from './DraftNumberField';
 import { useCanvasGraph } from './canvasSelectors';
 import { DURATION_UNIT } from '../../lib/form/unit';
 import { enclosingContainers, nodePolicyIssues, policyIssues, validateCanvas } from './canvasDoc';
+import { checkSettleMs } from './canvasIssues';
+import { useSettledValue } from '../../lib/useSettledValue';
 import type { createCanvasStore } from './canvasStore';
 import { readableIssue } from './containerRules';
 
@@ -60,9 +62,10 @@ export function PolicyEditor({
 }) {
   const graph = useCanvasGraph(store);
   // #1411 OR20 — the fields read the LIVE node; the issues read a deferred copy
-  // of the graph, as the editor's own validation does (`PipelineCanvas`), so a
-  // keystroke here paints before the whole-doc validation re-runs.
-  const checked = useDeferredValue(graph);
+  // of the graph, settled on a big doc, as the editor's own validation does
+  // (`useCanvasIssues`), so a keystroke here paints before the whole-doc
+  // validation re-runs.
+  const checked = useDeferredValue(useSettledValue(graph, checkSettleMs(graph.nodes.length)));
   const node = graph.nodes.find((n) => n.id === nodeId);
   const policy = node?.policy;
   const timesOut = node !== undefined && timeoutApplies(node);

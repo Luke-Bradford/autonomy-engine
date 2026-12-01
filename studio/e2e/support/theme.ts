@@ -244,6 +244,10 @@ export function themeSwitch(page: Page): Locator {
  * committed, so an unguarded read races the mount — and `customProperty`
  * answers `''` for a missing element, which makes "the value CHANGED" and "no
  * override is empty" style assertions pass for the wrong reason.
+ *
+ * #1411 OR20 — and the routed page has loaded: every page's code loads on
+ * demand, and until it arrives `<main>` holds the shell's "Loading page…"
+ * skeleton, so a raw `page.evaluate` or `allTextContents` would read that.
  */
 export async function fluentRootReady(page: Page): Promise<void> {
   await expect(page.locator(FLUENT_ROOT)).toBeAttached();
@@ -252,6 +256,7 @@ export async function fluentRootReady(page: Page): Promise<void> {
       message: `Fluent never emitted ${CANVAS_TOKEN} on ${FLUENT_ROOT}`,
     })
     .not.toBe('');
+  await expect(page.getByRole('status', { name: 'Loading page…' })).toHaveCount(0);
 }
 
 /**
