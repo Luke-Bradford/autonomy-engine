@@ -11,6 +11,8 @@ import { writeFileDatasetRows } from './file-sink.js';
 import { writeS3DatasetRows } from './s3-sink.js';
 import type { AutoCreateColumn } from './auto-create-table.js';
 import type { PreCopyScript } from './pre-copy-script.js';
+import { writeMysqlDatasetRows } from './mysql-sink.js';
+import { defaultMysqlClientFactory, type MysqlClientFactory } from './mysql-session.js';
 import { writePostgresDatasetRows } from './postgres-sink.js';
 import { defaultClientFactory, type PostgresClientFactory } from './postgres-session.js';
 import { writeSqliteDatasetRows, type SinkValue } from './sqlite-sink.js';
@@ -103,6 +105,8 @@ export interface SinkWriteRequest {
   readonly signal: AbortSignal | undefined;
   /** Injectable for the offline tests; the live path uses `pg.Client`. */
   readonly createClient?: PostgresClientFactory;
+  /** #1406 OR15 S4c — the same seam for a mysql sink; the live path uses `mysql2`. */
+  readonly createMysqlClient?: MysqlClientFactory;
 }
 
 /**
@@ -249,6 +253,30 @@ export async function writeRowsToSink(
         columnTypes,
         mode,
         preCopyScript,
+        verifyBeforeCommit,
+        onBatch,
+        ...(signal === undefined ? {} : { signal }),
+      },
+      batches,
+    );
+  }
+  if (connection.kind === 'mysql') {
+    // #1406 OR15 S4c — a mysql table. Its writer parses the connection itself,
+    // for the postgres arm's reason: the `writable` gate runs before a session.
+    return writeMysqlDatasetRows(
+      {
+        createClient: request.createMysqlClient ?? defaultMysqlClientFactory,
+        connectionConfig: connection.connectionConfig,
+        secret: request.sinkSecret,
+        datasetKind: dataset.kind,
+        datasetConfig: dataset.config,
+        columns,
+        nullOnError,
+        mode,
+        keyColumns,
+        preCopyScript,
+        autoCreate,
+        onRowRejected,
         verifyBeforeCommit,
         onBatch,
         ...(signal === undefined ? {} : { signal }),

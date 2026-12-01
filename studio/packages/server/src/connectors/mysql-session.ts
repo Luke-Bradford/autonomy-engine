@@ -34,10 +34,13 @@ export interface MysqlClientOptions {
   connectTimeout: number;
 }
 
-/** A statement's rows and its column names, in the server's order. */
+/** A statement's rows and its column names, in the server's order. A
+ * statement that returns no rows (an INSERT, a DELETE) has none of either,
+ * and the server's count of the rows it changed instead (S4c's writer). */
 export interface MysqlQueryResult {
   readonly rows: Record<string, unknown>[];
   readonly fields: readonly string[];
+  readonly affectedRows?: number;
 }
 
 /** A value bound to a `?` placeholder. */
@@ -165,9 +168,13 @@ export const defaultMysqlClientFactory: MysqlClientFactory = async (options) => 
             reject(err);
             return;
           }
+          const affected = Array.isArray(rows)
+            ? undefined
+            : (rows as { affectedRows?: unknown } | null)?.affectedRows;
           resolve({
             rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
             fields: Array.isArray(fields) ? fields.map((f: { name: string }) => f.name) : [],
+            ...(typeof affected === 'number' ? { affectedRows: affected } : {}),
           });
         };
         if (values === undefined || values.length === 0) {

@@ -780,7 +780,11 @@
 // `query` datasets may live on it. A pre-S4b build refuses a Copy, Lookup or Get
 // metadata bound to a mysql connection at the catalog's connection-kind check,
 // so such a pipeline is refused at import rather than half-loaded.
-export const CATALOG_VERSION = 93;
+// BUMP 93→94 for #1406 OR15 S4c: `mysql` joins `copy.sinkConnectionKinds`,
+// so a Copy writes into a table on it. A pre-S4c build refuses a Copy whose sink
+// is a mysql connection at the catalog's sink-kind check, so such a pipeline is
+// refused at import rather than half-loaded.
+export const CATALOG_VERSION = 94;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

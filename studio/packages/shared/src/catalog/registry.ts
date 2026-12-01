@@ -1230,7 +1230,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // #1404 (OR13 S4a) — `azure_blob` joins it the same way. 84 -> 85.
     // #1404 (OR13 S5a) — `gcs` likewise. 90 -> 91.
     // #1406 (OR15 S4b) — `mysql` joins it with its reader (`connectors/mysql.ts`),
-    // a source only: it is not on `sinkConnectionKinds` until its writer. 92 -> 93.
+    // a source only until S4c added its writer (`sinkConnectionKinds` below). 92 -> 93.
     connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob', 'gcs', 'mysql'],
     // #1196 (M10 slice 3a) — `postgres` joins the SINK allowlist, in the same
     // commit as `postgres-sink.ts`'s writer, exactly as slice 2 opened the
@@ -1283,7 +1283,11 @@ const ENTRIES: ActivityCatalogEntry[] = [
     //
     // #1404 (OR13 S4b) — `azure_blob` joins it, with its writer
     // (`connectors/azure-blob-sink.ts`): a delimited blob. `CATALOG_VERSION` 85 -> 86.
-    sinkConnectionKinds: ['sqlite', 'postgres', 'fs', 's3', 'azure_blob'],
+    //
+    // #1406 (OR15 S4c) — `mysql` joins it, with its writer
+    // (`connectors/mysql-sink.ts`): Append and Overwrite into a table.
+    // `CATALOG_VERSION` 93 -> 94.
+    sinkConnectionKinds: ['sqlite', 'postgres', 'fs', 's3', 'azure_blob', 'mysql'],
     // #1215 (M11 slice 2) — `excel` joins the SOURCE list, in the same commit as
     // `connectors/excel-io.ts`, exactly as `delimited` did at #1167 and
     // `postgres` did at #1190. `connectionKinds` needs no matching widening this

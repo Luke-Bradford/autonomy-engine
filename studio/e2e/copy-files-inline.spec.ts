@@ -110,7 +110,7 @@ test.describe('#1600 C2a — Inline content', () => {
         nodes: { type: string; connectionIds?: object; config: object }[];
       }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-      expect(latest.catalogVersion).toBe(93); // #1406 OR15 S4b — mysql reads
+      expect(latest.catalogVersion).toBe(94); // #1406 OR15 S4c — mysql writes
       expect(latest.nodes[0]).toMatchObject({
         type: 'copy_files',
         connectionIds: { source: store, sink: store },

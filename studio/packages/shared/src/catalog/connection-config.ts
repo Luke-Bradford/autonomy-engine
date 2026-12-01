@@ -416,9 +416,11 @@ export const mysqlConnectionConfigSchema = z.object({
     unit: 'ms',
     description: defaultNote(DEFAULT_MYSQL_STATEMENT_TIMEOUT_MS, 'ms'),
   }),
-  // No `writable` yet: nothing writes to a mysql store, so a box to allow it
-  // would promise something the connection cannot do. The writer slice adds it,
-  // as postgres's did.
+  /** #1406 OR15 S4c — whether this store may be a copy SINK. Absent = read-only. */
+  writable: presented(z.boolean().optional(), {
+    title: 'Allow writes',
+    description: 'Lets a Copy write rows into its tables. Unticked, it only reads.',
+  }),
 });
 
 /**

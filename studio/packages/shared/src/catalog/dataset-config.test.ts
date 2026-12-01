@@ -727,6 +727,7 @@ describe('Inline rows (#1600 OR41 C2b)', () => {
     expect([...DATASET_CONNECTION_KINDS.inline].sort()).toEqual([
       'azure_blob',
       'fs',
+      'mysql',
       'postgres',
       's3',
       'sqlite',
