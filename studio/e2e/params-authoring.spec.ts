@@ -304,10 +304,14 @@ test.describe('U16 — pipeline params/outputs authoring', () => {
     expect((await validationIssues(page)).join('\n')).toContain(
       "variable 'my-total' cannot be referenced",
     );
-    // The row states the same sentence, where the fix is made.
-    await expect(properties(page).getByRole('alert')).toContainText(
-      "'my-total' cannot be referenced",
+    // The row states the same sentence, where the fix is made, as the name
+    // box's own description (#1415 OR24): no second announcer beside the
+    // dock's status (#1249).
+    await expect(page.getByLabel('Variable 1 name')).toHaveAccessibleDescription(
+      /'my-total' cannot be referenced/,
     );
+    await expect(page.getByLabel('Variable 1 name')).toHaveAttribute('aria-invalid', 'true');
+    await expect(properties(page).getByRole('alert')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Save version' })).toBeDisabled();
 
     await page.getByLabel('Variable 1 name').fill('total');
