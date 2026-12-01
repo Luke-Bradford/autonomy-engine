@@ -25,12 +25,18 @@ describe('useSettledValue', () => {
     });
     expect(result.current).toBe('a');
     rerender({ v: 'ab' });
-    act(() => vi.advanceTimersByTime(200));
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
     rerender({ v: 'abc' });
-    act(() => vi.advanceTimersByTime(200));
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
     // 400 ms of typing, never 250 ms apart: still the first value.
     expect(result.current).toBe('a');
-    act(() => vi.advanceTimersByTime(50));
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
     expect(result.current).toBe('abc');
   });
 
