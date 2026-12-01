@@ -25,6 +25,8 @@ export function PickableInput({
   after,
   about,
   required = false,
+  invalid = false,
+  describedBy,
   children,
 }: {
   value: string;
@@ -45,6 +47,10 @@ export function PickableInput({
   about?: { name: string; note: ReactNode };
   /** The value must be given: `aria-required`, beside the label's `RequiredMark`. */
   required?: boolean;
+  /** #1415 OR24 — the value is wrong now: `aria-invalid`, beside `describedBy`'s error. */
+  invalid?: boolean;
+  /** #1415 OR24 — the id of the row note about this value; read before the `?` note. */
+  describedBy?: string | undefined;
   children: ReactNode;
 }) {
   const { ref, onSelect, insert, functionOptions } = useCaretInsert<HTMLInputElement>();
@@ -60,7 +66,12 @@ export function PickableInput({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           aria-required={required || undefined}
-          aria-describedby={about === undefined ? undefined : aboutId}
+          aria-invalid={invalid || undefined}
+          aria-describedby={
+            [describedBy, about === undefined ? undefined : aboutId]
+              .filter((id) => id !== undefined)
+              .join(' ') || undefined
+          }
         />
         {after}
       </label>
