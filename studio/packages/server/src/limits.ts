@@ -80,6 +80,24 @@ export const COPY_BATCH_ROWS = COPY_DEFAULT_BATCH_ROWS;
 export const SQLITE_BUSY_TIMEOUT_MS = 250;
 
 /**
+ * #1410 OR19 — how long the MAIN database (`db/client.ts`) waits on a lock held
+ * by another connection before reporting `SQLITE_BUSY`, in milliseconds.
+ *
+ * Stated rather than inherited: better-sqlite3's own default is 5000ms, and the
+ * wait is the same synchronous busy-wait `SQLITE_BUSY_TIMEOUT_MS` describes, so
+ * for its whole length the event loop, every SSE stream and the HTTP API are
+ * frozen. This process is the main DB's only writer, so a lock it meets belongs
+ * to something outside it — the `sqlite3` shell, a backup, a second server
+ * started on the same file by mistake.
+ *
+ * Longer than the datamove stores' 250ms on purpose. A failed write here is not
+ * a retryable copy: it is a run event or a state change the caller loses, so the
+ * main DB should ride out a backup step or a checkpoint. 2000ms does that and
+ * still caps the freeze at a length an operator notices as a hiccup, not a hang.
+ */
+export const MAIN_DB_BUSY_TIMEOUT_MS = 2000;
+
+/**
  * #996 M7 slice 2 (#1165) — how much of a file a streaming read pulls per
  * syscall, in bytes.
  *
@@ -326,6 +344,31 @@ export const RUNS_EXPORT_MAX_ROWS = 10_000;
  * file larger than this, because `POST /api/import` could never read it back.
  */
 export const REQUEST_BODY_LIMIT_BYTES = 1024 * 1024;
+
+/**
+ * #1410 OR19 — how long a client has to finish SENDING one request (headers and
+ * body), in milliseconds; past it Node answers 408 and drops the socket.
+ *
+ * Fastify's default is 0, no limit, so a client that opens a request and then
+ * trickles bytes holds its socket for ever. This bounds the RECEIVE only: an SSE
+ * stream or a long run read is a request that arrived long ago, and is not cut.
+ * A body is at most `REQUEST_BODY_LIMIT_BYTES` (1 MiB), which no working client
+ * takes a minute to send.
+ */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
+/**
+ * #1410 OR19 — each owner's budget of calls that reach out to a store with its
+ * credential: a connection test (draft or saved), a dataset preview (draft or
+ * saved), a copy preview, a table list and a schema read. One shared budget, as
+ * they all cost the same thing — a connection to someone else's server.
+ *
+ * Every one is a click, so 30 a minute is far above a person at the form and
+ * well below a script or a stuck retry loop hammering a remote database through
+ * this server. Past it the route answers 429 `busy` with `Retry-After`
+ * (`routes/rate-limit.ts`).
+ */
+export const STORE_PROBE_RATE_LIMIT = { max: 30, windowMs: 60_000 } as const;
 
 /**
  * #1600 C1q-c — how many rows a dataset Preview shows. A preview is a look at

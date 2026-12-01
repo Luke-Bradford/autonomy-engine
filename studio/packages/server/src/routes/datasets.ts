@@ -37,6 +37,7 @@ import {
   type PreviewStoreArgs,
 } from '../datamove/preview.js';
 import { connectionSecretRefusal, readConnectionSecret } from '../secrets/connection-secret.js';
+import { takeRateLimit } from './rate-limit.js';
 import { pageArgsFromQuery, requireOwned, requireOwnedConnection } from './util.js';
 
 /**
@@ -284,6 +285,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * Not applied: a node's `connectionParams` (the form says so beside Preview).
    */
   fastify.post('/api/datasets/preview', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const body = DatasetPreviewRequestSchema.parse(request.body);
     const store = await readableStore(request.principal, body.connectionId);
@@ -306,6 +308,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * owner nothing a Preview or a run of theirs could not.
    */
   fastify.post('/api/datasets/tables', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const body = DatasetTablesRequestSchema.parse(request.body);
     const store = await readableStore(request.principal, body.connectionId);
@@ -331,6 +334,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * concurrency. The dataset is read as stored: no per-dispatch overrides.
    */
   fastify.post<{ Params: { id: string } }>('/api/datasets/:id/preview', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const dataset = ownedDataset(request.principal, request.params.id);
     const store = await readableStore(request.principal, dataset.connectionId);
@@ -358,6 +362,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * the PATCH below once the operator has looked. `/:id/preview`'s gate and read.
    */
   fastify.post<{ Params: { id: string } }>('/api/datasets/:id/schema', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const dataset = ownedDataset(request.principal, request.params.id);
     const store = await readableStore(request.principal, dataset.connectionId);
@@ -386,6 +391,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * expression already literal. Reads the source only: the sink is not touched.
    */
   fastify.post('/api/datasets/copy-preview', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const { source, mapping } = CopyPreviewRequestSchema.parse(request.body);
     const saved = source.from === 'dataset';

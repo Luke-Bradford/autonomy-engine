@@ -48,7 +48,8 @@ import {
 } from './util/log-redaction.js';
 import { registerAuthHook } from './auth/principal.js';
 import { registerErrorHandler } from './errors.js';
-import { REQUEST_BODY_LIMIT_BYTES } from './limits.js';
+import { REQUEST_BODY_LIMIT_BYTES, REQUEST_TIMEOUT_MS, STORE_PROBE_RATE_LIMIT } from './limits.js';
+import { createRateLimiter } from './routes/rate-limit.js';
 import { connectionsRoutes } from './routes/connections.js';
 import { datasetsRoutes } from './routes/datasets.js';
 import { secretsRoutes } from './routes/secrets.js';
@@ -497,6 +498,7 @@ export async function buildApp(opts?: BuildAppOptions) {
       ...(opts?.loggerStream ? { stream: opts.loggerStream } : {}),
     },
     bodyLimit: REQUEST_BODY_LIMIT_BYTES,
+    requestTimeout: REQUEST_TIMEOUT_MS,
   });
   const dbPath = opts?.dbPath ?? process.env.DB_PATH ?? 'data/app.sqlite';
 
@@ -519,7 +521,7 @@ export async function buildApp(opts?: BuildAppOptions) {
     fastify.log.warn(masterKeyResolution.warning);
   }
 
-  const { db } = openDb(dbPath);
+  const { db, sqlite } = openDb(dbPath);
   fastify.decorate('db', db);
   fastify.decorate('masterKey', masterKeyResolution.key);
 
@@ -698,6 +700,7 @@ export async function buildApp(opts?: BuildAppOptions) {
   // a second adapter instance for the one kind that holds process state.
   const connectors = createConnectorRegistry({ supervisor });
   fastify.decorate('connectors', connectors);
+  fastify.decorate('storeProbeLimiter', createRateLimiter(STORE_PROBE_RATE_LIMIT));
   const executor = createExecutor({
     db,
     masterKey: masterKeyResolution.key,
@@ -1383,6 +1386,10 @@ export async function buildApp(opts?: BuildAppOptions) {
     if (runRetentionTimer !== undefined) clearInterval(runRetentionTimer);
     runLauncher.stop();
     await supervisor.reapAllSupervised();
+    // #1410 — LAST, once nothing above can write again: close the main DB so a
+    // graceful shutdown checkpoints the WAL and releases the file, rather than
+    // leaving both to process exit.
+    sqlite.close();
   });
 
   // #765 — arm the sampler LAST, after the `onClose` teardown above is

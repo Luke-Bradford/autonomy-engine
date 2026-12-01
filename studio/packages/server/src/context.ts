@@ -11,6 +11,7 @@ import type { Scheduler } from './scheduler/scheduler.js';
 import type { ClaudeAccountQuotaReader } from './quota/claude-quota.js';
 import type { CodexAccountQuotaReader } from './quota/codex-quota.js';
 import type { LastKnownQuota } from './quota/last-known.js';
+import type { RateLimiter } from './routes/rate-limit.js';
 
 /**
  * Ambient `FastifyInstance` augmentation for the app-scoped state routes and
@@ -35,6 +36,10 @@ declare module 'fastify' {
      * adapter closes over `supervisor`, so a second registry would hold a
      * second, process-state-carrying instance of it. */
     connectors: ConnectorRegistry;
+    /** #1410 — the per-owner budget for routes that reach a store with its
+     * credential (`STORE_PROBE_RATE_LIMIT`). Per-app, so two apps in one test
+     * process never spend each other's budget. */
+    storeProbeLimiter: RateLimiter;
     /** This app instance's run launcher: the one place a trigger becomes a
      * run (manual fire + P4 scheduler/webhooks), enforcing "unbound never
      * fires" + concurrency admission. Per-app so its in-flight/queue state

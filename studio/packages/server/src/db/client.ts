@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema.js';
+import { MAIN_DB_BUSY_TIMEOUT_MS } from '../limits.js';
 import { runMigrations } from './migrate.js';
 
 export interface DbHandle {
@@ -25,6 +26,9 @@ export function openDb(dbPath: string): DbHandle {
   // constraints unless this pragma is set per-connection — without it every
   // `REFERENCES ...` clause in the schema is silently decorative.
   sqlite.pragma('foreign_keys = ON');
+  // #1410 — how long a write waits on another process's lock; the reason for
+  // the value is at `MAIN_DB_BUSY_TIMEOUT_MS`.
+  sqlite.pragma(`busy_timeout = ${MAIN_DB_BUSY_TIMEOUT_MS}`);
 
   runMigrations(sqlite);
 

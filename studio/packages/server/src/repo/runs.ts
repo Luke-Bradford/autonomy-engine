@@ -322,30 +322,21 @@ export function listRuns(db: Db, filter: ListRunsFilter = {}): Run[] {
  * `rowid` tie-break and are NOT inconsistent with this: neither is paginated, so
  * neither mints a cursor, and inside a single query rowid is perfectly stable.
  *
- * MEASURED, not assumed: on the production path (the route always passes
- * `ownerId`) SQLite picks `runs_owner_id_idx` and sorts through a
- * `USE TEMP B-TREE FOR ORDER BY`; `runs_started_at_idx` is used only for an
- * UNFILTERED list, and even then the tie-break needs a temp b-tree for the
- * last term. That cost is accepted at U10's "client-side small-data v1" scale —
- * this is a correctness claim about the ORDER, not a performance claim about the
- * index. RE-MEASURED when U26 added the `status`/`pipelineId`/`startedAfter`
- * axes, rather than left to silently cover a query it was never taken against:
- * the plan is UNCHANGED for owner-only, owner+status, owner+startedAfter,
- * owner+pipeline and all four together — SQLite still drives on
- * `runs_owner_id_idx` with a `USE TEMP B-TREE FOR ORDER BY` (the pipeline filter
- * only re-orders the join so `pipelines` leads). MEASURED again for the
- * `annotation` axis: still `runs_owner_id_idx` + the temp b-tree, plus one
- * correlated `SCAN je EXISTS VIRTUAL TABLE` per joined version row — a scan of
- * that version's own annotations, at most `MAX_ANNOTATIONS`. MEASURED for #1484's
- * three axes: `startedBefore` and `search` keep `runs_owner_id_idx` + the temp
- * b-tree, the search adding one correlated `SEARCH run_events USING INDEX
- * run_events_run_id_idx` per owner row; `kinds` evaluates `RUN_TRIGGERED_BY_SQL`
- * in the `WHERE` as well as the select list, so its two correlated subqueries
- * run twice per owner row, and one of them is the `SCAN webhook_deliveries` the
- * select already paid for (its index is #1410). Accepted at the same scale, and
- * re-measured by OR19. MEASURED for #1484's sorts: every key keeps
- * `runs_owner_id_idx` + the temp b-tree (the default already paid for one), and
- * `triggeredBy` evaluates `RUN_TRIGGERED_BY_SQL`'s correlated subqueries again in
+ * MEASURED, not assumed, and pinned (#1410, `db/__tests__/hygiene-indexes.test.ts`):
+ * on the production path (the route always passes `ownerId`) SQLite walks
+ * `runs_owner_started_idx` (`owner_id, started_at, id`) in index order, so the
+ * default newest-first page reads its 50 rows with NO `USE TEMP B-TREE FOR ORDER
+ * BY`. Before #1410 it drove on `runs_owner_id_idx` and sorted the owner's whole
+ * history for every page. Re-measured for every filter axis (status,
+ * `startedAfter` — which becomes a range on the same index — pipeline, search,
+ * kinds, annotation) and for the `started` sort in both directions: all keep the
+ * index order. The other sorts (duration, pipeline, status, triggeredBy) order by
+ * a derived key no index holds, so they still drive on `runs_owner_id_idx` with a
+ * temp b-tree, accepted at U10's "client-side small-data v1" scale. The search
+ * adds one correlated `SEARCH run_events USING INDEX run_events_run_id_idx` per
+ * owner row; `RUN_TRIGGERED_BY_SQL`'s webhook arm is one `webhook_deliveries_run_id_idx`
+ * probe per row (#1410; it was a full `SCAN webhook_deliveries`); `kinds`
+ * evaluates it in the `WHERE` as well as the select list, and `triggeredBy` again in
  * the `ORDER BY` and in each branch of the resume predicate. `listRuns` issues no
  * `ORDER BY` at all, yet the page consuming it
  * claimed rows arrived "newest-first as the server returns them" — SQLite's row
@@ -951,8 +942,9 @@ export function countQueuedRunsForTrigger(db: Db, triggerId: string): number {
  * monotonic-with-INSERT key, so it reproduces the exact enqueue order the old
  * in-memory array gave — `id` (a random nanoid) could NOT, it would order a
  * same-ms burst arbitrarily. Deterministic and stable across replays/restarts.
- * The queue is bounded (`maxQueueDepth`) and per-trigger, so the unindexed
- * `ORDER BY` scans a small set — no dedicated index in this slice.
+ * #1410 — served by `runs_trigger_status_queued_idx`: the index ends in
+ * `queued_at` and every SQLite index ends in `rowid`, so the head is read in
+ * index order with no sort (pinned by `db/__tests__/hygiene-indexes.test.ts`).
  *
  * #5 S6b — `pipelineId` (optional) PIPELINE-scopes the pick: a queued row
  * freezes the version it enqueued under while the trigger's binding is

@@ -27,6 +27,7 @@ import { configKeysChangedByOverlay, probeConnection } from '../connectors/probe
 import { encrypt } from '../secrets/secrets.js';
 import { connectionSecretRefusal, readConnectionSecret } from '../secrets/connection-secret.js';
 import { NotFoundError } from '../errors.js';
+import { takeRateLimit } from './rate-limit.js';
 import { pageArgsFromQuery, requireOwned } from './util.js';
 import { exportConnection } from '../portability/index.js';
 
@@ -260,7 +261,8 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
    * than built here. What bounds it in this fire: `probeConnection`'s
    * process-wide concurrency cap and its per-probe backstop.
    */
-  fastify.post('/api/connections/test', async (request) => {
+  fastify.post('/api/connections/test', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const body = ProbeDraftBodySchema.parse(request.body);
     return probeConnection({
       registry: fastify.connectors,
@@ -312,7 +314,8 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
    * was sent at all. It names the changed keys and the two ways forward rather
    * than failing blank.
    */
-  fastify.post<{ Params: { id: string } }>('/api/connections/:id/test', async (request) => {
+  fastify.post<{ Params: { id: string } }>('/api/connections/:id/test', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const existing = requireOwned(
       getConnection(db, request.params.id),
       request.principal,
