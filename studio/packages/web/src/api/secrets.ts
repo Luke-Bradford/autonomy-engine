@@ -4,11 +4,12 @@ import {
   SecretRotateBodySchema,
   SecretWriteBodySchema,
   paginatedResponseSchema,
+  type Paginated,
   type SecretRotateBody,
   type SecretWriteBody,
 } from '@autonomy-studio/shared';
 import { apiFetch } from './client';
-import { fetchAllPages, pageQuery } from './pagination';
+import { pageQuery } from './pagination';
 
 /**
  * #1060 — the client half of the standalone secret vault (item 7 / S1). The
@@ -48,15 +49,24 @@ export type NamedSecret = z.infer<typeof NamedSecretSchema>;
 
 const SecretPageSchema = paginatedResponseSchema(NamedSecretSchema);
 
+/** How many secrets one page of the list shows before "Load more" (#542). A UI
+ *  size, not the transport maximum — see `pageQuery`. */
+export const SECRETS_PAGE_SIZE = 25;
+
 /**
- * Owner-scoped list of standalone secrets. Keyset-paginated server-side
- * (#534); this walks every page and returns the full list, the same
- * `Promise<T[]>` contract every other list wrapper here presents.
+ * ONE page of the owner's standalone secrets, newest-cursor order as the server
+ * keys it (#534). The Secrets page consumes this through `usePagedList`: the
+ * first page on mount, the next on "Load more" (#542), rather than walking
+ * every page to render a list nobody reads past the top of.
  */
-export function listSecrets(signal?: AbortSignal): Promise<NamedSecret[]> {
-  return fetchAllPages((cursor) =>
-    apiFetch(`/api/secrets${pageQuery(cursor)}`, { schema: SecretPageSchema, signal }),
-  );
+export function fetchSecretsPage(
+  cursor: string | undefined,
+  signal?: AbortSignal,
+): Promise<Paginated<NamedSecret>> {
+  return apiFetch(`/api/secrets${pageQuery(cursor, {}, SECRETS_PAGE_SIZE)}`, {
+    schema: SecretPageSchema,
+    signal,
+  });
 }
 
 /**
