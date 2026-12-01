@@ -49,7 +49,7 @@ import {
 import { registerAuthHook } from './auth/principal.js';
 import { registerErrorHandler } from './errors.js';
 import { REQUEST_BODY_LIMIT_BYTES, REQUEST_TIMEOUT_MS, STORE_PROBE_RATE_LIMIT } from './limits.js';
-import { createRateLimiter } from './routes/rate-limit.js';
+import { createRateLimiter, type RateLimit } from './routes/rate-limit.js';
 import { connectionsRoutes } from './routes/connections.js';
 import { datasetsRoutes } from './routes/datasets.js';
 import { secretsRoutes } from './routes/secrets.js';
@@ -481,6 +481,13 @@ export interface BuildAppOptions {
    * pino uses.
    */
   loggerStream?: { write(msg: string): void };
+  /**
+   * #1410 — the per-owner budget for routes that reach a store
+   * (`STORE_PROBE_RATE_LIMIT` when absent). Overridden only by the connector
+   * conformance harness, which drives every kind through every probe and
+   * preview on one app and is a test of the connectors, not of the limit.
+   */
+  storeProbeRateLimit?: RateLimit;
 }
 
 export async function buildApp(opts?: BuildAppOptions) {
@@ -700,7 +707,10 @@ export async function buildApp(opts?: BuildAppOptions) {
   // a second adapter instance for the one kind that holds process state.
   const connectors = createConnectorRegistry({ supervisor });
   fastify.decorate('connectors', connectors);
-  fastify.decorate('storeProbeLimiter', createRateLimiter(STORE_PROBE_RATE_LIMIT));
+  fastify.decorate(
+    'storeProbeLimiter',
+    createRateLimiter(opts?.storeProbeRateLimit ?? STORE_PROBE_RATE_LIMIT),
+  );
   const executor = createExecutor({
     db,
     masterKey: masterKeyResolution.key,
