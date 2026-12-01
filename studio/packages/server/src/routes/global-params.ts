@@ -16,7 +16,7 @@ import {
 import { globalParamUsage } from '../repo/global-param-usage.js';
 import { NotFoundError } from '../errors.js';
 import { exportGlobalParam } from '../portability/export.js';
-import { pageArgsFromQuery, requireOwned } from './util.js';
+import { nameSearchFromQuery, pageArgsFromQuery, requireOwned } from './util.js';
 
 /**
  * #844 GL1 — the global-params store's REST surface (spec
@@ -47,6 +47,7 @@ export const globalParamsRoutes: FastifyPluginAsync = async (fastify) => {
       db,
       request.principal.ownerId,
       pageArgsFromQuery(request.query),
+      nameSearchFromQuery(request.query),
     );
     return { items: page.items, nextCursor: page.nextCursor };
   });

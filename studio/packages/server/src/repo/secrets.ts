@@ -8,7 +8,7 @@ import {
 } from '@autonomy-studio/shared';
 import { secrets } from '../db/schema.js';
 import { newId } from './ids.js';
-import { afterCursor, pageOrder, toPage, type PageArgs } from './pagination.js';
+import { afterCursor, nameContains, pageOrder, toPage, type PageArgs } from './pagination.js';
 import type { Db } from './types.js';
 
 /**
@@ -71,7 +71,12 @@ export function listNamedSecrets(db: Db, ownerId: string): Secret[] {
  * pagination is its own bounded query, and `listNamedSecrets` stays the
  * array-returning form the repo tests exercise.
  */
-export function listNamedSecretsPage(db: Db, ownerId: string, args: PageArgs): Paginated<Secret> {
+export function listNamedSecretsPage(
+  db: Db,
+  ownerId: string,
+  args: PageArgs,
+  opts: { q?: string } = {},
+): Paginated<Secret> {
   const rows = db
     .select()
     .from(secrets)
@@ -80,6 +85,7 @@ export function listNamedSecretsPage(db: Db, ownerId: string, args: PageArgs): P
         eq(secrets.ownerId, ownerId),
         isNotNull(secrets.name),
         args.cursor ? afterCursor(secrets.createdAt, secrets.id, args.cursor) : undefined,
+        nameContains(secrets.name, opts.q),
       ),
     )
     .orderBy(...pageOrder(secrets.createdAt, secrets.id))

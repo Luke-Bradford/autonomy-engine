@@ -38,7 +38,12 @@ import {
 } from '../datamove/preview.js';
 import { connectionSecretRefusal, readConnectionSecret } from '../secrets/connection-secret.js';
 import { takeRateLimit } from './rate-limit.js';
-import { pageArgsFromQuery, requireOwned, requireOwnedConnection } from './util.js';
+import {
+  nameSearchFromQuery,
+  pageArgsFromQuery,
+  requireOwned,
+  requireOwnedConnection,
+} from './util.js';
 
 /**
  * #1114 (M2, data-movement spec §2) — the `datasets` REST surface, mirroring
@@ -420,7 +425,12 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.get('/api/datasets', async (request) => {
     // #534 — keyset-paginated envelope `{ items, nextCursor }`.
-    const page = listDatasetsPage(db, request.principal.ownerId, pageArgsFromQuery(request.query));
+    const page = listDatasetsPage(
+      db,
+      request.principal.ownerId,
+      pageArgsFromQuery(request.query),
+      nameSearchFromQuery(request.query),
+    );
     return { items: page.items, nextCursor: page.nextCursor };
   });
 
