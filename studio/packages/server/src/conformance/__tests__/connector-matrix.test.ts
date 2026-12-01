@@ -204,7 +204,7 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
   // the signed sign-in; `gcs.test.ts` has the live emulator block.
   // #1406 OR15 S4a — against the in-process fake MySQL (`fake-mysql.ts`).
   // S4b — a table and query source: Copy, Lookup, Get metadata, Preview and
-  // Import schema. Not a sink, and no Script, until their slices.
+  // Import schema. S4c — a Copy sink. No Script until its slice.
   mysql: {
     'probe:draft': { probe: 'draft', probed: 'liveness' },
     'probe:saved': { probe: 'saved', probed: 'liveness' },
@@ -213,6 +213,7 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
       run: 'copy',
       check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
     },
+    'sink:copy': { sink: 'copy' },
     'activity:lookup': {
       run: 'lookup',
       check: (o) => expect(o['firstRow']).toMatchObject({ id: 1, name: 'Zoë' }),
@@ -400,7 +401,9 @@ async function runSinkCell(kind: ConnectionKind, activity: 'copy' | 'copy_files'
           ? bench.stores.azureBlob
           : kind === 'sqlite'
             ? bench.stores.sqlite
-            : bench.stores.postgres!;
+            : kind === 'mysql'
+              ? bench.stores.mysql
+              : bench.stores.postgres!;
   const address = await sink.sinkAddress!();
   const sinkDatasetId = await h.createDataset({
     connectionId: sink.connectionId,

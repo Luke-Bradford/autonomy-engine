@@ -53,9 +53,9 @@ export {
  * S4a built the connection half: the kind, its config, its credential and a
  * probe. S4b (this) adds the READER: `table` and `query` datasets on a mysql
  * connection are a Copy source, Lookup reads them (and so Preview does), and
- * Get metadata reads a table. The writer and Script are later slices, so a
- * mysql connection is no Copy sink yet (`refuseForeignSink`, from the
- * catalog's `sinkConnectionKinds`) and Script is refused below.
+ * Get metadata reads a table. S4c adds the WRITER (`mysql-sink.ts`, reached
+ * through `writeRowsToSink` by whichever adapter runs the Copy). Script is a
+ * later slice and is refused below.
  *
  * Not yet, each refused with a sentence rather than half-done: a `query`
  * dataset's named parameters, Dynamic range (no `planPartitions`) and

@@ -24,7 +24,7 @@ Copy rows from a source dataset into a sink dataset, mapping columns between the
 - Type: `copy`
 - Group: General
 - Source connection: SQLite (`sqlite`), File system (`fs`), PostgreSQL (`postgres`), Amazon S3 (`s3`), Azure Blob storage (`azure_blob`), Google Cloud storage (`gcs`), MySQL (`mysql`).
-- Sink connection: SQLite (`sqlite`), PostgreSQL (`postgres`), File system (`fs`), Amazon S3 (`s3`), Azure Blob storage (`azure_blob`).
+- Sink connection: SQLite (`sqlite`), PostgreSQL (`postgres`), File system (`fs`), Amazon S3 (`s3`), Azure Blob storage (`azure_blob`), MySQL (`mysql`).
 - Source dataset: Database table (`table`), SQL query (`query`), Delimited text (CSV) (`delimited`), Excel workbook (`excel`), JSON (`json`), JSON lines (`jsonl`), Parquet (`parquet`).
 - Sink dataset: Database table (`table`), Delimited text (CSV) (`delimited`), JSON (`json`), JSON lines (`jsonl`), Parquet (`parquet`).
 - Azure Data Factory counterpart: <https://learn.microsoft.com/azure/data-factory/copy-activity-overview>

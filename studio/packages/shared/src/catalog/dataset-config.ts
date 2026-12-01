@@ -908,8 +908,9 @@ export const DATASET_CONNECTION_KINDS: Record<DatasetKind, readonly ConnectionKi
   // #1600 OR41 C2b — Inline rows read no store: a rows Copy binds its source
   // end to any store it can dispatch on, and reads nothing from it. #1404 S3a —
   // `s3` too, so Inline rows can be copied into an S3 object.
-  // #1404 S4b — `azure_blob` too, for the same reason.
-  inline: ['sqlite', 'postgres', 'fs', 's3', 'azure_blob'],
+  // #1404 S4b — `azure_blob` too, for the same reason. #1406 OR15 S4c — and
+  // `mysql`, so Inline rows can be copied into a MySQL table.
+  inline: ['sqlite', 'postgres', 'fs', 's3', 'azure_blob', 'mysql'],
 };
 
 /**

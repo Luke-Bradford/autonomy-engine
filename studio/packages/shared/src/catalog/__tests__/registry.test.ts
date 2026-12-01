@@ -260,7 +260,7 @@ describe('activity catalog', () => {
       source: ['table', 'query', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
       sink: ['table', 'delimited', 'json', 'jsonl', 'parquet'],
     });
-    // #1406 OR15 S4b — mysql is a source; not a sink until its writer.
+    // #1406 OR15 S4b — mysql is a source; S4c — and a sink, with its writer.
     expect(copy?.connectionKinds).toEqual([
       'sqlite',
       'fs',
@@ -270,7 +270,14 @@ describe('activity catalog', () => {
       'gcs',
       'mysql',
     ]);
-    expect(copy?.sinkConnectionKinds).toEqual(['sqlite', 'postgres', 'fs', 's3', 'azure_blob']);
+    expect(copy?.sinkConnectionKinds).toEqual([
+      'sqlite',
+      'postgres',
+      'fs',
+      's3',
+      'azure_blob',
+      'mysql',
+    ]);
   });
 
   it('every source dataset kind `copy` accepts can live in a source connection it accepts', () => {
