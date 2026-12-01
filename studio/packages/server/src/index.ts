@@ -76,6 +76,8 @@ import { demoRoutes } from './routes/demo.js';
 import { resolveDemoRoot } from './demo/demo-etl.js';
 import { versionRoutes } from './routes/version.js';
 import { backupRoutes } from './routes/backups.js';
+import { docsRoutes } from './routes/docs.js';
+import type { RegisteredRoute } from './openapi/spec.js';
 import {
   applyStagedRestore,
   cancelRestore,
@@ -1306,6 +1308,17 @@ export async function buildApp(opts?: BuildAppOptions) {
   registerAuthHook(fastify);
   registerErrorHandler(fastify);
 
+  // #1412 OR21 — every API route, as registered, for the OpenAPI document.
+  // Added before any route so it sees them all. HEAD is Fastify's automatic
+  // twin of each GET, and the static web's `/*` is not part of the API.
+  const apiRoutes: RegisteredRoute[] = [];
+  fastify.addHook('onRoute', (route) => {
+    if (route.url !== '/health' && !route.url.startsWith('/api/')) return;
+    for (const method of [route.method].flat()) {
+      if (method !== 'HEAD') apiRoutes.push({ method, url: route.url });
+    }
+  });
+
   // @fastify/websocket must be registered before any `{ websocket: true }` route;
   // it applies process-wide (fastify-plugin), so the auth `onRequest` hook above
   // still runs for the upgrade request and stamps `request.principal`.
@@ -1372,6 +1385,7 @@ export async function buildApp(opts?: BuildAppOptions) {
   await fastify.register(settingsRoutes, { masterKey: masterKeyStatusOf(masterKeyResolution) });
   await fastify.register(versionRoutes);
   await fastify.register(backupRoutes, { dbPath, settings: backupSettings, backupNow });
+  await fastify.register(docsRoutes, { routes: apiRoutes });
 
   fastify.get('/health', async () => ({ ok: true }));
 

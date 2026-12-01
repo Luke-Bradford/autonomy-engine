@@ -19,7 +19,7 @@ import { recordExternalAgentActivity } from '../repo/external-agent-activity.js'
  */
 const DEFAULT_SINCE: RunSince = '1h';
 
-const AiActivityQuerystringSchema = z.object({
+export const AiActivityQuerystringSchema = z.object({
   /**
    * FIELDED, reusing `RunSinceSchema` rather than minting a second window
    * vocabulary — the run list already offers exactly these four, and two
@@ -57,7 +57,7 @@ const REPORTER_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
  */
 const MAX_CLOCK_SKEW_MS = 60 * 60_000;
 
-const ExternalActivityBodySchema = ExternalAgentReportSchema.superRefine((body, ctx) => {
+export const ExternalActivityBodySchema = ExternalAgentReportSchema.superRefine((body, ctx) => {
   if (body.startedAt > Date.now() + MAX_CLOCK_SKEW_MS) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
