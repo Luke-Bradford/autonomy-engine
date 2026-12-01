@@ -146,6 +146,20 @@ describe('PipelineCanvas on a big doc (#1411 OR20)', () => {
     expect(save).toBeDisabled();
   });
 
+  it('keeps Debug closed when it is pressed before the deferred check catches up with the edit', async () => {
+    mount();
+    await loaded();
+    const debug = screen.getByRole('button', { name: 'Debug' });
+    fireEvent.change(screen.getByLabelText('Parameter 1 name'), { target: { value: '' } });
+    // The check has not settled, so the button is still gated on the valid doc.
+    expect(debug).toBeEnabled();
+    fireEvent.click(debug);
+    expect(debug).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.getByText('Fix the 2 validation issue(s) in the Problems panel to debug.'),
+    ).toBeInTheDocument();
+  });
+
   it('lists a server issue the edit also raised once, when Validate runs before the check settles', async () => {
     mount();
     await loaded();

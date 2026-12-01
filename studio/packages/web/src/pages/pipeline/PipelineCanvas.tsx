@@ -1906,6 +1906,22 @@ export function PipelineCanvas({
             disabled={debugReason !== null}
             title={debugReason ?? DEBUG_TITLE}
             onClick={() => {
+              // #1411 OR20 — the button is gated on the deferred check; if that
+              // is behind the doc on screen, check the doc on screen before
+              // opening, as `saveWith` does before writing.
+              const { checked: deferred, live } = checkRef.current;
+              if (!debugOpen && deferred !== live) {
+                const refusal = debugDisabledReason({
+                  ready,
+                  archived,
+                  previewing: previewing !== null,
+                  issueCount: blockingIssues(live).length,
+                });
+                if (refusal !== null) {
+                  showCanvasMsg(refusal);
+                  return;
+                }
+              }
               setRunStarted(null);
               setRunFor(null);
               setDebugOpen((o) => !o);
