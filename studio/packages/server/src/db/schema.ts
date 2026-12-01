@@ -363,6 +363,8 @@ export const triggers = sqliteTable(
   (table) => [
     index('triggers_pipeline_version_id_idx').on(table.pipelineVersionId),
     index('triggers_owner_id_idx').on(table.ownerId),
+    // #1410 — the events fan-out's "this owner's event-mode triggers".
+    index('triggers_owner_mode_idx').on(table.ownerId, table.mode),
     // See `connections_owner_resource_id_idx` for why owner-scoped.
     uniqueIndex('triggers_owner_resource_id_idx').on(table.ownerId, table.resourceId),
   ],
@@ -421,6 +423,10 @@ export const runs = sqliteTable(
     index('runs_parent_run_id_idx').on(table.parentRunId),
     // RS6 — the rerun-history grouping scan ("reruns of R1").
     index('runs_rerun_of_idx').on(table.rerunOf),
+    // #1410 — the owner's runs list, newest first with its `id` tie-break, read
+    // in index order; and the admission queue's FIFO head per trigger.
+    index('runs_owner_started_idx').on(table.ownerId, table.startedAt, table.id),
+    index('runs_trigger_status_queued_idx').on(table.triggerId, table.status, table.queuedAt),
   ],
 );
 
@@ -444,6 +450,8 @@ export const runEvents = sqliteTable(
   (table) => [
     uniqueIndex('run_events_run_id_seq_idx').on(table.runId, table.seq),
     index('run_events_run_id_idx').on(table.runId),
+    // #1410 — the AI activity aggregate's type + window filter across all runs.
+    index('run_events_type_ts_idx').on(table.type, table.ts),
   ],
 );
 
@@ -710,6 +718,8 @@ export const webhookDeliveries = sqliteTable(
   (table) => [
     uniqueIndex('webhook_deliveries_trigger_key_idx').on(table.triggerId, table.idempotencyKey),
     index('webhook_deliveries_received_at_idx').on(table.receivedAt),
+    // #1410 — the runs list's "did a webhook start this run" arm.
+    index('webhook_deliveries_run_id_idx').on(table.runId),
   ],
 );
 

@@ -50,7 +50,9 @@ export class BadRequestError extends Error {
 /**
  * #1534 — refused because the caller already has the same work running
  * (HTTP 429 `busy`): nothing is wrong with the request, and it succeeds once
- * that work finishes. The message is author-constructed and client-safe, like
+ * that work finishes. #1410 — also a call past its rate limit
+ * (`routes/rate-limit.ts`), which succeeds once the window rolls over and says
+ * when in `Retry-After`. The message is author-constructed and client-safe, like
  * `BadRequestError`.
  */
 export class BusyError extends Error {
@@ -248,7 +250,10 @@ export function registerErrorHandler(fastify: FastifyInstance): void {
     }
 
     if (error instanceof BusyError) {
-      request.log.warn({ err: error }, 'busy: the same work is already running');
+      request.log.warn(
+        { err: error },
+        'busy: the same work is running, or a rate limit was reached',
+      );
       reply.status(429).send({ error: 'busy', message: error.message } satisfies ApiErrorBody);
       return;
     }
