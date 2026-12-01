@@ -2,28 +2,30 @@ import { Navigate, type RouteObject } from 'react-router';
 import { AppShell } from './shell/AppShell';
 import { sectionLabel } from './shell/hubs';
 import type { ShellRouteHandle } from './shell/routeHandle';
-import { HomePage } from './pages/HomePage';
-import { ConnectionsPage } from './pages/ConnectionsPage';
-import { DatasetsPage } from './pages/DatasetsPage';
-import { DatasetDetailRoute } from './pages/datasets/DatasetDetailRoute';
-import { SecretsPage } from './pages/SecretsPage';
-import { GlobalParamsPage } from './pages/GlobalParamsPage';
-import { PipelinesPage } from './pages/PipelinesPage';
-// #698 — loaded on demand (React Flow is reachable only from this route); the
-// `<Suspense>` boundary is in `AppShell`, inside `<main>`.
-import { PipelineCanvasRoute } from './pages/author/PipelineCanvasRoute.lazy';
-import { TriggersPage } from './pages/TriggersPage';
-import { WorkspaceGitPage } from './pages/WorkspaceGitPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { IntegrationsPage } from './pages/IntegrationsPage';
-import { RunsPage } from './pages/runs/RunsPage';
-import { AiActivityPage } from './pages/monitor/AiActivityPage';
-import { AuditPage } from './pages/monitor/AuditPage';
-import { AlertsPage } from './pages/monitor/AlertsPage';
-import { RunDetailRoute } from './pages/runs/RunDetailRoute';
 import { LegacyRunRedirect } from './pages/runs/LegacyRunRedirect';
-import { NotFoundPage } from './pages/NotFoundPage';
-import { HelpPage } from './pages/help/HelpPage';
+// #1411 OR20 — every page loads on demand (#698 began with the canvas); the
+// `<Suspense>` boundary is in `AppShell`, inside `<main>`.
+import {
+  AiActivityPage,
+  AlertsPage,
+  AuditPage,
+  ConnectionsPage,
+  DatasetDetailRoute,
+  DatasetsPage,
+  GlobalParamsPage,
+  HelpPage,
+  HomePage,
+  IntegrationsPage,
+  NotFoundPage,
+  PipelineCanvasRoute,
+  PipelinesPage,
+  RunDetailRoute,
+  RunsPage,
+  SecretsPage,
+  SettingsPage,
+  TriggersPage,
+  WorkspaceGitPage,
+} from './pages/lazyPages';
 import { shortId } from './lib/ids';
 
 /**
