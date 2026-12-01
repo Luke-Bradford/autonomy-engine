@@ -19,6 +19,7 @@ import { deleteConfirmNodeClause, nodeCheckOf } from './connections/dependentNod
 import { ImportPanel } from './ImportPanel';
 import { LostSaveAlert } from '../lib/form/FormErrors';
 import { useDrawerForm } from '../lib/form/useDrawerForm';
+import { useQuickAction } from '../lib/quickAction';
 import { ConnectionKindName } from '../lib/KindName';
 import { ConnectionKindDrawer } from '../lib/ConnectionKindGallery';
 import { useConfirm } from '../lib/confirm/useConfirm';
@@ -71,6 +72,8 @@ export function ConnectionsPage() {
   const [connections, setConnections] = useState<ConnectionPublic[] | null>(null);
   // #1470 — a removed row hands focus to its neighbour's ⋯, else to this.
   const createRef = useRef<HTMLButtonElement>(null);
+  // #1399 OR8 — Home's "New connection" lands here with `?do=new`.
+  useQuickAction({ new: createRef });
   const { restoreFocus: removalFocus, removing: removingRow } = useFocusAfterRemoval(
     connections,
     createRef,

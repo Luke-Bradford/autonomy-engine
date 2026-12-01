@@ -67,6 +67,7 @@ import { runStreamRoutes } from './routes/run-stream.js';
 import { importRoutes } from './routes/import.js';
 import { workspaceGitRoutes } from './routes/workspace-git.js';
 import { workspaceAuditRoutes } from './routes/workspace-audit.js';
+import { homeRoutes } from './routes/home.js';
 import { monitorRoutes } from './routes/monitor.js';
 import { alertsRoutes } from './routes/alerts.js';
 import { ALERT_SWEEP_MS, createAlertService } from './alerts/alert-service.js';
@@ -1372,6 +1373,7 @@ export async function buildApp(opts?: BuildAppOptions) {
     fetchMaxAgeMs: resolveFetchMaxAgeOption(opts?.gitFetchMaxAgeMs),
   });
   await fastify.register(workspaceAuditRoutes);
+  await fastify.register(homeRoutes);
   await fastify.register(monitorRoutes);
   await fastify.register(alertsRoutes);
   await fastify.register(quotaRoutes);

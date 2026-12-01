@@ -40,6 +40,7 @@ import {
   GlobalParamCreateBodySchema,
   GlobalParamPatchBodySchema,
   HelloSchema,
+  HomeSummarySchema,
   IntegrationChoicesPutBodySchema,
   IntegrationChoicesSchema,
   IntegrationsResponseSchema,
@@ -620,6 +621,11 @@ export const API_OPERATIONS: Record<OperationKey, ApiOperation> = {
   },
 
   // ── Monitor ──
+  'GET /api/home': {
+    summary: 'The Home page: recent runs, failing pipelines, next fires and setup',
+    tag: 'Monitor',
+    response: HomeSummarySchema,
+  },
   'GET /api/monitor/ai-activity': {
     summary: 'What the AI agents are doing now',
     tag: 'Monitor',

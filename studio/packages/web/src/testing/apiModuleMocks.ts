@@ -68,3 +68,21 @@ export function integrationsModuleMock(): typeof import('../api/integrations') {
     putIntegrations: vi.fn().mockRejectedValue(new Error('putIntegrations not stubbed')),
   };
 }
+
+/**
+ * #1399 OR8 — `api/home` for a test that mounts Home without being about its
+ * tiles: an empty workspace's summary, as the server answers it.
+ */
+export function homeModuleMock(): typeof import('../api/home') {
+  const now = Date.UTC(2026, 0, 1);
+  return {
+    fetchHomeSummary: vi.fn().mockResolvedValue({
+      generatedAt: now,
+      runs: { since: '24h', windowStart: now - 86_400_000, total: 0, byStatus: [] },
+      attention: { total: 0, items: [] },
+      nextFires: [],
+      recentPipelines: [],
+      setup: { connection: false, pipeline: false, run: false, trigger: false },
+    }),
+  };
+}
