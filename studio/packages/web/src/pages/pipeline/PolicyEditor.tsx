@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo } from 'react';
+import { useMemo } from 'react';
 import {
   DEFAULT_RETRY_INTERVAL_SECONDS,
   MAX_RETRY_INTERVAL_SECONDS,
@@ -19,8 +19,7 @@ import { DraftNumberField } from './DraftNumberField';
 import { useCanvasGraph } from './canvasSelectors';
 import { DURATION_UNIT } from '../../lib/form/unit';
 import { enclosingContainers, nodePolicyIssues, policyIssues, validateCanvas } from './canvasDoc';
-import { checkSettleMs } from './canvasIssues';
-import { useSettledValue } from '../../lib/useSettledValue';
+import { useBigDocDeferred } from './useBigDocDeferred';
 import type { createCanvasStore } from './canvasStore';
 import { readableIssue } from './containerRules';
 
@@ -61,11 +60,11 @@ export function PolicyEditor({
   nodeId: string;
 }) {
   const graph = useCanvasGraph(store);
-  // #1411 OR20 — the fields read the LIVE node; the issues read a deferred copy
-  // of the graph, settled on a big doc, as the editor's own validation does
+  // #1411 OR20 — the fields read the LIVE node; on a big doc the issues read a
+  // deferred, settled copy of the graph, as the editor's own validation does
   // (`useCanvasIssues`), so a keystroke here paints before the whole-doc
   // validation re-runs.
-  const checked = useDeferredValue(useSettledValue(graph, checkSettleMs(graph.nodes.length)));
+  const checked = useBigDocDeferred(graph, graph.nodes.length, true);
   const node = graph.nodes.find((n) => n.id === nodeId);
   const policy = node?.policy;
   const timesOut = node !== undefined && timeoutApplies(node);

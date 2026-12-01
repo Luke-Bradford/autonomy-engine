@@ -1,13 +1,6 @@
 import { type Param } from '@autonomy-studio/shared';
 import { describe, expect, it } from 'vitest';
-import {
-  blockingIssues,
-  CHECK_SETTLE_MS,
-  checkSettleMs,
-  SETTLED_CHECK_FROM,
-  staleCheckRefusal,
-  type CheckedDoc,
-} from './canvasIssues';
+import { blockingIssues, staleCheckRefusal, type CheckedDoc } from './canvasIssues';
 
 function param(over: Partial<Param> = {}): Param {
   return { name: 'p', type: 'string', required: false, ...over };
@@ -60,12 +53,5 @@ describe('staleCheckRefusal', () => {
     expect(staleCheckRefusal(doc(), doc({ params: [param({ name: '' })] }))).toBe(
       'Fix the 1 validation issue(s) in the Problems panel to save.',
     );
-  });
-});
-
-describe('checkSettleMs', () => {
-  it('checks a small doc on every edit, and a big one once edits pause', () => {
-    expect(checkSettleMs(SETTLED_CHECK_FROM - 1)).toBe(0);
-    expect(checkSettleMs(SETTLED_CHECK_FROM)).toBe(CHECK_SETTLE_MS);
   });
 });

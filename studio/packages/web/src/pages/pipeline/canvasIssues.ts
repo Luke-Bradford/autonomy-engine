@@ -26,11 +26,6 @@ export const SETTLED_CHECK_FROM = 50;
 /** How long edits must pause before a big doc is checked again. */
 export const CHECK_SETTLE_MS = 250;
 
-/** The `useSettledValue` delay for the validation of a doc this size. */
-export function checkSettleMs(nodeCount: number): number {
-  return nodeCount >= SETTLED_CHECK_FROM ? CHECK_SETTLE_MS : 0;
-}
-
 /**
  * #1411 OR20 — the doc as the editor's validation reads it: every slice the
  * save body carries, plus the workspace's globals that `${globals.x}` reads are
@@ -92,8 +87,8 @@ export function blockingIssues(doc: CheckedDoc): string[] {
 }
 
 /**
- * #1411 OR20 — the editor validates a DEFERRED copy of the doc
- * (`useDeferredValue`), so a keystroke on a 200-node pipeline paints before the
+ * #1411 OR20 — on a big doc the editor validates a DEFERRED copy
+ * (`useBigDocDeferred`), so a keystroke on a 200-node pipeline paints before the
  * validation runs. In the moment between the two, Save is gated on the doc as
  * it was. This is the save's own check for that moment: when the checked doc is
  * not the live one, the live one is validated now, once, and an invalid doc is

@@ -256,8 +256,17 @@ export async function fluentRootReady(page: Page): Promise<void> {
       message: `Fluent never emitted ${CANVAS_TOKEN} on ${FLUENT_ROOT}`,
     })
     .not.toBe('');
-  await expect(page.getByRole('status', { name: 'Loading page…' })).toHaveCount(0);
+  await expect(page.getByRole('status', { name: 'Loading page…' })).toHaveCount(0, {
+    timeout: PAGE_LOADS.timeout,
+  });
 }
+
+/**
+ * How long a page's code may take to arrive. The server that sends it is the
+ * API server too, and on the CI runner a page reached while it is busy (git
+ * work, in `workspace-git.spec.ts`) took over the default 5 s.
+ */
+const PAGE_LOADS = { timeout: 20_000 };
 
 /**
  * sRGB relative luminance of a computed colour.

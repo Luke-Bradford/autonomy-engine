@@ -1,5 +1,5 @@
 import { CANVAS_NOTICE_MS } from './canvasNotice';
-import { Fragment, useCallback, useDeferredValue, useMemo, useState } from 'react';
+import { Fragment, useCallback, useMemo, useState } from 'react';
 import { useStore } from 'zustand';
 import { ArrowResetRegular, BracesRegular, FormRegular } from '@fluentui/react-icons';
 import {
@@ -85,6 +85,7 @@ import { type NodeTab } from '../../stores/uiStore';
 import { AboutHelp } from '../../lib/HelpDisclosure';
 import { RowMoreMenu } from '../../lib/RowMoreMenu';
 import { LabelledControl } from '../../lib/LabelledControl';
+import { useBigDocDeferred } from './useBigDocDeferred';
 
 /**
  * #996 M5 slice 4c (#1139) — one end of a paired DATASET binding. (The
@@ -265,9 +266,9 @@ export function NodePanel({
   const graph = useCanvasGraph(store);
   const { nodes: docNodes, containers: docContainers, variables: docVariables } = graph;
   // #1411 OR20 — the expression picker re-runs the doc validator to judge each
-  // candidate, so it reads a DEFERRED copy of the graph, as the editor's own
-  // validation does: a keystroke in this panel paints first.
-  const checked = useDeferredValue(graph);
+  // candidate, so on a big doc it reads a DEFERRED copy of the graph, as the
+  // editor's own validation does: a keystroke in this panel paints first.
+  const checked = useBigDocDeferred(graph, graph.nodes.length);
   /**
    * Every activity's identifying name (#878), built ONCE for this panel and read
    * by both surfaces that need one — the heading below and the expression
