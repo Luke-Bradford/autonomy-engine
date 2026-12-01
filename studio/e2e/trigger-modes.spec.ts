@@ -4,6 +4,7 @@ import { seedTrigger } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
 import { triggerForm } from './support/panels';
 import { chooseRowAction } from './support/rowMenu';
+import { listAllTriggers } from './support/triggers';
 
 /**
  * #854 — the trigger modes that were selectable but not configurable.
@@ -33,9 +34,7 @@ async function openTriggers(page: Page): Promise<string[]> {
 
 /** Read a trigger back from the API by name — what was actually PERSISTED. */
 async function storedTrigger(page: Page, name: string) {
-  const res = await page.request.get('/api/triggers');
-  expect(res.status()).toBe(200);
-  const list = (await res.json()) as Array<Record<string, unknown> & { name: string }>;
+  const list = await listAllTriggers<Record<string, unknown> & { name: string }>(page);
   const found = list.find((t) => t.name === name);
   expect(found, `no trigger named ${name}`).toBeDefined();
   return found!;

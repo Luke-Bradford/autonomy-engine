@@ -4,6 +4,7 @@ import { seedTrigger } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
 import { triggerForm } from './support/panels';
 import { chooseRowAction } from './support/rowMenu';
+import { listAllTriggers } from './support/triggers';
 
 /**
  * #1090 U14c — authoring a RUN WINDOW through controls instead of raw JSON.
@@ -78,8 +79,7 @@ test.describe('U14c run-window editor', () => {
 
     // The SERVER holds the shape `isWithinRunWindows` reads — the point of the
     // whole ticket is that this is now structurally impossible to get wrong.
-    const stored = await page.request.get('/api/triggers');
-    const list = (await stored.json()) as Array<{ name: string; runWindows: unknown }>;
+    const list = await listAllTriggers<{ name: string; runWindows: unknown }>(page);
     expect(list.find((t) => t.name === 'Weekday office hours')?.runWindows).toEqual([
       { start: '09:00', end: '17:00', days: [1, 5] },
     ]);
@@ -176,8 +176,7 @@ test.describe('U14c run-window editor', () => {
     await form.getByRole('button', { name: /Save changes/i }).click();
     await expect(triggerForm(page)).toBeHidden();
 
-    const stored = await page.request.get('/api/triggers');
-    const list = (await stored.json()) as Array<{ name: string; runWindows: unknown }>;
+    const list = await listAllTriggers<{ name: string; runWindows: unknown }>(page);
     expect(list.find((t) => t.name === 'Held closed (renamed)')?.runWindows).toEqual([]);
 
     await expectQuiet(page, problems);

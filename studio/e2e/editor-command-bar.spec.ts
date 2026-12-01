@@ -4,6 +4,7 @@ import { triggerMenuItem } from './support/canvas';
 import { dragNodeBy } from './support/canvasGraph';
 import { openSeededCanvas, seedTrigger, seedVersion, type SeedDoc } from './support/seedDoc';
 import { problemsToggle } from './support/panels';
+import { listAllTriggers } from './support/triggers';
 
 /**
  * #1476 OR28 slice 2 — the editor's command bar: Validate, and Trigger ▾ →
@@ -154,10 +155,7 @@ test('Trigger ▾ → New trigger… creates and edits this pipeline’s trigger
   const row = column.getByRole('listitem').filter({ hasText: name });
   await expect(row).toContainText('v1 · disabled');
   expect(page.url()).toBe(editorUrl);
-  const stored = (await (await page.request.get('/api/triggers')).json()) as {
-    name: string;
-    pipelineVersionId: string | null;
-  }[];
+  const stored = await listAllTriggers<{ name: string; pipelineVersionId: string | null }>(page);
   expect(stored.find((t) => t.name === name)?.pipelineVersionId).toBe(pipelineVersionId);
 
   // Edit, in the same column.
