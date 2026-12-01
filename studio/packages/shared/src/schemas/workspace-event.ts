@@ -198,6 +198,26 @@ export const StorePreviewedEventSchema = z.object({
 export type StorePreviewedEvent = z.infer<typeof StorePreviewedEventSchema>;
 
 /**
+ * #1203 — a connection probe was run (`POST /api/connections/test` or
+ * `/:id/test`). A probe opens a socket to an operator-named host and answers
+ * with a sentence that tells "refused" from "does not resolve" from "no answer",
+ * so each attempt is on the record. `connectionId`/`connectionName` are `null`
+ * for a draft probe (no row behind it). `destinationKeys` names WHICH config
+ * keys pointed the probe somewhere (`host`, `baseUrl`, …); never their values
+ * (a URL can embed a credential) and never the secret. `ok` is the verdict.
+ */
+export const ConnectionProbedEventSchema = z.object({
+  type: z.literal('connection.probed'),
+  kind: z.string().min(1),
+  connectionId: z.string().min(1).nullable(),
+  connectionName: z.string().min(1).nullable(),
+  destinationKeys: z.array(z.string().min(1)),
+  ok: z.boolean(),
+  by: BySchema,
+});
+export type ConnectionProbedEvent = z.infer<typeof ConnectionProbedEventSchema>;
+
+/**
  * The closed workspace-audit event union, discriminated on `type`. G6c-1 adds
  * `pipeline.published`; the `active`-pointer projection folds over exactly this
  * log. #907 adds `pipeline.restored`. #1401 adds `store.previewed`.
@@ -209,6 +229,7 @@ export const WorkspaceEventSchema = z.discriminatedUnion('type', [
   ImportAppliedEventSchema,
   PipelinePublishedEventSchema,
   StorePreviewedEventSchema,
+  ConnectionProbedEventSchema,
 ]);
 export type WorkspaceEvent = z.infer<typeof WorkspaceEventSchema>;
 

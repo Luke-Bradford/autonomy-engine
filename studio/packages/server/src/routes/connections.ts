@@ -10,6 +10,7 @@ import {
   type ConnectionProbeResult,
 } from '@autonomy-studio/shared';
 import {
+  appendWorkspaceEvent,
   connectionNotReadyReason,
   createConnection,
   createSecret,
@@ -23,7 +24,11 @@ import {
 } from '../repo/index.js';
 import { newId } from '../repo/ids.js';
 import { connectionDependents, regateTriggersForConnection } from '../run/connection-readiness.js';
-import { configKeysChangedByOverlay, probeConnection } from '../connectors/probe.js';
+import {
+  configKeysChangedByOverlay,
+  probeConnection,
+  probeDestinationKeys,
+} from '../connectors/probe.js';
 import { encrypt } from '../secrets/secrets.js';
 import { connectionSecretRefusal, readConnectionSecret } from '../secrets/connection-secret.js';
 import { NotFoundError } from '../errors.js';
@@ -89,6 +94,29 @@ export const ProbeSavedBodySchema = z.object({
 
 export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
   const { db, masterKey } = fastify;
+
+  /**
+   * #1203 — every probe attempt is on the workspace-audit record: kind, which
+   * config keys aimed it, the verdict. Never the secret, never a config value.
+   */
+  function auditProbe(
+    principal: { id: string; ownerId: string },
+    kind: string,
+    connection: { id: string; name: string } | null,
+    config: Record<string, unknown>,
+    result: ConnectionProbeResult,
+  ): ConnectionProbeResult {
+    appendWorkspaceEvent(db, principal.ownerId, {
+      type: 'connection.probed',
+      kind,
+      connectionId: connection?.id ?? null,
+      connectionName: connection?.name ?? null,
+      destinationKeys: probeDestinationKeys(config),
+      ok: result.ok,
+      by: principal.id,
+    });
+    return result;
+  }
 
   fastify.post('/api/connections', async (request, reply) => {
     const { secret, ...rest } = ConnectionWriteBodySchema.parse(request.body);
@@ -265,12 +293,13 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post('/api/connections/test', async (request, reply) => {
     takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const body = ProbeDraftBodySchema.parse(request.body);
-    return probeConnection({
+    const result = await probeConnection({
       registry: fastify.connectors,
       kind: body.kind,
       config: body.config,
       secret: body.secret ?? null,
     });
+    return auditProbe(request.principal, body.kind, null, body.config, result);
   });
 
   /**
@@ -337,7 +366,7 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
             `this test would spend the stored secret on settings the saved connection does not have ` +
             `(${changed.join(', ')} changed) — save the change, or type the secret to test it here`,
         };
-        return result;
+        return auditProbe(request.principal, existing.kind, existing, config, result);
       }
     }
 
@@ -354,16 +383,17 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
           ok: false,
           error: connectionSecretRefusal(read.reason),
         };
-        return result;
+        return auditProbe(request.principal, existing.kind, existing, config, result);
       }
     }
 
-    return probeConnection({
+    const result = await probeConnection({
       registry: fastify.connectors,
       kind: existing.kind,
       config,
       secret,
     });
+    return auditProbe(request.principal, existing.kind, existing, config, result);
   });
 
   // Version-stamped JSON export (P1c). `exportConnection` does its own

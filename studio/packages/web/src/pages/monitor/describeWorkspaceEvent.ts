@@ -159,6 +159,22 @@ export function describeWorkspaceEvent(event: WorkspaceEvent): WorkspaceEventDes
       };
     }
 
+    // #1203 — a connection probe reached out to its destination.
+    case 'connection.probed': {
+      const subject =
+        event.connectionName !== null
+          ? `the connection ${event.connectionName}`
+          : `an unsaved ${event.kind} connection`;
+      return {
+        summary: `Tested ${subject}`,
+        detail: `${event.ok ? 'The test passed' : 'The test failed'}.${
+          event.destinationKeys.length > 0
+            ? ` It was aimed by: ${event.destinationKeys.join(', ')}.`
+            : ''
+        }`,
+      };
+    }
+
     default: {
       const unreachable: never = event;
       return unreachable;
