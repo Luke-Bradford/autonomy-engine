@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { CATALOG_VERSION, PipelineVersionSummariesResponseSchema } from '@autonomy-studio/shared';
 import { createPipeline, createPipelineVersion } from '../../repo/index.js';
@@ -36,8 +36,14 @@ describe('GET /api/pipelines/version-summaries (#1410 OR19)', () => {
   };
 
   it('lists every saved version of every pipeline, in list order then by number, without docs', async () => {
+    // List order is created_at, then id. Created in the same millisecond, A and B
+    // would tie and fall to their random ids, so B is created a millisecond later.
+    const t0 = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'], now: t0 });
     const a = createPipeline(app.db, { ownerId: 'local', name: 'A' });
+    vi.setSystemTime(t0 + 1);
     const b = createPipeline(app.db, { ownerId: 'local', name: 'B' });
+    vi.useRealTimers();
     const a1 = createPipelineVersion(app.db, doc(a.id, 'x'));
     const b1 = createPipelineVersion(app.db, doc(b.id));
     const a2 = createPipelineVersion(app.db, doc(a.id, 'y'));
