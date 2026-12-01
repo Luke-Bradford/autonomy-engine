@@ -7,6 +7,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fireAndSettle, nodeById, openSeededCanvas } from './support/seedDoc';
 import { properties } from './support/panels';
 import { seedConnection, seedDataset } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C6f-3 — a rows Copy's partitioned reads (ADF's `partitionOption`
@@ -126,7 +127,7 @@ test.describe('#1600 C6f-3 — Copy partitioned reads', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const copy = latest.nodes.find((n) => n['id'] === 'copy1')!;

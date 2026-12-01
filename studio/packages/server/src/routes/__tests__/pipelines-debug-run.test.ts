@@ -69,7 +69,7 @@ describe('POST /api/pipelines/:id/debug-runs', () => {
     });
 
     const list = await app.inject({ method: 'GET', url: `/api/pipelines/${pipelineId}/versions` });
-    expect(list.json().map((v: { id: string }) => v.id)).toEqual([saved.id]);
+    expect(list.json().items.map((v: { id: string }) => v.id)).toEqual([saved.id]);
 
     // The next save is based on the SAVED head and takes v2, not a number the
     // debug version used.
@@ -88,7 +88,7 @@ describe('POST /api/pipelines/:id/debug-runs', () => {
     expect(res.json().outcome).toBe('started');
     await app.runLauncher.whenIdle();
     const list = await app.inject({ method: 'GET', url: `/api/pipelines/${pipelineId}/versions` });
-    expect(list.json()).toEqual([]);
+    expect(list.json().items).toEqual([]);
   });
 
   it('refuses a param the draft cannot take with a 400, writing no version', async () => {

@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { deselect, toolbox } from './support/canvasGraph';
 import { fireAndSettle, nodeById, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * #844 V6 — authoring a Set variable node (spec V-D9). #1600 C12a — Append
@@ -83,7 +84,7 @@ test.describe('#844 V6 — set/append variable config form', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     expect(res.status()).toBe(200);
     const items = (await res.json()) as {
       version: number;
@@ -198,7 +199,7 @@ test.describe('#844 V6 — set/append variable config form', () => {
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as {
       id: string;
       version: number;

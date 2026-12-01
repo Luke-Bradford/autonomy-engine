@@ -31,6 +31,7 @@ import {
   type Dataset,
   type Pipeline,
   type PipelineVersion,
+  type PipelineVersionHistoryItem,
   type WorkspaceGitStatus,
   type WorkspaceGitPullRequestReading,
 } from '@autonomy-studio/shared';
@@ -51,6 +52,7 @@ import {
   createPipelineVersion,
   duplicatePipeline,
   getPipeline,
+  getPipelineVersion,
   latestVersion,
   listPipelineVersions,
   publishPipeline,
@@ -102,7 +104,10 @@ import {
   contiguousVersionCeiling,
   type ActiveVersionState,
   selectionIn,
+  versionSummaryOf,
 } from './versionHistory';
+import { useVersionDocs } from './useVersionDocs';
+import { VersionDocPending } from './VersionDocPending';
 import { useTransientNotice } from './useTransientNotice';
 import { EditorStatusStrip } from './EditorStatusStrip';
 import { DockSplitter } from './DockSplitter';
@@ -347,20 +352,40 @@ export function PipelineCanvas({
   }, [pipelineId, onUnarchived]);
   // #903 — the versions the initial load already fetched. Before this ticket
   // they were reduced to `latestVersion` and thrown away; the history is that
-  // same array, kept.
-  const [versions, setVersions] = useState<PipelineVersion[]>([]);
-  // #1475 OR27 — a per-viewer preference, like the dock's fold.
-  const historyOpen = useStore(uiStore, (s) => s.historyOpen);
-  // #1573 OR38 — the Code view column: the draft as JSON. An errand, not a
-  // layout preference, so not remembered.
-  const [codeOpen, setCodeOpen] = useState(false);
-  const codeButtonRef = useRef<HTMLButtonElement>(null);
+  // same array, kept. #1410 OR19 — as summaries: a version's doc is read when
+  // it is opened (`useVersionDocs` below).
+  const [versions, setVersions] = useState<PipelineVersionHistoryItem[]>([]);
+  /** The version NUMBER being previewed read-only, or `null` while editing. */
+  const [previewing, setPreviewingState] = useState<number | null>(null);
   /** #1573 OR38 S2 — two versions compared from the history, and where focus goes back to. */
   const [compare, setCompare] = useState<{
     older: number;
     newer: number;
     returnFocus: () => void;
   } | null>(null);
+  // #1410 OR19 — the docs this page reads: the head's (Run starts it), the
+  // previewed version's and the two compared. Each is read once and kept.
+  const headNumber = useMemo(() => latestVersion(versions)?.version ?? null, [versions]);
+  const compareOlderNumber = compare?.older ?? null;
+  const compareNewerNumber = compare?.newer ?? null;
+  const wantedDocs = useMemo(
+    () =>
+      [headNumber, previewing, compareOlderNumber, compareNewerNumber].filter(
+        (n): n is number => n !== null,
+      ),
+    [headNumber, previewing, compareOlderNumber, compareNewerNumber],
+  );
+  const {
+    docOf: versionDocOf,
+    put: putVersionDoc,
+    retry: retryVersionDoc,
+  } = useVersionDocs(pipelineId, wantedDocs);
+  // #1475 OR27 — a per-viewer preference, like the dock's fold.
+  const historyOpen = useStore(uiStore, (s) => s.historyOpen);
+  // #1573 OR38 — the Code view column: the draft as JSON. An errand, not a
+  // layout preference, so not remembered.
+  const [codeOpen, setCodeOpen] = useState(false);
+  const codeButtonRef = useRef<HTMLButtonElement>(null);
   /**
    * #1476 OR28 — the Triggers column: `null` closed, else open, with
    * `newRequest` bumped by each Trigger ▾ → New trigger… (0 = opened on the
@@ -376,8 +401,6 @@ export function PipelineCanvas({
   } | null>(null);
   const connectionColumnOpenerRef = useRef<HTMLElement | null>(null);
   const setHistoryOpen = useStore(uiStore, (s) => s.setHistoryOpen);
-  /** The version NUMBER being previewed read-only, or `null` while editing. */
-  const [previewing, setPreviewingState] = useState<number | null>(null);
   /*
    * #1521 — the previewed version lives in the URL too (`?version=N`), so a
    * reload reopens what is on screen and Back/Forward between two versions
@@ -440,7 +463,7 @@ export function PipelineCanvas({
    * about — look at the version that landed, or advance past it — so it needs
    * to carry the version those two buttons act on.
    */
-  const [conflict, setConflict] = useState<PipelineVersion | null>(null);
+  const [conflict, setConflict] = useState<PipelineVersionHistoryItem | null>(null);
   /**
    * While a version write is in flight, EVERY route in or out of the preview is
    * inert.
@@ -702,16 +725,25 @@ export function PipelineCanvas({
     // without them every `${global.x}` would badge unknown, and any badge blocks
     // Save, so a canvas that could not read them could not save a pipeline that
     // uses one.
+    //
+    // #1410 OR19 — the versions arrive as summaries, so the head's doc, which the
+    // canvas opens on, is read by its number once the list names it.
+    const headDocOf = async (list: PipelineVersionHistoryItem[]) => {
+      const latest = latestVersion(list);
+      return latest === null ? null : getPipelineVersion(pipelineId, latest.version, ctrl.signal);
+    };
     Promise.all([
-      listPipelineVersions(pipelineId, ctrl.signal),
+      listPipelineVersions(pipelineId, ctrl.signal).then(
+        async (list) => [list, await headDocOf(list)] as const,
+      ),
       listConnections(ctrl.signal),
       listDatasets(ctrl.signal),
       listGlobalParams(ctrl.signal),
     ])
-      .then(([loadedVersions, conns, sets, globals]) => {
+      .then(([[loadedVersions, head], conns, sets, globals]) => {
         store.getState().setGlobals(toGlobalReads(globals));
-        const head = latestVersion(loadedVersions);
         store.getState().loadVersion(head);
+        if (head !== null) putVersionDoc(head);
         setVersions(loadedVersions);
         /* #1521 — the URL as it stands, not as it was at mount: a Back or a
            link while the versions loaded is the one to open. */
@@ -734,7 +766,7 @@ export function PipelineCanvas({
         setLoadError(err instanceof Error ? err.message : String(err));
       });
     return () => ctrl.abort();
-  }, [pipelineId, store, requestedVersion, requestedNode, setPreviewing, urlNow]);
+  }, [pipelineId, store, requestedVersion, requestedNode, setPreviewing, urlNow, putVersionDoc]);
 
   /**
    * #844 GL3 (spec GL-D8) — the globals change in ANOTHER page (Manage → Global
@@ -980,10 +1012,23 @@ export function PipelineCanvas({
     () => historyEntries(versions, loaded?.version ?? null, active?.versionId),
     [versions, loaded, active],
   );
-  const previewed = useMemo(
+  // #1410 OR19 — the previewed version's row, and its doc once read. Only a
+  // version this page lists is previewed; its doc may still be on its way.
+  const previewedSummary = useMemo(
     () => versions.find((v) => v.version === previewing) ?? null,
     [versions, previewing],
   );
+  const previewedLoad = versionDocOf(previewedSummary?.version ?? null);
+  const previewed = previewedLoad?.status === 'ready' ? previewedLoad.doc : null;
+  const headLoad = versionDocOf(headNumber);
+  const headDoc = headLoad?.status === 'ready' ? headLoad.doc : null;
+  /** Why Restore and Publish wait on a previewed version whose doc is not here. */
+  const previewDocPendingReason =
+    previewedSummary === null
+      ? null
+      : previewedLoad?.status === 'error'
+        ? `v${String(previewedSummary.version)} could not be read. Retry below.`
+        : `v${String(previewedSummary.version)} is still loading.`;
 
   // #1476 OR28 — the toolbar's state badge. `previewed`, not `previewing`: only
   // a version this page holds is actually drawn in place of the editor.
@@ -991,7 +1036,7 @@ export function PipelineCanvas({
     dirty,
     loadedVersion: loaded?.version ?? null,
     headVersion,
-    previewedVersion: previewed?.version ?? null,
+    previewedVersion: previewedSummary?.version ?? null,
     archived,
   };
   const editingBadge = editingState(editingInput);
@@ -1003,7 +1048,7 @@ export function PipelineCanvas({
   // The saved version on (or under) the canvas: the preview, else `loaded`.
   const gitBadge = gitState({
     git,
-    source: previewed ?? loaded ?? null,
+    source: previewedSummary !== null ? previewed : (loaded ?? null),
     sync: gitSync,
     pipelineId,
     pullRequest: gitConnected === true ? gitPr : undefined,
@@ -1042,6 +1087,11 @@ export function PipelineCanvas({
   // form rather than hiding it, so it does not spring back open with reset
   // values when the refusal lifts. Render-phase, like `EditorStatusStrip`'s.
   if (runOpen && runReason !== null) setRunFor(null);
+  // #1410 OR19 — Run opens on the head's doc, read when the head changes. The
+  // wait refuses only the button: a form already open on an older head stays.
+  const runButtonReason =
+    runReason ??
+    (headNumber !== null && headDoc === null ? 'Wait for the pipeline to load.' : null);
   const debugReason = debugDisabledReason({
     ready,
     archived,
@@ -1259,7 +1309,8 @@ export function PipelineCanvas({
         }
         // #903 — the history is appended to rather than refetched: the server
         // just told us the whole row, and a refetch would race the next save.
-        setVersions((prev) => mergeVersionLists(prev, [created]));
+        setVersions((prev) => mergeVersionLists(prev, [versionSummaryOf(created)]));
+        putVersionDoc(created);
         // #904 — the save landed, so whatever conflict sent us here is over.
         setConflict(null);
         setSaveMsg(`Saved v${created.version}.`);
@@ -1310,7 +1361,7 @@ export function PipelineCanvas({
       }
     },
     // `checkRef` is a ref the hook returns: stable, read when the save runs.
-    [pipelineId, store, refreshGlobals, checkRef],
+    [pipelineId, store, refreshGlobals, checkRef, putVersionDoc],
   );
 
   /** An ordinary Save: the basis is the version this canvas is open on. */
@@ -1327,13 +1378,14 @@ export function PipelineCanvas({
    * awaited and never rejects, so a clone that landed is never reported as a
    * failure — which would invite a retry into a second copy.
    */
-  const compareOlder = compare && versions.find((v) => v.version === compare.older);
-  const compareNewer = compare && versions.find((v) => v.version === compare.newer);
+  const compareOlder = compare && versionDocOf(compare.older);
+  const compareNewer = compare && versionDocOf(compare.newer);
   const compareColumn =
     compare !== null && compareOlder && compareNewer ? (
       <PipelineCompareColumn
-        older={compareOlder}
-        newer={compareNewer}
+        older={{ version: compare.older, load: compareOlder }}
+        newer={{ version: compare.newer, load: compareNewer }}
+        onRetry={retryVersionDoc}
         onClose={() => {
           setCompare(null);
           compare.returnFocus();
@@ -1343,13 +1395,11 @@ export function PipelineCanvas({
 
   const onClone = useCallback(
     async (version: number, name: string) => {
-      const from = versions.find((v) => v.version === version);
-      if (from === undefined) throw new Error(`v${String(version)} is not loaded`);
-      const clone = await duplicatePipeline(await getPipeline(pipelineId), name, from);
+      const clone = await duplicatePipeline(await getPipeline(pipelineId), name, version);
       void pipelinesStore.getState().refresh();
       return clone;
     },
-    [pipelineId, versions],
+    [pipelineId],
   );
 
   /**
@@ -1417,7 +1467,8 @@ export function PipelineCanvas({
         pipelineId,
         restoreBodyFrom(previewed, head?.id ?? null),
       );
-      setVersions((prev) => mergeVersionLists(prev, [created]));
+      setVersions((prev) => mergeVersionLists(prev, [versionSummaryOf(created)]));
+      putVersionDoc(created);
       const s = store.getState();
       if (docUnchanged(before, s)) {
         s.loadVersion(created);
@@ -1469,7 +1520,17 @@ export function PipelineCanvas({
     } finally {
       setRestoring(false);
     }
-  }, [dirty, head, headVersion, pipelineId, previewed, store, confirm, setPreviewing]);
+  }, [
+    dirty,
+    head,
+    headVersion,
+    pipelineId,
+    previewed,
+    store,
+    confirm,
+    setPreviewing,
+    putVersionDoc,
+  ]);
 
   /**
    * #979 — make the previewed version the active published one.
@@ -1821,7 +1882,7 @@ export function PipelineCanvas({
           aria-label="Code"
           aria-pressed={codeOpen}
           title={codeOpen ? 'Hide the pipeline as JSON' : 'Show the pipeline as JSON'}
-          disabled={!ready || previewed !== null}
+          disabled={!ready || previewedSummary !== null}
           onClick={() => setCodeOpen((o) => !o)}
         >
           <BracesRegular aria-hidden="true" />
@@ -1846,7 +1907,7 @@ export function PipelineCanvas({
           </button>
           <EditorTriggerMenu
             buttonRef={triggerButtonRef}
-            runReason={runReason}
+            runReason={runButtonReason}
             headVersion={headVersion}
             dirty={dirty}
             onTriggerNow={() => {
@@ -1854,7 +1915,7 @@ export function PipelineCanvas({
               // Run owns the notice, so it always describes the latest run.
               setRunStarted(null);
               setDebugOpen(false);
-              setRunFor(head);
+              setRunFor(headDoc);
             }}
             newReason={newReason}
             newBinding={newBinding}
@@ -1940,22 +2001,32 @@ export function PipelineCanvas({
           would write the restored positions to the domain and leave the head's
           on screen. Unmounting here means the editor remounts empty after a
           restore and reads the restored geometry. */}
-        {ready && previewed !== null && (
+        {ready && previewedSummary !== null && (
           <div className="canvas-preview" data-testid="canvas-preview">
+            {/* #1410 OR19 — the bar stands while the version's doc is read, so
+              the preview can be left at once; Restore and Publish wait for it. */}
             <VersionPreviewBar
-              version={previewed.version}
-              refusal={restoreRefusal({
-                dirty,
-                selectedVersion: previewed.version,
-                headVersion,
-              })}
+              version={previewedSummary.version}
+              refusal={
+                previewed === null
+                  ? previewDocPendingReason
+                  : restoreRefusal({
+                      dirty,
+                      selectedVersion: previewed.version,
+                      headVersion,
+                    })
+              }
               restoring={restoring}
-              publishRefusal={publishRefusal({
-                selected: previewed,
-                active,
-                gitConnected,
-                archived,
-              })}
+              publishRefusal={
+                previewed === null
+                  ? previewDocPendingReason
+                  : publishRefusal({
+                      selected: previewed,
+                      active,
+                      gitConnected,
+                      archived,
+                    })
+              }
               publishing={publishing}
               onPublish={() => void onPublish()}
               onRestore={() => void onRestore()}
@@ -1964,32 +2035,43 @@ export function PipelineCanvas({
               }}
             />
             {/* `showStatus={false}` — there is no run behind a stored version, so
-              the monitor's "not projected" would be a sentence about a run that
-              does not exist. */}
+                the monitor's "not projected" would be a sentence about a run that
+                does not exist. */}
             {/* KEYED BY VERSION, and this is not cosmetic. `RunCanvas` was built
-              for a doc that is immutable for its whole lifetime, so switching
-              `doc` on a live instance leaves two things stale that nothing
-              rebuilds: `mergeRunNodes` keeps a container box WHOLE when its
-              `data` is unchanged, and a box's geometry, handles and child count
-              live OUTSIDE `data` — with no status to differ, two versions'
-              boxes compare equal, so a loop that gained a child would keep the
-              previous version's width and draw that child outside the container
-              it is in. And `fitView` is init-only, so a 2-node version followed
-              by a 20-node one would stay at the first version's viewport with
-              the rest culled by `onlyRenderVisibleElements`. Remounting is the
-              same answer this page already gives for the editor. */}
-            <RunCanvas
-              key={previewed.id}
-              doc={previewed}
-              state={null}
-              showStatus={false}
-              datasets={datasets}
-              selectedNodeId={previewed.version === requestedVersion ? requestedNode : undefined}
-            />
+                for a doc that is immutable for its whole lifetime, so switching
+                `doc` on a live instance leaves two things stale that nothing
+                rebuilds: `mergeRunNodes` keeps a container box WHOLE when its
+                `data` is unchanged, and a box's geometry, handles and child count
+                live OUTSIDE `data` — with no status to differ, two versions'
+                boxes compare equal, so a loop that gained a child would keep the
+                previous version's width and draw that child outside the container
+                it is in. And `fitView` is init-only, so a 2-node version followed
+                by a 20-node one would stay at the first version's viewport with
+                the rest culled by `onlyRenderVisibleElements`. Remounting is the
+                same answer this page already gives for the editor. */}
+            {previewed !== null ? (
+              <RunCanvas
+                key={previewed.id}
+                doc={previewed}
+                state={null}
+                showStatus={false}
+                datasets={datasets}
+                selectedNodeId={previewed.version === requestedVersion ? requestedNode : undefined}
+              />
+            ) : (
+              previewedLoad !== null &&
+              previewedLoad.status !== 'ready' && (
+                <VersionDocPending
+                  version={previewedSummary.version}
+                  load={previewedLoad}
+                  onRetry={() => retryVersionDoc(previewedSummary.version)}
+                />
+              )
+            )}
           </div>
         )}
 
-        {ready && previewed === null && (
+        {ready && previewedSummary === null && (
           /* #863 — one provider over the canvas AND the property panel, so a box's
            badge and the panel's list read the same attribution. */
           <SubjectIssuesContext.Provider value={bySubject}>
@@ -2104,7 +2186,7 @@ export function PipelineCanvas({
           />
         )}
         {compareColumn}
-        {codeOpen && ready && previewed === null && (
+        {codeOpen && ready && previewedSummary === null && (
           <PipelineCodeColumn
             store={store}
             pipelineName={pipelineName}

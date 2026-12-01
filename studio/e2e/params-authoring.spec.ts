@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { deselect, validationIssues } from './support/canvasGraph';
 import { openSeededCanvas } from './support/seedDoc';
 import { properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * U16 — authoring a pipeline's typed `params`/`outputs` contract on the canvas.
@@ -64,7 +65,7 @@ test.describe('U16 — pipeline params/outputs authoring', () => {
     // What the string check above cannot see: the persisted default is a JSON
     // number. `${params.topic}` types off this declaration (#6 E6), so storing
     // '42' would type as a string everywhere it is referenced.
-    const versions = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const versions = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     expect(versions.status()).toBe(200);
     const items = (await versions.json()) as {
       version: number;
@@ -97,7 +98,7 @@ test.describe('U16 — pipeline params/outputs authoring', () => {
     await expect(page.getByLabel('Parameter 1 empty-string default')).toBeChecked();
     await expect(page.getByLabel('Parameter 1 default')).toHaveValue('');
 
-    const versions = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const versions = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     const items = (await versions.json()) as {
       version: number;
       params: Record<string, unknown>[];
@@ -130,7 +131,7 @@ test.describe('U16 — pipeline params/outputs authoring', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
-    const versions = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const versions = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     const items = (await versions.json()) as {
       version: number;
       params: { name: string }[];
@@ -275,7 +276,7 @@ test.describe('U16 — pipeline params/outputs authoring', () => {
     await expect(page.getByLabel('Variable 2 default')).toHaveValue('[1,"a"]');
 
     // The field text cannot tell 5 from '5'; the persisted version can.
-    const versions = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const versions = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     expect(versions.status()).toBe(200);
     const items = (await versions.json()) as {
       version: number;

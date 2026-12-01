@@ -4,6 +4,7 @@ import { addActivity, canvasNodes } from './support/canvasGraph';
 import { openSeededCanvas } from './support/seedDoc';
 import { properties, pickConnection } from './support/panels';
 import { seedConnection, seedDataset } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #996 M5 slice 4c (#1139) — authoring a `copy` node on the canvas.
@@ -147,7 +148,7 @@ test.describe('#1139 — copy-node authoring', () => {
     // Read from the persisted version, because a picker showing the right value
     // proves the store round-tripped it, not that the SERVER stored it — and
     // these two fields are exactly the ones an unremapped-ref bug loses silently.
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       catalogVersion: number;
@@ -243,7 +244,7 @@ test.describe('#1139 — copy-node authoring', () => {
 
     // The round trip, read from the PERSISTED version — a control showing the
     // right value proves the store round-tripped it, not that the server has it.
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       nodes: { type: string; config?: { mapping?: unknown } }[];
@@ -355,7 +356,7 @@ test.describe('#1170 — Auto-map and the unmapped advisory', () => {
 
     // §6.3's whole point, read off the PERSISTED version: an explicit mapping,
     // with `onError` written in rather than defaulted, because auto-map chose it.
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       nodes: { type: string; config?: { mapping?: unknown } }[];
@@ -453,7 +454,7 @@ test.describe('#1178 — the expression picker on a mapping cell', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       nodes: { type: string; config?: { mapping?: unknown } }[];

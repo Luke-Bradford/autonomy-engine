@@ -12,6 +12,7 @@ import {
   duplicatePipeline,
   newPipeline,
   getPipeline,
+  getPipelineVersion,
   latestVersion,
   listAllPipelineVersions,
   listArchivedPipelines,
@@ -55,6 +56,41 @@ const version = {
   sourceFilePath: null,
   sourceBlobSha: null,
 };
+
+/** #1410 OR19 — a version as `GET .../versions` lists it: no doc, its counts. */
+function summaryOf<
+  V extends Pick<
+    typeof version,
+    | 'id'
+    | 'resourceId'
+    | 'pipelineId'
+    | 'version'
+    | 'params'
+    | 'createdAt'
+    | 'nodes'
+    | 'edges'
+    | 'containers'
+    | 'outputs'
+  >,
+>(v: V) {
+  return {
+    id: v.id,
+    resourceId: v.resourceId,
+    pipelineId: v.pipelineId,
+    version: v.version,
+    params: v.params,
+    createdAt: v.createdAt,
+    nodeCount: v.nodes.length,
+    edgeCount: v.edges.length,
+    containerCount: v.containers.length,
+    outputCount: v.outputs.length,
+  };
+}
+
+/** One last page of `GET .../versions`. */
+function pageOf<V extends Parameters<typeof summaryOf>[0]>(...vs: V[]) {
+  return { items: vs.map(summaryOf), nextCursor: null };
+}
 
 function stubFetch(status: number, jsonBody: unknown) {
   const fetchMock = vi.fn().mockResolvedValue({
@@ -159,17 +195,33 @@ describe('pipelines API', () => {
     });
   });
 
-  it('lists a pipeline’s versions and encodes the id in the path', async () => {
-    const fetchMock = stubFetch(200, [version]);
-    const out = await listPipelineVersions('pl/1');
-    expect(out).toEqual([version]);
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/pipelines/pl%2F1/versions');
+  it('lists a pipeline’s version summaries, walking every page, and encodes the id', async () => {
+    const second = { ...summaryOf(version), id: 'plv_2', version: 4 };
+    const fetchMock = stubFetchSequence([
+      { status: 200, body: { items: [summaryOf(version)], nextCursor: 'c1' } },
+      { status: 200, body: { items: [second], nextCursor: null } },
+    ]);
+    await expect(listPipelineVersions('pl/1')).resolves.toEqual([summaryOf(version), second]);
+    expect(urls(fetchMock)).toEqual([
+      '/api/pipelines/pl%2F1/versions?limit=100',
+      '/api/pipelines/pl%2F1/versions?limit=100&cursor=c1',
+    ]);
   });
 
   it('#1507 — asks only for the versions after a number when given one', async () => {
-    const fetchMock = stubFetch(200, [version]);
+    const fetchMock = stubFetch(200, pageOf(version));
     await listPipelineVersions('pl/1', undefined, 3);
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/pipelines/pl%2F1/versions?after=3');
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/pipelines/pl%2F1/versions?after=3&limit=100');
+  });
+
+  it('#1410 — reads one version’s doc by number, or the head by `latest`', async () => {
+    const fetchMock = stubFetch(200, version);
+    await expect(getPipelineVersion('pl/1', 3)).resolves.toEqual(version);
+    await getPipelineVersion('pl/1', 'latest');
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      '/api/pipelines/pl%2F1/versions/3',
+      '/api/pipelines/pl%2F1/versions/latest',
+    ]);
   });
 
   it('#1410 — reads every pipeline’s version summaries in ONE request, not one per pipeline', async () => {
@@ -203,9 +255,9 @@ describe('pipelines API', () => {
   });
 
   it('validates versions through the shared schema — a bad row rejects', async () => {
-    const bad: Record<string, unknown> = { ...version };
+    const bad: Record<string, unknown> = { ...summaryOf(version) };
     delete bad.version;
-    stubFetch(200, [bad]);
+    stubFetch(200, { items: [bad], nextCursor: null });
     await expect(listPipelineVersions('pl_1')).rejects.toThrow();
   });
 
@@ -308,17 +360,20 @@ describe('pipelines API', () => {
       const older = { ...version, id: 'plv_0', version: 1, catalogVersion: 4 };
       const fetchMock = stubFetchSequence([
         { status: 201, body: clone },
-        { status: 200, body: [older, version] },
+        { status: 200, body: pageOf(older, version) },
+        { status: 200, body: version },
         { status: 201, body: { ...version, id: 'plv_2', pipelineId: 'pl_2', version: 1 } },
       ]);
 
       await expect(duplicatePipeline(pipeline, 'My pipeline (copy)')).resolves.toEqual(clone);
+      // #1410 OR19 — the list is summaries, so the head's doc is read by number.
       expect(urls(fetchMock)).toEqual([
         '/api/pipelines',
-        '/api/pipelines/pl_1/versions',
+        '/api/pipelines/pl_1/versions?limit=100',
+        '/api/pipelines/pl_1/versions/3',
         '/api/pipelines/pl_2/versions',
       ]);
-      const copied = JSON.parse(initOf(fetchMock, 2).body as string) as Record<string, unknown>;
+      const copied = JSON.parse(initOf(fetchMock, 3).body as string) as Record<string, unknown>;
       // A duplicate is a COPY, not a re-authoring: it carries the source's own
       // catalogVersion rather than being silently re-stamped with today's.
       expect(copied.catalogVersion).toBe(version.catalogVersion);
@@ -332,13 +387,14 @@ describe('pipelines API', () => {
       const described = { ...version, description: 'Nightly load', annotations: ['prod'] };
       const fetchMock = stubFetchSequence([
         { status: 201, body: { ...pipeline, id: 'pl_2' } },
-        { status: 200, body: [described] },
+        { status: 200, body: pageOf(described) },
+        { status: 200, body: described },
         { status: 201, body: { ...described, id: 'plv_2', pipelineId: 'pl_2', version: 1 } },
       ]);
 
       await duplicatePipeline(pipeline, 'Copy');
 
-      const copied = JSON.parse(initOf(fetchMock, 2).body as string) as Record<string, unknown>;
+      const copied = JSON.parse(initOf(fetchMock, 3).body as string) as Record<string, unknown>;
       expect(copied.description).toBe('Nightly load');
       expect(copied.annotations).toEqual(['prod']);
     });
@@ -348,13 +404,14 @@ describe('pipelines API', () => {
       const withVars = { ...version, variables };
       const fetchMock = stubFetchSequence([
         { status: 201, body: { ...pipeline, id: 'pl_2' } },
-        { status: 200, body: [withVars] },
+        { status: 200, body: pageOf(withVars) },
+        { status: 200, body: withVars },
         { status: 201, body: { ...withVars, id: 'plv_2', pipelineId: 'pl_2', version: 1 } },
       ]);
 
       await duplicatePipeline(pipeline, 'Copy');
 
-      const copied = JSON.parse(initOf(fetchMock, 2).body as string) as Record<string, unknown>;
+      const copied = JSON.parse(initOf(fetchMock, 3).body as string) as Record<string, unknown>;
       expect(copied.variables).toEqual(variables);
     });
 
@@ -362,7 +419,7 @@ describe('pipelines API', () => {
       const capped = { ...pipeline, concurrency: 3, folder: 'Nightly' };
       const fetchMock = stubFetchSequence([
         { status: 201, body: { ...capped, id: 'pl_2' } },
-        { status: 200, body: [] },
+        { status: 200, body: pageOf() },
       ]);
 
       await duplicatePipeline(capped, 'Copy');
@@ -390,7 +447,7 @@ describe('pipelines API', () => {
       const clone = { ...pipeline, id: 'pl_2' };
       const fetchMock = stubFetchSequence([
         { status: 201, body: clone },
-        { status: 200, body: [] },
+        { status: 200, body: pageOf() },
       ]);
 
       await expect(duplicatePipeline(pipeline, 'Empty copy')).resolves.toEqual(clone);
@@ -401,32 +458,34 @@ describe('pipelines API', () => {
       const clone = { ...pipeline, id: 'pl_2' };
       const fetchMock = stubFetchSequence([
         { status: 201, body: clone },
-        { status: 200, body: [version] },
+        { status: 200, body: pageOf(version) },
+        { status: 200, body: version },
         { status: 400, body: { error: 'bad_request', message: 'nodes: invalid' } },
         { status: 204 },
       ]);
 
       // The ORIGINAL failure surfaces — never a rollback error standing in for it.
       await expect(duplicatePipeline(pipeline, 'Copy')).rejects.toThrow(/nodes: invalid/);
-      expect(urls(fetchMock)[3]).toBe('/api/pipelines/pl_2');
-      expect(initOf(fetchMock, 3).method).toBe('DELETE');
+      expect(urls(fetchMock)[4]).toBe('/api/pipelines/pl_2');
+      expect(initOf(fetchMock, 4).method).toBe('DELETE');
     });
 
     it('still reports the original failure when the rollback ITSELF fails', async () => {
       const fetchMock = stubFetchSequence([
         { status: 201, body: { ...pipeline, id: 'pl_2' } },
-        { status: 200, body: [version] },
+        { status: 200, body: pageOf(version) },
+        { status: 200, body: version },
         { status: 400, body: { error: 'bad_request', message: 'nodes: invalid' } },
         { status: 500, body: { error: 'internal', message: 'rollback exploded' } },
       ]);
 
       await expect(duplicatePipeline(pipeline, 'Copy')).rejects.toThrow(/nodes: invalid/);
-      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
     });
   });
 
   describe('duplicatePipeline from a chosen version (#1569 OR37 clone)', () => {
-    it('copies THAT version, reads no version list, and records where it came from', async () => {
+    it('copies THAT version by its number, reads no version list, and records where it came from', async () => {
       const v1 = {
         ...version,
         id: 'plv_v1',
@@ -438,14 +497,19 @@ describe('pipelines API', () => {
       const clone = { ...pipeline, id: 'pl_2', name: 'Copy of v1' };
       const fetchMock = stubFetchSequence([
         { status: 201, body: clone },
+        { status: 200, body: v1 },
         { status: 201, body: { ...v1, id: 'plv_2', pipelineId: 'pl_2' } },
       ]);
 
-      await expect(duplicatePipeline(pipeline, 'Copy of v1', v1)).resolves.toEqual(clone);
-      // No GET of the source's versions: the caller already holds the doc, and
-      // re-reading would let a save in between swap in a different version.
-      expect(urls(fetchMock)).toEqual(['/api/pipelines', '/api/pipelines/pl_2/versions']);
-      const copied = JSON.parse(initOf(fetchMock, 1).body as string) as Record<string, unknown>;
+      await expect(duplicatePipeline(pipeline, 'Copy of v1', 1)).resolves.toEqual(clone);
+      // No list of the source's versions, so a save in between cannot swap in
+      // another: v1 is read by its number, and versions are immutable.
+      expect(urls(fetchMock)).toEqual([
+        '/api/pipelines',
+        '/api/pipelines/pl_1/versions/1',
+        '/api/pipelines/pl_2/versions',
+      ]);
+      const copied = JSON.parse(initOf(fetchMock, 2).body as string) as Record<string, unknown>;
       expect(copied).toMatchObject({
         catalogVersion: 2,
         description: 'first cut',
@@ -457,23 +521,26 @@ describe('pipelines API', () => {
     it('a plain Duplicate (latest) records no provenance', async () => {
       const fetchMock = stubFetchSequence([
         { status: 201, body: { ...pipeline, id: 'pl_2' } },
-        { status: 200, body: [{ ...version, annotations: ['prod'] }] },
+        { status: 200, body: pageOf({ ...version, annotations: ['prod'] }) },
+        { status: 200, body: { ...version, annotations: ['prod'] } },
         { status: 201, body: { ...version, id: 'plv_2', pipelineId: 'pl_2', version: 1 } },
       ]);
       await duplicatePipeline(pipeline, 'Copy');
-      const copied = JSON.parse(initOf(fetchMock, 2).body as string) as Record<string, unknown>;
+      const copied = JSON.parse(initOf(fetchMock, 3).body as string) as Record<string, unknown>;
       expect(copied.annotations).toEqual(['prod']);
     });
 
     it('rolls the copy back when the chosen version is refused', async () => {
       const fetchMock = stubFetchSequence([
         { status: 201, body: { ...pipeline, id: 'pl_2' } },
+        { status: 200, body: version },
         { status: 400, body: { error: 'nodes: unknown activity type' } },
         { status: 204, body: null },
       ]);
-      await expect(duplicatePipeline(pipeline, 'Copy', version)).rejects.toThrow();
+      await expect(duplicatePipeline(pipeline, 'Copy', 3)).rejects.toThrow();
       expect(urls(fetchMock)).toEqual([
         '/api/pipelines',
+        '/api/pipelines/pl_1/versions/3',
         '/api/pipelines/pl_2/versions',
         '/api/pipelines/pl_2',
       ]);

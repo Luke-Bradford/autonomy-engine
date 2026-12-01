@@ -517,8 +517,15 @@ export function listVersionResourceIds(db: Db, ownerId: string): Set<string> {
  * indirection stored anywhere.
  */
 export function getLatestPipelineVersion(db: Db, pipelineId: string): PipelineVersion | null {
-  const rows = listPipelineVersions(db, pipelineId);
-  return rows.length > 0 ? rows[rows.length - 1]! : null;
+  // #1410 OR19 — one row, not every version's doc read to keep the last.
+  const row = db
+    .select()
+    .from(pipelineVersions)
+    .where(and(eq(pipelineVersions.pipelineId, pipelineId), eq(pipelineVersions.debug, false)))
+    .orderBy(desc(pipelineVersions.version))
+    .limit(1)
+    .get();
+  return row ? PipelineVersionSchema.parse(row) : null;
 }
 
 /**

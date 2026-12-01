@@ -8,7 +8,7 @@ import {
   type FormEvent,
   type RefObject,
 } from 'react';
-import type { Pipeline, PipelineVersion } from '@autonomy-studio/shared';
+import type { Pipeline, PipelineVersionHistoryItem } from '@autonomy-studio/shared';
 import { copyName, duplicatePipeline } from '../api/pipelines';
 import { LabelledControl } from '../lib/LabelledControl';
 import { FormDrawer } from '../lib/form/FormDrawer';
@@ -101,7 +101,7 @@ export function DuplicatePipelineDrawer({
     event.preventDefault();
     setError(null);
     if (!validation.attempt()) return;
-    let chosen: PipelineVersion | undefined;
+    let chosen: PipelineVersionHistoryItem | undefined;
     if (from !== 'latest') {
       if (waiting) return;
       chosen = versions?.find((v) => v.version === from);
@@ -113,7 +113,7 @@ export function DuplicatePipelineDrawer({
     }
     setSaving(true);
     try {
-      await onCreated(await duplicatePipeline(source, name, chosen));
+      await onCreated(await duplicatePipeline(source, name, chosen?.version));
     } catch (err) {
       setError(saveRefusal(err, validation));
     } finally {

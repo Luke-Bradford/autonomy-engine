@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
-import type { PipelineVersion } from '@autonomy-studio/shared';
+import type { PipelineVersionHistoryItem } from '@autonomy-studio/shared';
 import { messageOf } from '../../api/client';
 import { listPipelineVersions } from '../../api/pipelines';
 
 export type PipelineVersionsLoad =
   | { status: 'loading' }
   /** Newest first, by number: the server's order is its own business. */
-  | { status: 'ready'; versions: PipelineVersion[] }
+  | { status: 'ready'; versions: PipelineVersionHistoryItem[] }
   | { status: 'error'; message: string };
 
 /**
- * #1569 OR37 — a pipeline's saved versions, read once per pipeline and per
+ * #1569 OR37 — a pipeline's saved versions (summaries, #1410 OR19), read once per pipeline and per
  * `retry`, for the drawers that act on one (Trigger now, Duplicate). An answer
  * for a pipeline since replaced, or for a drawer gone, is dropped (abort).
  *
@@ -18,11 +18,11 @@ export type PipelineVersionsLoad =
  */
 export function usePipelineVersions(
   pipelineId: string,
-  onLoaded?: (versions: PipelineVersion[]) => void,
+  onLoaded?: (versions: PipelineVersionHistoryItem[]) => void,
 ): { load: PipelineVersionsLoad; retry: () => void } {
   const [load, setLoad] = useState<PipelineVersionsLoad>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const loaded = useEffectEvent((versions: PipelineVersion[]) => onLoaded?.(versions));
+  const loaded = useEffectEvent((versions: PipelineVersionHistoryItem[]) => onLoaded?.(versions));
   useEffect(() => {
     const ctrl = new AbortController();
     listPipelineVersions(pipelineId, ctrl.signal).then(

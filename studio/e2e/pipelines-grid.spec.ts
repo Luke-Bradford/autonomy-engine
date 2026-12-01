@@ -9,6 +9,7 @@ import {
   type SeedDoc,
 } from './support/seedDoc';
 import { newPipelineButton, openImportDrawer } from './support/pipelinesPage';
+import { versionDocs } from './support/versions';
 
 /**
  * #1569 OR37 slice 1 — the pipelines list as an engineer's grid: last run,
@@ -281,7 +282,7 @@ test('#1569 slice 5 — a description typed in New pipeline is its first version
   const id = decodeURIComponent((await open.getAttribute('href'))!.split('/').pop()!);
 
   // Stored on a first version: an empty graph carrying it, as typed.
-  const versions = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+  const versions = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
   expect(versions.status()).toBe(200);
   const items = (await versions.json()) as {
     version: number;
@@ -580,7 +581,7 @@ test('#1569 slice 8 — ⋯ Clone from version… copies THAT version; Duplicate
       .getAttribute('href');
     const id = decodeURIComponent(href!.split('/').pop()!);
     expect(id).not.toBe(pipelineId);
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     const versions = (await res.json()) as Version[];
     expect(versions).toHaveLength(1);
     return versions[0]!;

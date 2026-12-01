@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { nodeById, openSeededCanvas } from './support/seedDoc';
 import { properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * #1312 — a node's run policy (retry, retry interval, secure flags) is editable
@@ -21,7 +22,7 @@ function policySection(page: Page) {
 
 /** The stored policy of node `a`, read back from the LATEST version. */
 async function persistedPolicy(page: Page, pipelineId: string): Promise<unknown> {
-  const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+  const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
   expect(res.status()).toBe(200);
   const items = (await res.json()) as {
     version: number;

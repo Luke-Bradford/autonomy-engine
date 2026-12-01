@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { activityRowById, properties } from './support/panels';
 import { fireAndSettle, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C0e (catalogue spec §3: "Containers get Name, Description,
@@ -69,7 +70,7 @@ test("#1694 OR42 — a container's Deactivate button, then Description and Mark 
 
   await page.getByRole('button', { name: 'Save version' }).click();
   await expect(page.locator('.notice')).toHaveText('Saved v2.');
-  const res = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+  const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
   const items = (await res.json()) as { version: number; containers: Record<string, unknown>[] }[];
   const latest = items.reduce((a, b) => (a.version > b.version ? a : b));
   expect(latest.containers[0]).toMatchObject({

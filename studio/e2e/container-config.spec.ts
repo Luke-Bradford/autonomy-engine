@@ -33,12 +33,12 @@ async function configure(page: Page, label: string): Promise<void> {
   await properties(page).getByRole('tab', { name: firstTab }).click();
 }
 
-/** The container docs the server holds for `pipelineId`, latest version first. */
+/** The container docs the server holds for `pipelineId`'s latest version. */
 async function savedContainers(page: Page, pipelineId: string): Promise<unknown[]> {
   return page.evaluate(async (id: string) => {
-    const res = await fetch(`/api/pipelines/${id}/versions`, { credentials: 'same-origin' });
-    const versions = (await res.json()) as { version: number; containers: unknown[] }[];
-    const latest = versions.reduce((a, b) => (a.version >= b.version ? a : b));
+    // #1410 OR19 — the head's doc; the versions list is summaries.
+    const res = await fetch(`/api/pipelines/${id}/versions/latest`, { credentials: 'same-origin' });
+    const latest = (await res.json()) as { containers: unknown[] };
     return latest.containers;
   }, pipelineId);
 }
