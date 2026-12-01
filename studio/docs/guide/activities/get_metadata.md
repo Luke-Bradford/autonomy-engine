@@ -20,7 +20,7 @@ Read facts about a file, folder or table: whether it exists, its size, dates or 
 
 - Type: `get_metadata`
 - Group: General
-- Connection: File system (`fs`), SQLite (`sqlite`), PostgreSQL (`postgres`), Amazon S3 (`s3`), Azure Blob storage (`azure_blob`).
+- Connection: File system (`fs`), SQLite (`sqlite`), PostgreSQL (`postgres`), Amazon S3 (`s3`), Azure Blob storage (`azure_blob`), MySQL (`mysql`).
 - Source dataset: Database table (`table`), Delimited text (CSV) (`delimited`), Excel workbook (`excel`), JSON (`json`), JSON lines (`jsonl`), Parquet (`parquet`).
 - Azure Data Factory counterpart: <https://learn.microsoft.com/azure/data-factory/control-flow-get-metadata-activity>
 

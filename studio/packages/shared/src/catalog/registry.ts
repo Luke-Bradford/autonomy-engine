@@ -968,7 +968,8 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // #1404 OR13 S3c — an s3 object or folder by path, or a delimited dataset
     // there, as on a file system; #1404 OR13 S4d — and an azure_blob blob or
     // folder.
-    connectionKinds: ['fs', 'sqlite', 'postgres', 's3', 'azure_blob'],
+    // #1406 OR15 S4b — and a mysql table.
+    connectionKinds: ['fs', 'sqlite', 'postgres', 's3', 'azure_blob', 'mysql'],
     datasetKinds: {
       source: ['table', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
       optionalOn: ['fs', 's3', 'azure_blob'],
@@ -1228,7 +1229,9 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // #1404 (OR13 S1) — `s3` joins it with its delimited reader. 79 -> 80.
     // #1404 (OR13 S4a) — `azure_blob` joins it the same way. 84 -> 85.
     // #1404 (OR13 S5a) — `gcs` likewise. 90 -> 91.
-    connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob', 'gcs'],
+    // #1406 (OR15 S4b) — `mysql` joins it with its reader (`connectors/mysql.ts`),
+    // a source only: it is not on `sinkConnectionKinds` until its writer. 92 -> 93.
+    connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob', 'gcs', 'mysql'],
     // #1196 (M10 slice 3a) — `postgres` joins the SINK allowlist, in the same
     // commit as `postgres-sink.ts`'s writer, exactly as slice 2 opened the
     // SOURCE half alongside its reader. `copy` is the first activity whose sink
@@ -1670,8 +1673,8 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // not `[]` — absence means "not paired", and `[]` would mean "paired, but no
     // sink kind is ever valid", an entry every dispatch refuses.
     // #1404 (OR13 S1) — `s3` joins with `copy`, on the same reader; S4a's
-    // `azure_blob` likewise, and S5a's `gcs`.
-    connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob', 'gcs'],
+    // `azure_blob` likewise, and S5a's `gcs`. #1406 OR15 S4b — and `mysql`.
+    connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob', 'gcs', 'mysql'],
     // Every source kind that has a reader, which is `copy`'s source list
     // exactly. It is written out rather than derived from that entry: the two
     // agreeing today is a fact about which readers exist, not a rule, and a

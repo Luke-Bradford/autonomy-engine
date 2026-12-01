@@ -10,6 +10,14 @@ import { liveSuiteMustRun } from '../connectors/__tests__/live-postgres.js';
 import { buildXlsx, type CellSpec as Cell } from '../connectors/__tests__/xlsx-fixtures.js';
 import { FAKE_AZURE_BLOB_KEY, startFakeAzureBlob, type FakeAzureBlob } from './fake-azure-blob.js';
 import { startFakeGcs, type FakeGcs } from './fake-gcs.js';
+import {
+  FAKE_MYSQL_DATABASE,
+  FAKE_MYSQL_PASSWORD,
+  FAKE_MYSQL_USER,
+  startFakeMysql,
+  type FakeMysql,
+  type FakeMysqlTable,
+} from './fake-mysql.js';
 import { FAKE_S3_CREDENTIALS, FAKE_S3_REGION, startFakeS3, type FakeS3 } from './fake-s3.js';
 import type { Harness } from './harness.js';
 
@@ -450,6 +458,62 @@ export async function gcsStore(h: Harness): Promise<EndpointStore> {
 }
 
 // ---------------------------------------------------------------------------
+// mysql — a fake MySQL in this process (`fake-mysql.ts`), one per worker
+
+let fakeMysql: Promise<FakeMysql> | undefined;
+
+/** The worker's fake MySQL, started on first use. */
+export function benchMysql(): Promise<FakeMysql> {
+  fakeMysql ??= startFakeMysql();
+  return fakeMysql;
+}
+
+/**
+ * A table source store on the fake MySQL (#1406 OR15 S4b). Each value goes
+ * out as MySQL's text protocol carries it, typed by its column: `id` a BIGINT
+ * (text for the bad-row fixture), `score` a DOUBLE, `born` a DATE. `active` is
+ * text, as sqlite's is: MySQL's BOOLEAN is a TINYINT, and a bare 0/1 is never
+ * guessed to be a boolean. Read-only: mysql is not a copy sink yet.
+ */
+export async function mysqlStore(h: Harness): Promise<EndpointStore> {
+  const mysql = await benchMysql();
+  const connectionId = await h.createConnection({
+    kind: 'mysql',
+    config: {
+      host: mysql.host,
+      port: mysql.port,
+      database: FAKE_MYSQL_DATABASE,
+      user: FAKE_MYSQL_USER,
+      sslmode: 'disable',
+    },
+    secret: FAKE_MYSQL_PASSWORD,
+  });
+  return {
+    connectionId,
+    async plant(fixture) {
+      const table = unique('src');
+      const text = (v: unknown): string | null =>
+        v === null || v === undefined ? null : String(v);
+      const planted: FakeMysqlTable = {
+        columns: [
+          { name: 'id', type: fixture === 'badRow' ? 'VAR_STRING' : 'LONGLONG' },
+          { name: 'name', type: 'VAR_STRING' },
+          { name: 'score', type: 'DOUBLE' },
+          { name: 'active', type: 'VAR_STRING' },
+          { name: 'born', type: 'DATE' },
+          { name: 'note', type: 'VAR_STRING' },
+        ],
+        rows: fixtureRows(fixture).map((r) =>
+          ['id', 'name', 'score', 'active', 'born', 'note'].map((c) => text(r[c])),
+        ),
+      };
+      mysql.put(table, planted);
+      return { kind: 'table', config: { table } };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // sqlite
 
 export async function sqliteStore(h: Harness): Promise<SinkStore> {
@@ -614,7 +678,7 @@ export async function postgresStore(h: Harness): Promise<SinkStore> {
 // Copy endpoints
 
 /** A query endpoint: a table planted as usual, read through `SELECT *`. */
-function asQuery(store: SinkStore, qualify: (config: Record<string, unknown>) => string): Store {
+function asQuery(store: Store, qualify: (config: Record<string, unknown>) => string): Store {
   return {
     connectionId: store.connectionId,
     async plant(fixture) {
@@ -650,6 +714,8 @@ export const ENDPOINT_STORES: Record<string, (h: Harness) => Promise<EndpointSto
   's3:delimited': (h) => s3Store(h),
   'azure_blob:delimited': (h) => azureBlobStore(h),
   'gcs:delimited': (h) => gcsStore(h),
+  'mysql:table': (h) => mysqlStore(h),
+  'mysql:query': async (h) => asQuery(await mysqlStore(h), (c) => `\`${String(c['table'])}\``),
 };
 
 /** Whether an endpoint needs the live postgres. */

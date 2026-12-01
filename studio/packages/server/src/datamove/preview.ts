@@ -178,8 +178,8 @@ export async function previewCopy(
 
 /**
  * #1401 OR10 — a store's own type name as the `DataType` a copy would declare
- * for it: postgres's `format_type`, sqlite's declared type read by its affinity
- * rules. A name it does not know is a `string`, the one type every value the
+ * for it: postgres's `format_type`, mysql's `column_type`, sqlite's declared
+ * type read by its affinity rules. A name it does not know is a `string`, the one type every value the
  * readers produce except bytes can be read as.
  */
 export function storeDataType(kind: ConnectionKind, typeName: string): DataType {
@@ -191,6 +191,17 @@ export function storeDataType(kind: ConnectionKind, typeName: string): DataType 
     if (t === 'date') return 'date';
     if (t.startsWith('timestamp')) return 'timestamp';
     if (t === 'bytea') return 'binary';
+    return 'string';
+  }
+  // #1406 OR15 S4b — MySQL's `column_type` (`int(11)`, `bigint unsigned`,
+  // `decimal(10,2)`). `tinyint(1)` stays an integer: it is MySQL's BOOLEAN,
+  // but it holds any small number, and its rows arrive as numbers.
+  if (kind === 'mysql') {
+    if (/^(tinyint|smallint|mediumint|int|integer|bigint)\b/.test(t)) return 'integer';
+    if (/^(decimal|numeric|float|double|real)\b/.test(t)) return 'number';
+    if (t === 'date') return 'date';
+    if (/^(datetime|timestamp)\b/.test(t)) return 'timestamp';
+    if (/^(binary|varbinary|tinyblob|blob|mediumblob|longblob)\b/.test(t)) return 'binary';
     return 'string';
   }
   if (t.includes('int')) return 'integer';
@@ -230,6 +241,13 @@ export const TABLE_CATALOG_SQL: Partial<Record<ConnectionKind, string>> = {
     `WHERE c.relkind IN ${READABLE_RELKINDS_SQL} AND NOT c.relispartition ` +
     "AND has_table_privilege(c.oid, 'SELECT') AND has_schema_privilege(n.oid, 'USAGE') " +
     "AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' ORDER BY 1, 2",
+  // #1406 OR15 S4b — the tables and views of the connection's own database,
+  // which MySQL's catalog lists only where the user holds a privilege. The
+  // schema is left null: a table in the connection's database is read
+  // unqualified, so it follows the connection if its database changes.
+  mysql:
+    'SELECT NULL AS `schema`, table_name AS name FROM information_schema.tables ' +
+    'WHERE table_schema = DATABASE() ORDER BY table_name',
 };
 
 /**

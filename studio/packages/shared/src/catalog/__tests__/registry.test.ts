@@ -260,7 +260,16 @@ describe('activity catalog', () => {
       source: ['table', 'query', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
       sink: ['table', 'delimited', 'json', 'jsonl', 'parquet'],
     });
-    expect(copy?.connectionKinds).toEqual(['sqlite', 'fs', 'postgres', 's3', 'azure_blob', 'gcs']);
+    // #1406 OR15 S4b — mysql is a source; not a sink until its writer.
+    expect(copy?.connectionKinds).toEqual([
+      'sqlite',
+      'fs',
+      'postgres',
+      's3',
+      'azure_blob',
+      'gcs',
+      'mysql',
+    ]);
     expect(copy?.sinkConnectionKinds).toEqual(['sqlite', 'postgres', 'fs', 's3', 'azure_blob']);
   });
 

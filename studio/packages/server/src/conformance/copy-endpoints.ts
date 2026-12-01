@@ -7,6 +7,7 @@ import {
 import { AZURE_BLOB_DATASET_KINDS } from '../connectors/azure-blob-client.js';
 import { FS_DATASET_KINDS } from '../connectors/fs-connection.js';
 import { GCS_DATASET_KINDS } from '../connectors/gcs-client.js';
+import { MYSQL_DATASET_KINDS } from '../connectors/mysql-session.js';
 import { POSTGRES_DATASET_KINDS } from '../connectors/postgres-session.js';
 import { S3_DATASET_KINDS } from '../connectors/s3.js';
 import { SQLITE_DATASET_KINDS } from '../connectors/sqlite-store.js';
@@ -35,6 +36,7 @@ export const STORE_DATASET_KINDS: Partial<Record<ConnectionKind, readonly Datase
   s3: S3_DATASET_KINDS,
   azure_blob: AZURE_BLOB_DATASET_KINDS,
   gcs: GCS_DATASET_KINDS,
+  mysql: MYSQL_DATASET_KINDS,
 };
 
 export function copyEndpoints(
