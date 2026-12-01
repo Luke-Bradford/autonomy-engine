@@ -736,7 +736,7 @@ describe('DatasetsPage', () => {
         // 'sqlite' or 'postgres' since #1190 opened `table` to postgres — the
         // advisory ENUMERATES the map rather than naming one store, so it stays
         // true as the map grows.
-        /dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL”, but this one names a connection of kind “HTTP”/,
+        /dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL” or “MySQL”, but this one names a connection of kind “HTTP”/,
       ),
     ).toBeInTheDocument();
   });
@@ -793,7 +793,7 @@ describe('DatasetsPage', () => {
     await user.selectOptions(within(form()).getByLabelText('Kind'), 'table');
 
     expect(within(form()).getByText(/Kind and store disagree/)).toHaveTextContent(
-      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL”, but this one names a connection of kind “Anthropic API”',
+      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL” or “MySQL”, but this one names a connection of kind “Anthropic API”',
     );
     // ADVISORY, never a gate: the server accepts this row, so the form must not
     // refuse it. This is the assertion that keeps it from being hardened into a

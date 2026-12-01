@@ -899,8 +899,9 @@ export const DATASET_CONNECTION_KINDS: Record<DatasetKind, readonly ConnectionKi
   // #1404 OR13 S4a — and `azure_blob`, on the same parser; S5a `gcs` likewise.
   delimited: ['fs', 's3', 'azure_blob', 'gcs'],
   excel: ['fs'],
-  table: ['sqlite', 'postgres'],
-  query: ['sqlite', 'postgres'],
+  // #1406 OR15 S4b — `mysql` holds both, read by `connectors/mysql.ts`.
+  table: ['sqlite', 'postgres', 'mysql'],
+  query: ['sqlite', 'postgres', 'mysql'],
   json: ['fs'],
   jsonl: ['fs'],
   parquet: ['fs'],

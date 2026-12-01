@@ -583,7 +583,7 @@ describe('datasetConnectionKindAdvisory (#1145)', () => {
     const note = datasetConnectionKindAdvisory('table', 'anthropic_api');
     // #1436 — by the names the form's pickers show, never the stored ids.
     expect(note).toBe(
-      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL”, but this one names a connection of kind “Anthropic API”',
+      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL” or “MySQL”, but this one names a connection of kind “Anthropic API”',
     );
   });
 

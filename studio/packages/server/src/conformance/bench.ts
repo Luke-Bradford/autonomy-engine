@@ -9,12 +9,6 @@ import {
   postgresAvailable,
   type EndpointStore,
 } from './backends.js';
-import {
-  FAKE_MYSQL_DATABASE,
-  FAKE_MYSQL_PASSWORD,
-  FAKE_MYSQL_USER,
-  startFakeMysql,
-} from './fake-mysql.js';
 import { startFixtureServer, type FixtureServer } from './fixture-server.js';
 import { createHarness, type Harness } from './harness.js';
 
@@ -40,6 +34,7 @@ export interface Bench {
     readonly s3: EndpointStore;
     readonly azureBlob: EndpointStore;
     readonly gcs: EndpointStore;
+    readonly mysql: EndpointStore;
   };
   close(): Promise<void>;
 }
@@ -69,8 +64,8 @@ export async function openBench(): Promise<Bench> {
   const azureBlob = await ENDPOINT_STORES['azure_blob:delimited']!(h);
   const gcs = await ENDPOINT_STORES['gcs:delimited']!(h);
   const postgres = postgresAvailable() ? await ENDPOINT_STORES['postgres:table']!(h) : undefined;
-  // #1406 OR15 S4a — a connection only: mysql moves no data yet, so it has no store.
-  const mysql = await startFakeMysql();
+  // #1406 OR15 S4b — a table store on the worker's fake MySQL.
+  const mysql = await ENDPOINT_STORES['mysql:table']!(h);
   const connections: Partial<Record<ConnectionKind, string>> = {
     http: await conn('http', { baseUrl: server.url }),
     anthropic_api: await conn('anthropic_api', { baseUrl: server.url }, FIXTURE_KEY),
@@ -82,17 +77,7 @@ export async function openBench(): Promise<Bench> {
     s3: s3.connectionId,
     azure_blob: azureBlob.connectionId,
     gcs: gcs.connectionId,
-    mysql: await conn(
-      'mysql',
-      {
-        host: mysql.host,
-        port: mysql.port,
-        database: FAKE_MYSQL_DATABASE,
-        user: FAKE_MYSQL_USER,
-        sslmode: 'disable',
-      },
-      FAKE_MYSQL_PASSWORD,
-    ),
+    mysql: mysql.connectionId,
     ...(postgres === undefined ? {} : { postgres: postgres.connectionId }),
   };
   return {
@@ -106,12 +91,12 @@ export async function openBench(): Promise<Bench> {
       s3,
       azureBlob,
       gcs,
+      mysql,
       ...(postgres === undefined ? {} : { postgres }),
     },
     async close() {
       await h.close();
       await server.close();
-      await mysql.close();
       if (postgres !== undefined) await dropPostgresSchemas();
     },
   };
@@ -131,6 +116,7 @@ function storeOf(bench: Bench, kind: ConnectionKind): EndpointStore {
   if (kind === 's3') return bench.stores.s3;
   if (kind === 'azure_blob') return bench.stores.azureBlob;
   if (kind === 'gcs') return bench.stores.gcs;
+  if (kind === 'mysql') return bench.stores.mysql;
   throw new Error(`no dataset store for ${kind}`);
 }
 

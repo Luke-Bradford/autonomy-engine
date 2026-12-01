@@ -69,6 +69,8 @@ export const GET_METADATA_FIELDS_BY_CONNECTION_KIND = {
   fs: [...GET_METADATA_FS_FIELDS, 'structure', 'columnCount'],
   sqlite: GET_METADATA_TABLE_FIELDS,
   postgres: GET_METADATA_TABLE_FIELDS,
+  // #1406 OR15 S4b — a mysql table, as a postgres one.
+  mysql: GET_METADATA_TABLE_FIELDS,
   // #1404 OR13 S3c — an object or folder on S3 answers what a file system path
   // does, and a delimited dataset there its columns.
   s3: [...GET_METADATA_FS_FIELDS, 'structure', 'columnCount'],
@@ -141,6 +143,7 @@ export const GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND = {
   fs: GET_METADATA_WAIT_UNTIL,
   sqlite: TABLE_WAIT_UNTIL,
   postgres: TABLE_WAIT_UNTIL,
+  mysql: TABLE_WAIT_UNTIL,
   s3: GET_METADATA_WAIT_UNTIL,
   azure_blob: GET_METADATA_WAIT_UNTIL,
 } as const satisfies Record<GetMetadataConnectionKind, readonly GetMetadataWaitUntil[]>;

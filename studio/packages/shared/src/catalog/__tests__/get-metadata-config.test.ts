@@ -84,8 +84,16 @@ describe('get_metadata config (#1600 OR41 C8a)', () => {
     const entry = getActivity(GET_METADATA_ACTIVITY_TYPE);
     expect(entry?.title).toBe('Get metadata');
     expect(entry?.kind).toBe('execution');
-    // #1404 OR13 S3c — and an s3 connection, read as a file store.
-    expect(entry?.connectionKinds).toEqual(['fs', 'sqlite', 'postgres', 's3', 'azure_blob']);
+    // #1404 OR13 S3c — and an s3 connection, read as a file store. #1406 OR15
+    // S4b — and a mysql table.
+    expect(entry?.connectionKinds).toEqual([
+      'fs',
+      'sqlite',
+      'postgres',
+      's3',
+      'azure_blob',
+      'mysql',
+    ]);
     // C8c — a table only through a dataset, which a path does not need; C8c-2 —
     // a delimited or Excel file through one too.
     expect(entry?.datasetKinds).toEqual({

@@ -56,10 +56,16 @@ function recordingFactory(behaviour: { connectError?: unknown; queryError?: unkn
       async query(sql: string, timeoutMs: number) {
         rec.queries.push({ sql, timeoutMs });
         if (behaviour.queryError !== undefined) throw behaviour.queryError;
-        return [{ ok: 1 }];
+        return { rows: [{ 1: 1 }], fields: ['1'] };
+      },
+      stream() {
+        throw new Error('the probe does not stream');
       },
       async end() {
         rec.ended += 1;
+      },
+      destroy() {
+        throw new Error('the probe closes politely');
       },
     };
   };
@@ -231,10 +237,14 @@ describe('mysqlAdapter.testConnection (#1406 OR15 S4a)', () => {
 
   it('still answers when closing the client throws', async () => {
     const factory = async (): Promise<MysqlClient> => ({
-      query: async () => [],
+      query: async () => ({ rows: [], fields: [] }),
+      stream: () => {
+        throw new Error('the probe does not stream');
+      },
       end: async () => {
         throw new Error('socket already gone');
       },
+      destroy: () => {},
     });
     expect(await createMysqlAdapter(factory).testConnection(CONFIG, 'pw')).toEqual({
       ok: true,
@@ -251,8 +261,9 @@ describe('mysqlAdapter.testConnection (#1406 OR15 S4a)', () => {
 });
 
 describe('mysqlAdapter.runActivity (#1406 OR15 S4a)', () => {
-  it.each(['copy', 'lookup', 'script', 'http_request'])(
-    'refuses %s: the connection moves no data yet',
+  // S4b made Copy, Lookup and Get metadata read (`mysql-reader.test.ts`).
+  it.each(['script', 'http_request'])(
+    'refuses %s: a store runs no activity of its own',
     async (activityType) => {
       const events = [];
       for await (const event of mysqlAdapter.runActivity({ activityType } as never, 'pw')) {

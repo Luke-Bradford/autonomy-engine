@@ -6,11 +6,16 @@ import mysql from 'mysql2';
  * #1406 OR15 S4a — a small MySQL server for tests, built on `mysql2`'s own
  * server half: one user, one database, `mysql_native_password` sign-in that
  * CHECKS the password (a wrong one is refused with 1045, as MySQL refuses it),
- * and one statement, `select 1`. It offers no TLS, so a client that asks for
- * TLS is refused the way a server without it refuses one.
+ * and `select 1`. It offers no TLS, so a client that asks for TLS is refused
+ * the way a server without it refuses one.
  *
- * Enough for the probe. The reader and the writer slices grow it, or move the
- * bench to a real MySQL service.
+ * S4b — and the statements the reader and Get metadata send, over tables a
+ * test plants (`put`): the session set-up and the read-only transaction
+ * (answered OK), `SELECT * FROM` a table (its rows, in the text protocol as
+ * MySQL sends them), the describe wrap around that (its columns, no rows),
+ * `SHOW COLUMNS FROM`, `COUNT(*)` and the `EXISTS` probe. Anything else is
+ * refused as a parse error, so a reader that sends something new fails loudly
+ * here; that includes a prepared statement.
  */
 
 export const FAKE_MYSQL_USER = 'studio';
@@ -21,6 +26,7 @@ export const FAKE_MYSQL_DATABASE = 'bench';
 const ER_ACCESS_DENIED_ERROR = 1045;
 const ER_BAD_DB_ERROR = 1049;
 const ER_PARSE_ERROR = 1064;
+const ER_NO_SUCH_TABLE = 1146;
 
 /** `CLIENT_*` capability bits the fake offers: protocol 4.1 with plugin
  * sign-in and a database in the handshake. Not `CLIENT_SSL` (0x800). */
@@ -36,12 +42,47 @@ const CAPABILITIES =
 /** `MYSQL_TYPE_LONGLONG`, and `binary`, for the one column `select 1` returns. */
 const COLUMN_TYPE_LONGLONG = 8;
 const CHARSET_BINARY = 63;
+const CHARSET_UTF8MB4 = 45;
+
+/** The column types a planted table can hold: each one's `MYSQL_TYPE_*`
+ * number on the wire and its `column_type` in `SHOW COLUMNS`. */
+const COLUMN_TYPES = {
+  LONGLONG: { code: COLUMN_TYPE_LONGLONG, sql: 'bigint' },
+  DOUBLE: { code: 5, sql: 'double' },
+  DATE: { code: 10, sql: 'date' },
+  DATETIME: { code: 12, sql: 'datetime' },
+  VAR_STRING: { code: 253, sql: 'varchar(255)' },
+} as const;
+type FakeColumnType = keyof typeof COLUMN_TYPES;
+
+/** A table the fake serves: its columns and its rows, each value as MySQL's
+ * text protocol carries it (a string) or SQL NULL. */
+export interface FakeMysqlTable {
+  readonly columns: readonly { name: string; type: FakeColumnType }[];
+  readonly rows: readonly (readonly (string | null)[])[];
+}
+
+/** The statements the fake answers with OK and nothing else. */
+const OK_STATEMENTS = [
+  /^SET time_zone = '\+00:00'$/,
+  /^START TRANSACTION READ ONLY$/,
+  /^ROLLBACK$/,
+];
+/** `SELECT * FROM `t``, and the describe wrap around it. */
+const SELECT_TABLE = /^SELECT \* FROM `(\w+)`$/;
+const DESCRIBE_TABLE = /^SELECT \* FROM \(SELECT \* FROM `(\w+)`\) AS `__studio_src` LIMIT 0$/;
+/** Get metadata's three reads. */
+const SHOW_COLUMNS = /^SHOW COLUMNS FROM `(\w+)`$/;
+const COUNT_ROWS = /^SELECT COUNT\(\*\) AS n FROM `(\w+)`$/;
+const ANY_ROW = /^SELECT EXISTS \(SELECT 1 FROM `(\w+)`\) AS found$/;
 
 export interface FakeMysql {
   readonly host: string;
   readonly port: number;
   /** Every statement a client sent, in order. */
   readonly queries: readonly string[];
+  /** Plant (or replace) a table in the fake's one database. */
+  put(name: string, table: FakeMysqlTable): void;
   close(): Promise<void>;
 }
 
@@ -52,11 +93,12 @@ interface ServerConnection {
    * `mysql2`'s server half does not, so the fake resets it itself. */
   sequenceId: number;
   serverHandshake(args: Record<string, unknown>): void;
-  on(event: 'query', listener: (sql: string) => void): void;
+  on(event: 'query' | 'stmt_prepare', listener: (sql: string) => void): void;
   on(event: 'error', listener: (err: Error) => void): void;
   writeColumns(columns: readonly Record<string, unknown>[]): void;
   writeTextRow(values: readonly unknown[]): void;
   writeEof(): void;
+  writeOk(): void;
   writeError(error: { message: string; code: number }): void;
 }
 
@@ -87,7 +129,34 @@ function provesPassword(params: AuthParams, password: string): boolean {
   return params.authToken.length === expected.length && params.authToken.equals(expected);
 }
 
-export async function startFakeMysql(): Promise<FakeMysql> {
+function columnDefinition(column: FakeMysqlTable['columns'][number]) {
+  const text = column.type === 'VAR_STRING';
+  return {
+    catalog: 'def',
+    schema: FAKE_MYSQL_DATABASE,
+    table: '',
+    orgTable: '',
+    name: column.name,
+    orgName: column.name,
+    characterSet: text ? CHARSET_UTF8MB4 : CHARSET_BINARY,
+    columnLength: 255,
+    columnType: COLUMN_TYPES[column.type].code,
+    // BINARY_FLAG on a number, as MySQL sets it.
+    flags: text ? 0 : 0x80,
+    decimals: column.type === 'DOUBLE' ? 31 : 0,
+  };
+}
+
+/** `SHOW COLUMNS`' six columns, MySQL's names, one row per column. */
+const SHOW_COLUMNS_RESULT = ['Field', 'Type', 'Null', 'Key', 'Default', 'Extra'].map((name) => ({
+  name,
+  type: 'VAR_STRING' as const,
+}));
+
+export async function startFakeMysql(
+  planted: Readonly<Record<string, FakeMysqlTable>> = {},
+): Promise<FakeMysql> {
+  const tables = new Map<string, FakeMysqlTable>(Object.entries(planted));
   const queries: string[] = [];
   let connectionId = 0;
 
@@ -101,7 +170,9 @@ export async function startFakeMysql(): Promise<FakeMysql> {
       serverVersion: '8.0.0-studio-fake',
       connectionId: ++connectionId,
       statusFlags: 2,
-      characterSet: 33,
+      // utf8mb4, as MySQL 8 defaults to: the fake writes every text value in
+      // this encoding, and 3-byte `utf8` (33) cannot carry an emoji.
+      characterSet: CHARSET_UTF8MB4,
       capabilityFlags: CAPABILITIES,
       authCallback(
         params: AuthParams,
@@ -123,11 +194,55 @@ export async function startFakeMysql(): Promise<FakeMysql> {
         conn.sequenceId = 0;
       },
     });
-    conn.on('query', (sql) => {
+    const answer = (sql: string) => {
       queries.push(sql);
+      if (OK_STATEMENTS.some((re) => re.test(sql))) {
+        conn.writeOk();
+        conn.sequenceId = 0;
+        return;
+      }
+      const result = (columns: FakeMysqlTable['columns'], rows: FakeMysqlTable['rows']): void => {
+        conn.writeColumns(columns.map(columnDefinition));
+        for (const row of rows) conn.writeTextRow(row);
+        conn.writeEof();
+        conn.sequenceId = 0;
+      };
+      const reads: [RegExp, (t: FakeMysqlTable) => void][] = [
+        [SELECT_TABLE, (t) => result(t.columns, t.rows)],
+        [DESCRIBE_TABLE, (t) => result(t.columns, [])],
+        [
+          SHOW_COLUMNS,
+          (t) =>
+            result(
+              SHOW_COLUMNS_RESULT,
+              t.columns.map((c) => [c.name, COLUMN_TYPES[c.type].sql, 'YES', '', null, '']),
+            ),
+        ],
+        [COUNT_ROWS, (t) => result([{ name: 'n', type: 'LONGLONG' }], [[String(t.rows.length)]])],
+        [
+          ANY_ROW,
+          (t) => result([{ name: 'found', type: 'LONGLONG' }], [[t.rows.length > 0 ? '1' : '0']]),
+        ],
+      ];
+      for (const [re, answerWith] of reads) {
+        const named = re.exec(sql);
+        if (named === null) continue;
+        const name = named[1] as string;
+        const table = tables.get(name);
+        if (table === undefined) {
+          conn.writeError({
+            message: `Table '${FAKE_MYSQL_DATABASE}.${name}' doesn't exist`,
+            code: ER_NO_SUCH_TABLE,
+          });
+          conn.sequenceId = 0;
+        } else {
+          answerWith(table);
+        }
+        return;
+      }
       if (sql.trim().toLowerCase() !== 'select 1') {
         conn.writeError({
-          message: `the fake runs only select 1, not: ${sql}`,
+          message: `the fake does not run: ${sql}`,
           code: ER_PARSE_ERROR,
         });
         conn.sequenceId = 0;
@@ -151,7 +266,13 @@ export async function startFakeMysql(): Promise<FakeMysql> {
       conn.writeTextRow([1]);
       conn.writeEof();
       conn.sequenceId = 0;
-    });
+    };
+    conn.on('query', answer);
+    // `mysql2`'s server half hands a text statement that starts with SET to
+    // `stmt_prepare`, not `query`. A real prepare (COM_STMT_PREPARE) lands
+    // here too, and the fake refuses it as it refuses any statement it does
+    // not run.
+    conn.on('stmt_prepare', answer);
   });
 
   const net = (server as unknown as { _server: NetServer })._server;
@@ -165,6 +286,9 @@ export async function startFakeMysql(): Promise<FakeMysql> {
     host: '127.0.0.1',
     port: address.port,
     queries,
+    put: (name, table) => {
+      tables.set(name, table);
+    },
     close: () =>
       new Promise<void>((resolve) => {
         net.close(() => resolve());

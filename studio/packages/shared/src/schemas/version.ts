@@ -775,7 +775,12 @@
 // for `postgres`. No activity lists it yet; a pre-S4a build refuses the unknown
 // kind at the connection schema, so such a connection is refused at import
 // rather than half-loaded.
-export const CATALOG_VERSION = 92;
+// BUMP 92→93 for #1406 OR15 S4b: `mysql` joins `copy.connectionKinds`,
+// `lookup.connectionKinds` and `get_metadata.connectionKinds`, and `table` and
+// `query` datasets may live on it. A pre-S4b build refuses a Copy, Lookup or Get
+// metadata bound to a mysql connection at the catalog's connection-kind check,
+// so such a pipeline is refused at import rather than half-loaded.
+export const CATALOG_VERSION = 93;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

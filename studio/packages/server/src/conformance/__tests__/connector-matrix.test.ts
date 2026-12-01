@@ -202,11 +202,23 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
   },
   // #1404 S5a — against the in-process fake GCS (`fake-gcs.ts`), which checks
   // the signed sign-in; `gcs.test.ts` has the live emulator block.
-  // #1406 OR15 S4a — the probe alone, against the in-process fake MySQL
-  // (`fake-mysql.ts`); the connection moves no data yet.
+  // #1406 OR15 S4a — against the in-process fake MySQL (`fake-mysql.ts`).
+  // S4b — a table and query source: Copy, Lookup, Get metadata, Preview and
+  // Import schema. Not a sink, and no Script, until their slices.
   mysql: {
     'probe:draft': { probe: 'draft', probed: 'liveness' },
     'probe:saved': { probe: 'saved', probed: 'liveness' },
+    'activity:get_metadata': { run: 'get_metadata', check: (o) => expect(o['exists']).toBe(true) },
+    'activity:copy': {
+      run: 'copy',
+      check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
+    },
+    'activity:lookup': {
+      run: 'lookup',
+      check: (o) => expect(o['firstRow']).toMatchObject({ id: 1, name: 'Zoë' }),
+    },
+    'dataset:preview': { dataset: 'preview' },
+    'dataset:schema': { dataset: 'schema' },
   },
   gcs: {
     'probe:draft': { probe: 'draft', probed: 'liveness' },
