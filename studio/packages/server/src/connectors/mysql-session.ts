@@ -41,6 +41,9 @@ export interface MysqlQueryResult {
   readonly rows: Record<string, unknown>[];
   readonly fields: readonly string[];
   readonly affectedRows?: number;
+  /** The server's info text for the statement, where it sent one: for a
+   * multi-row INSERT, `Records: N  Duplicates: D  Warnings: W`. */
+  readonly info?: string;
 }
 
 /** A value bound to a `?` placeholder. */
@@ -168,13 +171,16 @@ export const defaultMysqlClientFactory: MysqlClientFactory = async (options) => 
             reject(err);
             return;
           }
-          const affected = Array.isArray(rows)
-            ? undefined
-            : (rows as { affectedRows?: unknown } | null)?.affectedRows;
+          const header = Array.isArray(rows)
+            ? null
+            : (rows as { affectedRows?: unknown; info?: unknown } | null);
+          const affected = header?.affectedRows;
+          const info = header?.info;
           resolve({
             rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
             fields: Array.isArray(fields) ? fields.map((f: { name: string }) => f.name) : [],
             ...(typeof affected === 'number' ? { affectedRows: affected } : {}),
+            ...(typeof info === 'string' && info !== '' ? { info } : {}),
           });
         };
         if (values === undefined || values.length === 0) {
