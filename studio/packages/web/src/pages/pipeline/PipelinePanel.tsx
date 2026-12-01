@@ -1,4 +1,4 @@
-import { useStore } from 'zustand';
+import { usePipelineContract } from './canvasSelectors';
 import { createCanvasStore } from './canvasStore';
 import { PipelineGeneral } from './PipelineGeneral';
 import { ContractSection, OutputRow, ParamRow, VariableRow } from './ContractEditor';
@@ -30,9 +30,7 @@ export function PipelinePanel({
   tab?: PipelineTab;
   onTab?: (tab: PipelineTab) => void;
 }) {
-  const params = useStore(store, (s) => s.params);
-  const outputs = useStore(store, (s) => s.outputs);
-  const variables = useStore(store, (s) => s.variables);
+  const { params, outputs, variables } = usePipelineContract(store);
 
   return (
     <section className="property-panel" aria-label="Properties">

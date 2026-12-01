@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import {
   memo,
   useCallback,
@@ -666,20 +667,23 @@ export function FlowCanvas({
   // joins one, a dropped new one). Under the app's `ConfirmHost` the host draws
   // the dialog and `confirmDialog` is null; rendered alone, the canvas draws it.
   const [confirm, confirmDialog] = useConfirm();
-  const nodes = useStore(store, (s) => s.nodes);
+  // #1411 OR20 — the three doc arrays the canvas draws, through one shallow
+  // pick: one subscription and one consistent snapshot.
+  const { nodes, edges, containers } = useStore(
+    store,
+    useShallow((s) => ({ nodes: s.nodes, edges: s.edges, containers: s.containers })),
+  );
   const datasetName = useMemo(() => datasetNameLookup(datasets), [datasets]);
-  const edges = useStore(store, (s) => s.edges);
   const selected = useStore(store, (s) => s.selected);
   const minimapHidden = useStore(uiStore, (s) => s.minimapHidden);
   const setMinimapHidden = useStore(uiStore, (s) => s.setMinimapHidden);
-  // #746 — the containers, straight off the store. This used to select `loaded`
+  // #746 — the containers (picked above), straight off the store. This used to select `loaded`
   // WHOLE and reach into it, because `s.loaded?.containers ?? []` allocates a
   // fresh array on every store read and zustand compares selector results with
   // `Object.is` — a new reference every time is a re-render loop, not a memo.
   // `containers` is now a stable field the store copy-on-writes, so it can be
   // selected directly, and this component no longer re-renders on a `rebaseLoaded`
   // that changes nothing it draws.
-  const containers = useStore(store, (s) => s.containers);
   /** #1420 — where each palette-authored empty box was put (`containerRects`). */
   const containerAnchors = useStore(store, (s) => s.containerAnchors);
 

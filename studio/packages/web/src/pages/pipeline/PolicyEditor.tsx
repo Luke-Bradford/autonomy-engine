@@ -1,5 +1,4 @@
-import { useMemo } from 'react';
-import { useStore } from 'zustand';
+import { useDeferredValue, useMemo } from 'react';
 import {
   DEFAULT_RETRY_INTERVAL_SECONDS,
   MAX_RETRY_INTERVAL_SECONDS,
@@ -17,6 +16,7 @@ import {
   parseWholeNumber,
 } from '../triggers/formFields';
 import { DraftNumberField } from './DraftNumberField';
+import { useCanvasGraph } from './canvasSelectors';
 import { DURATION_UNIT } from '../../lib/form/unit';
 import { enclosingContainers, nodePolicyIssues, policyIssues, validateCanvas } from './canvasDoc';
 import type { createCanvasStore } from './canvasStore';
@@ -58,31 +58,29 @@ export function PolicyEditor({
   store: ReturnType<typeof createCanvasStore>;
   nodeId: string;
 }) {
-  const nodes = useStore(store, (s) => s.nodes);
-  const edges = useStore(store, (s) => s.edges);
-  const containers = useStore(store, (s) => s.containers);
-  const params = useStore(store, (s) => s.params);
-  const variables = useStore(store, (s) => s.variables);
-  const globals = useStore(store, (s) => s.globals);
-  const node = nodes.find((n) => n.id === nodeId);
+  const graph = useCanvasGraph(store);
+  // #1411 OR20 — the fields read the LIVE node; the issues read a deferred copy
+  // of the graph, as the editor's own validation does (`PipelineCanvas`), so a
+  // keystroke here paints before the whole-doc validation re-runs.
+  const checked = useDeferredValue(graph);
+  const node = graph.nodes.find((n) => n.id === nodeId);
   const policy = node?.policy;
   const timesOut = node !== undefined && timeoutApplies(node);
 
   // Filtered BEFORE `readableIssue`: the filter reads the validators' quoted ids,
   // which the rewrite replaces with names. Memoised because it re-runs the whole
   // doc validator, as `ContainerPanel`'s `blocked` does.
-  const issues = useMemo(
-    () =>
-      nodePolicyIssues(
-        [
-          ...validateCanvas(nodes, edges, containers, params, variables, globals),
-          ...policyIssues(nodes),
-        ],
-        nodeId,
-        enclosingContainers(nodeId, containers),
-      ).map((issue) => readableIssue(issue, nodes, edges, containers)),
-    [nodes, edges, containers, params, variables, globals, nodeId],
-  );
+  const issues = useMemo(() => {
+    const { nodes, edges, containers, params, variables, globals } = checked;
+    return nodePolicyIssues(
+      [
+        ...validateCanvas(nodes, edges, containers, params, variables, globals),
+        ...policyIssues(nodes),
+      ],
+      nodeId,
+      enclosingContainers(nodeId, containers),
+    ).map((issue) => readableIssue(issue, nodes, edges, containers));
+  }, [checked, nodeId]);
 
   // #1694 OR42 item 5 — the numbers' errors share one reserved line under the
   // fields, so the rows keep the dock's rhythm.

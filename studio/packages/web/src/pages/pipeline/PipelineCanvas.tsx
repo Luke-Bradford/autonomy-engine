@@ -1,3 +1,4 @@
+import { useCanvasGraph, usePipelineContract, usePipelineGeneral } from './canvasSelectors';
 import { CANVAS_NOTICE_MS } from './canvasNotice';
 import { PropertyDock } from './PropertyDock';
 import { ArchivedNotice, SaveConflictNotice } from './EditorNotices';
@@ -867,15 +868,9 @@ export function PipelineCanvas({
   }, [refreshGlobals, refreshWorkspaceSettings, guardedFocusLoad, pipelineId, versions]);
   useRefreshOnFocus(refreshOnFocus);
 
-  const nodes = useStore(store, (s) => s.nodes);
-  const edges = useStore(store, (s) => s.edges);
-  const containers = useStore(store, (s) => s.containers);
-  const params = useStore(store, (s) => s.params);
-  const variables = useStore(store, (s) => s.variables);
-  const globals = useStore(store, (s) => s.globals);
-  const outputs = useStore(store, (s) => s.outputs);
-  const description = useStore(store, (s) => s.description);
-  const annotations = useStore(store, (s) => s.annotations);
+  const { nodes, edges, containers, params, variables, globals } = useCanvasGraph(store);
+  const { outputs } = usePipelineContract(store);
+  const { description, annotations } = usePipelineGeneral(store);
   const loaded = useStore(store, (s) => s.loaded);
 
   /**

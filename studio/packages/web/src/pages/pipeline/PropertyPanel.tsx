@@ -13,6 +13,18 @@ import { createCanvasStore, singleSelection } from './canvasStore';
 import { ContainerPanel } from './ContainerPanel';
 import { containerLabels } from './containerRules';
 import { uiStore } from '../../stores/uiStore';
+import { selectGraph, type CanvasGraph } from './canvasSelectors';
+import { useShallow } from 'zustand/react/shallow';
+
+/** The graph as the panel reads it while no edge or container is selected. */
+const NO_GRAPH: CanvasGraph = {
+  nodes: [],
+  edges: [],
+  containers: [],
+  params: [],
+  variables: [],
+  globals: [],
+};
 
 /** Edits the currently-selected node, edge or container; empty when nothing is. */
 export function PropertyPanel({
@@ -31,12 +43,21 @@ export function PropertyPanel({
   onConnectionColumn: (request: ConnectionColumnRequest, opener: HTMLElement) => void;
 }) {
   const selection = useStore(store, (s) => s.selected);
-  const nodes = useStore(store, (s) => s.nodes);
-  const edges = useStore(store, (s) => s.edges);
-  const containers = useStore(store, (s) => s.containers);
-  const params = useStore(store, (s) => s.params);
-  const variables = useStore(store, (s) => s.variables);
-  const globals = useStore(store, (s) => s.globals);
+  // #1411 OR20 — subscribe to what the panel on show reads, and no more. With
+  // nothing selected, or one activity, the panel no longer re-renders on every
+  // edit anywhere in the graph: an activity is read alone (its object keeps its
+  // identity while it is unchanged), and the whole graph is read only for an
+  // edge or a container, whose panels take it.
+  const one = singleSelection(selection);
+  const node = useStore(store, (s) =>
+    one?.kind === 'node' ? s.nodes.find((n) => n.id === one.id) : undefined,
+  );
+  const { nodes, edges, containers, params, variables, globals } = useStore(
+    store,
+    useShallow((s) =>
+      one?.kind === 'edge' || one?.kind === 'container' ? selectGraph(s) : NO_GRAPH,
+    ),
+  );
   // #852 / #844 — the dock's tab choices live HERE, above the panels, because
   // `NodePanel` is keyed per node: selecting another activity remounts it, and
   // the operator should land on the tab they were using, as ADF does. #1475 —
@@ -113,7 +134,6 @@ export function PropertyPanel({
     );
   }
 
-  const node = nodes.find((n) => n.id === selected.id);
   if (!node) return pipelinePanel;
   return (
     <NodePanel
