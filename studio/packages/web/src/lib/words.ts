@@ -27,6 +27,8 @@ export const PROPER_NAMES: readonly string[] = [
   'Excel',
   'ForEach',
   'Google',
+  'MariaDB',
+  'MySQL',
   'Ollama',
   'OpenAI',
   'PostgreSQL',

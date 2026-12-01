@@ -51,6 +51,7 @@ test.describe('#1477 the connection kind gallery', () => {
       tiles: [
         'SQLite',
         'PostgreSQL',
+        'MySQL',
         'File system',
         'Amazon S3',
         'Azure Blob storage',
@@ -80,7 +81,11 @@ test.describe('#1477 the connection kind gallery', () => {
     await search.fill('post');
     await expect(gallery(page).locator('.kind-gallery__tile')).toHaveText(['PostgreSQL']);
     await search.fill('database');
-    await expect(gallery(page).locator('.kind-gallery__tile')).toHaveText(['SQLite', 'PostgreSQL']);
+    await expect(gallery(page).locator('.kind-gallery__tile')).toHaveText([
+      'SQLite',
+      'PostgreSQL',
+      'MySQL',
+    ]);
     await search.fill('zzz');
     await expect(gallery(page).getByText('No connection kinds match')).toBeVisible();
     await expect(gallery(page).locator('.kind-gallery__tile')).toHaveCount(0);

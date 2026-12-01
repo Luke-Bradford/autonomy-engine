@@ -79,6 +79,14 @@ export const DEFAULT_POSTGRES_CONNECT_TIMEOUT_MS = 10_000;
  * each — no cap at all on either side. */
 export const DEFAULT_POSTGRES_STATEMENT_TIMEOUT_MS = 30_000;
 
+/** #1406 OR15 S4a — MySQL's default port, applied when `config.port` is absent. */
+export const DEFAULT_MYSQL_PORT = 3306;
+/** Applied when a `mysql` connection's `connectTimeoutMs` is absent. */
+export const DEFAULT_MYSQL_CONNECT_TIMEOUT_MS = 10_000;
+/** Applied when a `mysql` connection's `statementTimeoutMs` is absent: the
+ * client-side cap on one statement. `mysql2` sets none by default. */
+export const DEFAULT_MYSQL_STATEMENT_TIMEOUT_MS = 30_000;
+
 /** #1404 — applied when an `s3` connection's `timeoutMs` is absent: the wait
  * for a response's HEADERS. A body streams for as long as it has bytes. */
 export const DEFAULT_S3_TIMEOUT_MS = 30_000;
@@ -360,6 +368,57 @@ export const postgresConnectionConfigSchema = z.object({
     description:
       'Lets a Copy write rows here and run its Pre-copy script, which may be any SQL its statement allow-list admits. Unticked, it only reads.',
   }),
+});
+
+/**
+ * #1406 OR15 S4a — the Connection-level (non-secret) config for a `mysql`
+ * STORE connection. The password is the connection secret, as `postgres`'s is.
+ *
+ * The field names are `postgres`'s on purpose: the connections form carries
+ * same-named fields across a kind change, and host, database, user, TLS mode,
+ * and the two timeouts are the same questions for either server. `sslmode` takes the same three values, which MySQL calls
+ * DISABLED, REQUIRED and VERIFY_IDENTITY.
+ *
+ * Every identity field is required. `mysql2` does not read the environment the
+ * way `pg` does, but a connection that names no host would still go to
+ * `localhost`, which the operator never chose.
+ */
+export const mysqlConnectionConfigSchema = z.object({
+  host: presented(singleLine(z.string()).min(1, 'a mysql connection needs a host'), {
+    title: 'Host',
+  }),
+  port: presented(z.number().int().min(1).max(65535).optional(), {
+    title: 'Port',
+    description: defaultNote(DEFAULT_MYSQL_PORT),
+  }),
+  database: presented(singleLine(z.string()).min(1, 'a mysql connection needs a database'), {
+    title: 'Database',
+  }),
+  user: presented(singleLine(z.string()).min(1, 'a mysql connection needs a user'), {
+    title: 'User',
+  }),
+  sslmode: presented(PostgresSslModeSchema, {
+    title: 'TLS mode',
+    description: 'Disable sends in plaintext; Verify full checks the certificate and host name.',
+    options: optionTitles(PostgresSslModeSchema, {
+      disable: 'Disable',
+      require: 'Require',
+      'verify-full': 'Verify full',
+    }),
+  }),
+  connectTimeoutMs: presented(timeoutMsSchema(), {
+    title: 'Connect timeout',
+    unit: 'ms',
+    description: defaultNote(DEFAULT_MYSQL_CONNECT_TIMEOUT_MS, 'ms'),
+  }),
+  statementTimeoutMs: presented(timeoutMsSchema(), {
+    title: 'Statement timeout',
+    unit: 'ms',
+    description: defaultNote(DEFAULT_MYSQL_STATEMENT_TIMEOUT_MS, 'ms'),
+  }),
+  // No `writable` yet: nothing writes to a mysql store, so a box to allow it
+  // would promise something the connection cannot do. The writer slice adds it,
+  // as postgres's did.
 });
 
 /**
@@ -902,6 +961,7 @@ export const CONNECTION_CONFIG_SCHEMAS: Record<ConnectionKind, z.ZodObject> = {
   s3: s3ConnectionConfigSchema,
   azure_blob: azureBlobConnectionConfigSchema,
   gcs: gcsConnectionConfigSchema,
+  mysql: mysqlConnectionConfigSchema,
 };
 
 /**
@@ -932,6 +992,7 @@ export const CONNECTION_SECRET_USE: Record<ConnectionKind, string> = {
   azure_blob:
     'The storage account key (Account key), the SAS token without its leading ? (SAS token), or the client secret (Service principal). Required.',
   gcs: "A service account's JSON key file, whole. Its private key signs in to Google and never leaves the server. Required.",
+  mysql: 'The password for `user`, sent when the connection is opened. Required.',
 };
 
 /**
@@ -1037,6 +1098,11 @@ export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, read
   // is the confinement. An overridable `endpoint` would send the bearer token
   // to a server the owner never named.
   gcs: ['bucket', 'prefix', 'endpoint', 'writable'],
+  // #1406 OR15 S4a — postgres's rule, for postgres's reasons: an overridable
+  // host or port would send the password to a server the owner never named,
+  // and an overridable `sslmode` could turn TLS off. `writable` is closed
+  // before the writer exists, on `sqlite`'s argument above.
+  mysql: ['host', 'port', 'database', 'user', 'sslmode', 'writable'],
 };
 
 /** Whether `key` is a security-boundary config key that no per-dispatch

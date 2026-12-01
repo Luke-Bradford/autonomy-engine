@@ -50,7 +50,8 @@ export function connectionLocation(c: {
     return typeof value === 'string' && value !== '' ? value : undefined;
   };
   switch (c.kind) {
-    case 'postgres': {
+    case 'postgres':
+    case 'mysql': {
       const host = text('host');
       if (host === undefined) return undefined;
       const port = c.config.port;

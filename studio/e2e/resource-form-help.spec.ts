@@ -44,6 +44,9 @@ const CONNECTION_HELP_LIMITS: Record<string, number> = {
   s3: 13,
   azure_blob: 14,
   gcs: 10,
+  // #1406 OR15 S4a, measured: Port, TLS mode and the two timeouts beside the
+  // six every form has. One fewer than postgres: no Allow writes yet.
+  mysql: 10,
 };
 
 /**

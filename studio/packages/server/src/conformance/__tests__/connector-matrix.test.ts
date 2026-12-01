@@ -27,6 +27,7 @@ import {
 } from '../bench.js';
 import { requiredConnectorCells, type Capability } from '../connector-cells.js';
 import { FAKE_AZURE_BLOB_KEY } from '../fake-azure-blob.js';
+import { FAKE_MYSQL_PASSWORD } from '../fake-mysql.js';
 import { FAKE_S3_CREDENTIALS } from '../fake-s3.js';
 import { FIXTURE_COMPLETION } from '../fixture-server.js';
 import { onlyOutputs, type RunResult } from '../harness.js';
@@ -201,6 +202,12 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
   },
   // #1404 S5a — against the in-process fake GCS (`fake-gcs.ts`), which checks
   // the signed sign-in; `gcs.test.ts` has the live emulator block.
+  // #1406 OR15 S4a — the probe alone, against the in-process fake MySQL
+  // (`fake-mysql.ts`); the connection moves no data yet.
+  mysql: {
+    'probe:draft': { probe: 'draft', probed: 'liveness' },
+    'probe:saved': { probe: 'saved', probed: 'liveness' },
+  },
   gcs: {
     'probe:draft': { probe: 'draft', probed: 'liveness' },
     'probe:saved': { probe: 'saved', probed: 'liveness' },
@@ -335,7 +342,9 @@ async function savedConfig(
             ? FAKE_AZURE_BLOB_KEY
             : body.kind === 'gcs'
               ? (await benchGcs()).keyFile()
-              : undefined;
+              : body.kind === 'mysql'
+                ? FAKE_MYSQL_PASSWORD
+                : undefined;
   return { config: body.config, ...(secret === undefined ? {} : { secret }) };
 }
 

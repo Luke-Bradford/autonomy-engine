@@ -13,6 +13,12 @@ describe('connectionLocation', () => {
       }),
     ).toBe('db.internal:6432/sales');
     expect(
+      connectionLocation({
+        kind: 'mysql',
+        config: { host: 'db.internal', port: 3307, database: 'sales' },
+      }),
+    ).toBe('db.internal:3307/sales');
+    expect(
       connectionLocation({ kind: 'sqlite', config: { roots: ['/srv'], path: '/srv/w.sqlite' } }),
     ).toBe('/srv/w.sqlite');
     expect(connectionLocation({ kind: 'fs', config: { roots: ['/in', '/out'] } })).toBe(

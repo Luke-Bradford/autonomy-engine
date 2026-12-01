@@ -16,13 +16,13 @@ describe('connectionKindGroups (#1477)', () => {
       'HTTP/API',
       'AI',
     ]);
-    expect(kindsOf('')).toHaveLength(11);
+    expect(kindsOf('')).toHaveLength(12);
   });
 
   it('matches the label, the kind id and the group label; trimmed, any case', () => {
     expect(kindsOf('  POST ')).toEqual(['postgres']);
     expect(kindsOf('agent_cli')).toEqual(['agent_cli']);
-    expect(kindsOf('database')).toEqual(['sqlite', 'postgres']);
+    expect(kindsOf('database')).toEqual(['sqlite', 'postgres', 'mysql']);
   });
 
   it('does not match on description prose, and drops empty groups', () => {

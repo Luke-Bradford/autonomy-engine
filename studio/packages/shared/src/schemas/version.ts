@@ -771,7 +771,11 @@
 // `lookup` gain it in `connectionKinds` (their source stores), for `delimited`
 // datasets on it. A pre-S5a build refuses the unknown kind at the connection
 // schema, so such a pipeline is refused at import rather than half-loaded.
-export const CATALOG_VERSION = 91;
+// BUMP 91→92 for #1406 OR15 S4a: the `mysql` connection kind, as bump 25 did
+// for `postgres`. No activity lists it yet; a pre-S4a build refuses the unknown
+// kind at the connection schema, so such a connection is refused at import
+// rather than half-loaded.
+export const CATALOG_VERSION = 92;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
