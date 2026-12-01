@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { viewportSettled } from './support/canvasGraph';
 import { openSeededCanvas } from './support/seedDoc';
 import { properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * U21 (#935) — duplicating a CONTAINER, body and all.
@@ -99,7 +100,7 @@ test.describe('duplicate a container (U21)', () => {
     // naming the original loop's child is refused here.
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as SavedVersion[];
     const latest = versions.reduce((p, q) => (p.version > q.version ? p : q));

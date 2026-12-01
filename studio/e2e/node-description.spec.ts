@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { activityRowById, properties } from './support/panels';
 import { fireAndSettle, nodeById, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C0b (catalogue spec §3) — an activity's Description: authored on
@@ -48,7 +49,7 @@ test('a description typed on the General tab survives a save and reload, and is 
 
   await page.getByRole('button', { name: 'Save version' }).click();
   await expect(page.locator('.notice')).toHaveText('Saved v2.');
-  const res = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+  const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
   const items = (await res.json()) as { version: number; nodes: { description?: string }[] }[];
   const latest = items.reduce((a, b) => (a.version > b.version ? a : b));
   expect(latest.nodes[0]?.description).toBe(TEXT);
@@ -67,7 +68,7 @@ test('a description typed on the General tab survives a save and reload, and is 
   await page.getByRole('button', { name: 'Save version' }).click();
   await expect(page.locator('.notice')).toHaveText('Saved v3.');
   const after = (await (
-    await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`)
+    await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`)
   ).json()) as { version: number; nodes: Record<string, unknown>[] }[];
   const v3 = after.reduce((a, b) => (a.version > b.version ? a : b));
   expect('description' in v3.nodes[0]!).toBe(false);

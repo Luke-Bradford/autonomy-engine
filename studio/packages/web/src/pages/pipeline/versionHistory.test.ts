@@ -23,6 +23,7 @@ import {
   restoreRefusal,
   saveAnywayLabel,
   type PublishCheck,
+  versionSummaryOf,
 } from './versionHistory';
 
 function version(overrides: Partial<PipelineVersion> = {}): PipelineVersion {
@@ -43,6 +44,11 @@ function version(overrides: Partial<PipelineVersion> = {}): PipelineVersion {
     createdAt: 1,
     ...overrides,
   });
+}
+
+/** #1410 OR19 — the version list carries summaries, not docs. */
+function summary(overrides: Partial<PipelineVersion> = {}) {
+  return versionSummaryOf(version(overrides));
 }
 
 describe('mergeVersionLists (#1502)', () => {
@@ -96,9 +102,9 @@ describe('historyEntries', () => {
   it('is newest-first, and marks the head and the version the canvas is on', () => {
     const entries = historyEntries(
       [
-        version({ id: 'plv_1', version: 1, createdAt: 100 }),
-        version({ id: 'plv_3', version: 3, createdAt: 300 }),
-        version({ id: 'plv_2', version: 2, createdAt: 200 }),
+        summary({ id: 'plv_1', version: 1, createdAt: 100 }),
+        summary({ id: 'plv_3', version: 3, createdAt: 300 }),
+        summary({ id: 'plv_2', version: 2, createdAt: 200 }),
       ],
       2,
       null,
@@ -112,8 +118,8 @@ describe('historyEntries', () => {
   it('counts each version by its own doc, not by the head', () => {
     const [head, older] = historyEntries(
       [
-        version({ version: 1, nodes: [], edges: [] }),
-        version({
+        summary({ version: 1, nodes: [], edges: [] }),
+        summary({
           version: 2,
           containers: [{ id: 'c_1', kind: 'loop', children: ['n_a'] }],
           params: [{ name: 'p', type: 'string', required: false }],
@@ -140,16 +146,16 @@ describe('historyEntries', () => {
   });
 
   it('marks nothing current when the canvas is on no version (a new pipeline)', () => {
-    const entries = historyEntries([version({ version: 1 })], null, null);
+    const entries = historyEntries([summary({ version: 1 })], null, null);
     expect(entries.map((e) => e.isCurrent)).toEqual([false]);
   });
 
   it('marks the ACTIVE version by id, independently of head and current (#979)', () => {
     const entries = historyEntries(
       [
-        version({ id: 'plv_1', version: 1 }),
-        version({ id: 'plv_2', version: 2 }),
-        version({ id: 'plv_3', version: 3 }),
+        summary({ id: 'plv_1', version: 1 }),
+        summary({ id: 'plv_2', version: 2 }),
+        summary({ id: 'plv_3', version: 3 }),
       ],
       3,
       'plv_1',
@@ -162,7 +168,7 @@ describe('historyEntries', () => {
   });
 
   it('marks nothing active when the pointer is unread, exactly as when nothing is published', () => {
-    const vs = [version({ id: 'plv_1', version: 1 })];
+    const vs = [summary({ id: 'plv_1', version: 1 })];
     expect(historyEntries(vs, 1, undefined).map((e) => e.isActive)).toEqual([false]);
     expect(historyEntries(vs, 1, null).map((e) => e.isActive)).toEqual([false]);
   });

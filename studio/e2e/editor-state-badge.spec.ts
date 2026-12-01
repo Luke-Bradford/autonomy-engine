@@ -149,7 +149,8 @@ test('a version saved elsewhere reaches the badge and the history on focus', asy
   const versionsList = new RegExp(`/api/pipelines/${pipelineId}/versions(\\?|$)`);
   const openRead = page.waitForRequest((r) => versionsList.test(r.url()) && r.method() === 'GET');
   await page.goto(`/#/author/pipelines/${encodeURIComponent(pipelineId)}`);
-  expect(new URL((await openRead).url()).search).toBe('');
+  // #1410 OR19 — the list is paged; the open-time read asks from the start.
+  expect(new URL((await openRead).url()).search).toBe('?limit=100');
   await publishRead;
   await fluentRootReady(page);
   await expect(nodeById(page, 'n_b')).toBeVisible();
@@ -173,8 +174,10 @@ test('a version saved elsewhere reaches the badge and the history on focus', asy
   );
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const delta = await reread;
-  expect(new URL(delta.url()).search).toBe('?after=1');
-  expect(((await delta.json()) as { version: number }[]).map((v) => v.version)).toEqual([2]);
+  expect(new URL(delta.url()).search).toBe('?after=1&limit=100');
+  expect(
+    ((await delta.json()) as { items: { version: number }[] }).items.map((v) => v.version),
+  ).toEqual([2]);
   await expect(part(page, 'editing')).toHaveText(/^v1 · v2 is newer/);
   await expect(part(page, 'editing')).toHaveAttribute('data-tone', 'warning');
   await expect(history.getByRole('button', { name: /^v2\b/ })).toContainText('Latest');

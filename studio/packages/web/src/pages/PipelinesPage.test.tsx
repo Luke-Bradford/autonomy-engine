@@ -5,7 +5,7 @@ import {
   computeRunCost,
   type Pipeline,
   type PipelineSummary,
-  type PipelineVersion,
+  type PipelineVersionHistoryItem,
 } from '@autonomy-studio/shared';
 import { PipelinesPage } from './PipelinesPage';
 import { ApiError } from '../api/client';
@@ -555,15 +555,19 @@ describe('PipelinesPage', () => {
         pipelineId: 'pl_1',
         resourceId: 'res_pl1',
         version: 2,
-        nodes: [],
-        edges: [],
-        containers: [],
+        nodeCount: 0,
+        edgeCount: 0,
+        containerCount: 0,
         params: [{ name: 'region', type: 'string', required: false, default: 'eu' }],
-        outputs: [],
-        catalogVersion: 1,
+        outputCount: 0,
         createdAt: 0,
-      } as unknown as PipelineVersion;
-      const v1 = { ...v2, id: 'pv_1', version: 1, params: [] } as unknown as PipelineVersion;
+      } as unknown as PipelineVersionHistoryItem;
+      const v1 = {
+        ...v2,
+        id: 'pv_1',
+        version: 1,
+        params: [],
+      } as unknown as PipelineVersionHistoryItem;
       const seedRan = () => {
         listMock.mockResolvedValue([pipeline({ name: 'Nightly' })]);
         summariesMock.mockResolvedValue([
@@ -825,7 +829,7 @@ describe('PipelinesPage', () => {
           await user.click(drawer.getByRole('button', { name: 'Duplicate' }));
           await waitFor(() => expect(duplicateMock).toHaveBeenCalledTimes(1));
           expect(duplicateMock.mock.calls[0]![1]).toBe('Restored');
-          expect(duplicateMock.mock.calls[0]![2]).toBe(v1);
+          expect(duplicateMock.mock.calls[0]![2]).toBe(1);
         });
 
         it('Clone from version… starts on the version below the head, focused', async () => {
@@ -839,7 +843,7 @@ describe('PipelinesPage', () => {
           await drawer.findByRole('option', { name: 'Latest (v2)' });
           await user.click(drawer.getByRole('button', { name: 'Clone' }));
           await waitFor(() => expect(duplicateMock).toHaveBeenCalledTimes(1));
-          expect(duplicateMock.mock.calls[0]![2]).toBe(v1);
+          expect(duplicateMock.mock.calls[0]![2]).toBe(1);
         });
 
         it('offers Clone from version… only once there is a version to go back to', async () => {
@@ -900,11 +904,11 @@ describe('PipelinesPage', () => {
           await user.selectOptions(drawer.getByRole('combobox', { name: 'Version' }), 'v1');
           await user.click(drawer.getByRole('button', { name: 'Duplicate' }));
           await waitFor(() => expect(duplicateMock).toHaveBeenCalledTimes(1));
-          expect(duplicateMock.mock.calls[0]![2]).toBe(v1);
+          expect(duplicateMock.mock.calls[0]![2]).toBe(1);
         });
 
         it('waits for the list before copying a chosen version', async () => {
-          let answer!: (v: PipelineVersion[]) => void;
+          let answer!: (v: PipelineVersionHistoryItem[]) => void;
           versionsMock.mockReturnValue(new Promise((r) => (answer = r)));
           const user = userEvent.setup();
           renderPage();

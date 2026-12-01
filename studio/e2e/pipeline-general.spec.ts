@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fireAndSettle, openSeededCanvas, seedVersion } from './support/seedDoc';
+import { versionDocs } from './support/versions';
 
 /**
  * #1 F8a — a pipeline's description and annotations, authored on the dock's
@@ -18,7 +19,7 @@ async function openGeneral(page: Page) {
 }
 
 async function latestVersion(page: Page, id: string) {
-  const versions = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+  const versions = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
   expect(versions.status()).toBe(200);
   const items = (await versions.json()) as {
     version: number;

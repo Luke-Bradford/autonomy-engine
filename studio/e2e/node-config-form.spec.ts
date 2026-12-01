@@ -4,6 +4,7 @@ import { canvasNodes } from './support/canvasGraph';
 import { nodeById, openSeededCanvas } from './support/seedDoc';
 import { seedConnection } from './support/seedResources';
 import { properties, expectTabNames } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * U7 — authoring an activity's settings through NAMED controls.
@@ -34,7 +35,7 @@ import { properties, expectTabNames } from './support/panels';
  */
 /** The stored config of the seeded node, read back from the LATEST version. */
 async function persistedConfig(page: Page, pipelineId: string): Promise<Record<string, unknown>> {
-  const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+  const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
   expect(res.status()).toBe(200);
   const items = (await res.json()) as {
     version: number;

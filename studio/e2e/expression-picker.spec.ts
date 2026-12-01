@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { nodeById, openSeededCanvas } from './support/seedDoc';
 import { properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * U8a — the expression-insert flyout.
@@ -26,7 +27,7 @@ async function persistedConfig(
   pipelineId: string,
   nodeId: string,
 ): Promise<Record<string, unknown>> {
-  const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+  const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
   expect(res.status()).toBe(200);
   const items = (await res.json()) as {
     version: number;

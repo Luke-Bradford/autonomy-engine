@@ -13,6 +13,7 @@ import {
 } from './support/seedDoc';
 import { seedConnection } from './support/seedResources';
 import { fluentRootReady } from './support/theme';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C0d (catalogue spec §3; ADF "user properties") — user properties
@@ -72,7 +73,7 @@ test('user properties: authored on the General tab, resolved at run time, shown 
 
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     const latest = (
       (await res.json()) as { id: string; version: number; nodes: unknown[] }[]
     ).reduce((a, b) => (a.version > b.version ? a : b));
@@ -286,7 +287,7 @@ test('user properties: a ForEach takes them on its General tab and shows them on
   await section.getByLabel('User property 1 value').fill('each ${params.label}');
   await page.getByRole('button', { name: 'Save version' }).click();
   await expect(page.locator('.notice')).toHaveText('Saved v2.');
-  const res = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+  const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
   const items = (await res.json()) as {
     id: string;
     version: number;

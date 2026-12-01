@@ -3,6 +3,8 @@ import { DismissRegular } from '@fluentui/react-icons';
 import type { PipelineVersion } from '@autonomy-studio/shared';
 import { versionCodeText } from './pipelineCode';
 import { PipelineCodeDiff } from './PipelineCodeDiff';
+import type { VersionDocLoad } from './useVersionDocs';
+import { VersionDocPending } from './VersionDocPending';
 
 /**
  * #1573 OR38 S2 — the version history's "Compare with…": two saved versions
@@ -13,15 +15,17 @@ import { PipelineCodeDiff } from './PipelineCodeDiff';
 export function PipelineCompareColumn({
   older,
   newer,
+  onRetry,
   onClose,
 }: {
-  older: PipelineVersion;
-  newer: PipelineVersion;
+  /** #1410 OR19 — each side's doc, read when the comparison opens. */
+  older: { version: number; load: VersionDocLoad };
+  newer: { version: number; load: VersionDocLoad };
+  onRetry: (version: number) => void;
   onClose: () => void;
 }) {
-  const before = useMemo(() => versionCodeText(older), [older]);
-  const after = useMemo(() => versionCodeText(newer), [newer]);
   const title = `v${String(older.version)} and v${String(newer.version)}`;
+  const pending = [older, newer].find((side) => side.load.status !== 'ready');
   return (
     <section
       className="version-history pipeline-code"
@@ -40,10 +44,29 @@ export function PipelineCompareColumn({
           <DismissRegular aria-hidden="true" />
         </button>
       </div>
-      <PipelineCodeDiff
-        before={{ label: `v${String(older.version)}`, text: before }}
-        after={{ label: `v${String(newer.version)}`, text: after }}
-      />
+      {older.load.status === 'ready' && newer.load.status === 'ready' ? (
+        <CompareDiff older={older.load.doc} newer={newer.load.doc} />
+      ) : (
+        pending !== undefined &&
+        pending.load.status !== 'ready' && (
+          <VersionDocPending
+            version={pending.version}
+            load={pending.load}
+            onRetry={() => onRetry(pending.version)}
+          />
+        )
+      )}
     </section>
+  );
+}
+
+function CompareDiff({ older, newer }: { older: PipelineVersion; newer: PipelineVersion }) {
+  const before = useMemo(() => versionCodeText(older), [older]);
+  const after = useMemo(() => versionCodeText(newer), [newer]);
+  return (
+    <PipelineCodeDiff
+      before={{ label: `v${String(older.version)}`, text: before }}
+      after={{ label: `v${String(newer.version)}`, text: after }}
+    />
   );
 }

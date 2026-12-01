@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { canvasNodes, edgeGroup, viewportSettled } from './support/canvasGraph';
 import { openSeededCanvas } from './support/seedDoc';
 import { properties, nodeMenuAction } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * U21 — duplicating a node on the authoring canvas.
@@ -64,7 +65,7 @@ test.describe('duplicate a node (U21)', () => {
     // shows up.
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;

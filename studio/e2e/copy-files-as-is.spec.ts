@@ -15,6 +15,7 @@ import { addActivity, canvasNodes, fillSelectedNodeConfig } from './support/canv
 import { fireAndSettle, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { pickConnection, problemsToggle, properties } from './support/panels';
 import { seedConnection } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C1a — Copy · Files as-is (activity catalogue §4.1).
@@ -130,7 +131,7 @@ test.describe('#1600 C1a — Copy · Files as-is', () => {
 
       // The saved version carries the type the toggle wrote.
       const versions = await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json();
       const latest = (
         versions as { version: number; nodes: { type: string; config: object }[] }[]
@@ -289,7 +290,7 @@ test.describe('#1600 C1a — Copy · Files as-is', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as {
         id: string;
         version: number;

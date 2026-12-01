@@ -9,6 +9,7 @@ import {
   DebugRunRequestSchema,
   ManualRunRequestSchema,
   NewPipelineSchema,
+  PaginationQuerySchema,
   PipelineFolderSchema,
   PipelineSummariesResponseSchema,
   PipelineVersionStatesResponseSchema,
@@ -42,8 +43,10 @@ import {
   isDebugVersion,
   listPipelineVersionStates,
   listPipelineVersionSummaries,
+  decodeVersionCursor,
+  getLatestPipelineVersion,
   getSavedPipelineVersion,
-  listPipelineVersions,
+  listPipelineVersionHistoryPage,
   listPipelinesPage,
   restorePipeline,
   updatePipeline,
@@ -113,6 +116,9 @@ const ListVersionsQuerystringSchema = z.object({
     .transform(Number)
     .optional(),
 });
+
+/** #1410 OR19 — the `:v` of `GET .../versions/:v` that names the head. */
+const LATEST_VERSION_SEGMENT = 'latest';
 
 export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
   const { db } = fastify;
@@ -720,8 +726,16 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
       'pipeline',
       request.params.id,
     );
+    // #1410 OR19 — a bounded page of summaries, oldest first; a doc is read
+    // from `/versions/:v` when it is opened.
     const { after } = ListVersionsQuerystringSchema.parse(request.query);
-    return listPipelineVersions(db, pipeline.id, { after });
+    const { limit, cursor } = PaginationQuerySchema.parse(request.query);
+    const fromCursor = cursor === undefined ? 0 : decodeVersionCursor(cursor);
+    if (fromCursor === null) throw new BadRequestError('invalid cursor');
+    return listPipelineVersionHistoryPage(db, pipeline.id, {
+      limit,
+      afterVersion: Math.max(after ?? 0, fromCursor),
+    });
   });
 
   fastify.get<{ Params: { id: string; v: string } }>(
@@ -734,10 +748,15 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
         request.params.id,
       );
       const versionNumber = Number(request.params.v);
-      // #1410 OR19 — one row, not the whole history read to find it.
-      const version = Number.isInteger(versionNumber)
-        ? getSavedPipelineVersion(db, pipeline.id, versionNumber)
-        : null;
+      // #1410 OR19 — one row, not the whole history read to find it. `latest`
+      // is the head, for a reader that wants the newest doc without first
+      // listing the versions to learn its number.
+      const version =
+        request.params.v === LATEST_VERSION_SEGMENT
+          ? getLatestPipelineVersion(db, pipeline.id)
+          : Number.isInteger(versionNumber)
+            ? getSavedPipelineVersion(db, pipeline.id, versionNumber)
+            : null;
       if (!version) throw new NotFoundError('pipeline version', request.params.v);
       return version;
     },
