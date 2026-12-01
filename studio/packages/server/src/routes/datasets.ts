@@ -58,7 +58,7 @@ import { pageArgsFromQuery, requireOwned, requireOwnedConnection } from './util.
  * The client-facing write body: everything `NewDatasetSchema` needs EXCEPT
  * `ownerId`, which is stamped from `request.principal` and never client-supplied.
  */
-const DatasetWriteBodySchema = NewDatasetSchema.omit({
+export const DatasetWriteBodySchema = NewDatasetSchema.omit({
   ownerId: true,
   parameters: true,
 }).extend({
@@ -89,7 +89,7 @@ const DatasetWriteBodySchema = NewDatasetSchema.omit({
  * operator has not finished filling in, and the answer to it is a refusal
  * sentence in the panel, not a 400 the form has to special-case.
  */
-const DatasetSheetsBodySchema = z.object({
+export const DatasetSheetsBodySchema = z.object({
   connectionId: z.string().min(1),
   /**
    * `path` is NOT `.min(1)`: an empty box is the ordinary state of a form the
