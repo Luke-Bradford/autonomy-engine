@@ -79,15 +79,13 @@ export const FORM_SECTION_HINTS = {
   home: {
     recentRuns: 'The newest runs in this workspace, each opening on its activities and log.',
     // #1399 OR8 — the tiles, the pipelines list and the checklist.
-    runsToday:
-      'Runs that started in the last 24 hours, by how they stand now. Each opens the Runs list on them.',
-    attention:
-      'Pipelines whose latest run failed or was interrupted. A newer run that succeeds clears one.',
+    runsToday: 'Runs that started in the last 24 hours, by how each stands now.',
+    attention: 'Pipelines whose latest run failed or was interrupted, until a newer run succeeds.',
     nextFires: 'The next schedule and tumbling-window fires, soonest first.',
-    quota: 'How much of each AI account’s usage window is spent. Read when this page opens.',
+    quota: 'How much of each AI account’s usage window is spent, read when this page opens.',
     recentPipelines: 'The pipelines changed most recently, by a save or a rename.',
     getStarted:
-      'The four steps to a first scheduled pipeline. Each links to its part of the guide.',
+      'The four steps to a first scheduled pipeline, each linking to its part of the guide.',
     goTo: 'Shortcuts to the other hubs, which the rail also reaches.',
   },
   // #1594 OR40 S6d — a Manage list's Import section.
