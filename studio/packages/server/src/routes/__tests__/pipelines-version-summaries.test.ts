@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { CATALOG_VERSION, PipelineVersionSummariesResponseSchema } from '@autonomy-studio/shared';
 import { createPipeline, createPipelineVersion } from '../../repo/index.js';
@@ -34,10 +34,24 @@ describe('GET /api/pipelines/version-summaries (#1410 OR19)', () => {
     expect(res.statusCode).toBe(200);
     return PipelineVersionSummariesResponseSchema.parse(res.json()).items;
   };
+  /** Runs `make` with the clock fixed at `ms`, so a row's createdAt is set, not timed. */
+  const madeAt = <T>(ms: number, make: () => T): T => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(ms);
+      return make();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
 
   it('lists every saved version of every pipeline, in list order then by number, without docs', async () => {
-    const a = createPipeline(app.db, { ownerId: 'local', name: 'A' });
-    const b = createPipeline(app.db, { ownerId: 'local', name: 'B' });
+    // The list orders pipelines by createdAt, then by their random id. Made
+    // back to back, A and B can share a millisecond and the id decides, so
+    // stamp B a millisecond after A (#1879).
+    const t0 = Date.now();
+    const a = madeAt(t0, () => createPipeline(app.db, { ownerId: 'local', name: 'A' }));
+    const b = madeAt(t0 + 1, () => createPipeline(app.db, { ownerId: 'local', name: 'B' }));
     const a1 = createPipelineVersion(app.db, doc(a.id, 'x'));
     const b1 = createPipelineVersion(app.db, doc(b.id));
     const a2 = createPipelineVersion(app.db, doc(a.id, 'y'));
