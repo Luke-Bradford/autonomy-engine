@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { addActivity, canvasNodes, validationIssues } from './support/canvasGraph';
 import { openSeededCanvas, seedVersion } from './support/seedDoc';
 import { properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * #425 — authoring a `call_pipeline` node on the canvas.
@@ -127,7 +128,7 @@ test.describe('#425 — call-node authoring', () => {
     // outputs come from the CHILD projection, so `config.outputs` must be ABSENT
     // (store every child output), never the catalog's `[]` (store none). Read
     // from the persisted version, because the flip is invisible on screen.
-    const persisted = await page.request.get(`/api/pipelines/${parentId}/versions`);
+    const persisted = await versionDocs(page, `/api/pipelines/${parentId}`);
     const versions = (await persisted.json()) as {
       version: number;
       nodes: { type: string; config: Record<string, unknown>; call?: unknown }[];
@@ -263,7 +264,7 @@ test.describe('#425 — call-node authoring', () => {
 
     // Read from the PERSISTED version: the edit reached an immutable version, and
     // the node kept its legacy type rather than being silently normalised.
-    const persisted = await page.request.get(`/api/pipelines/${parentId}/versions`);
+    const persisted = await versionDocs(page, `/api/pipelines/${parentId}`);
     const versions = (await persisted.json()) as {
       version: number;
       nodes: { type: string; call?: { params?: Record<string, unknown> } }[];
@@ -328,7 +329,7 @@ test.describe('#425 — call-node authoring', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
-    const persisted = await page.request.get(`/api/pipelines/${parentId}/versions`);
+    const persisted = await versionDocs(page, `/api/pipelines/${parentId}`);
     const versions = (await persisted.json()) as {
       version: number;
       nodes: { id: string; call?: { params?: Record<string, unknown> } }[];

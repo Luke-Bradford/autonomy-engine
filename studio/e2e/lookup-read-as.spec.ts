@@ -7,6 +7,7 @@ import { addActivity, canvasNodes, fillSelectedNodeConfig, toolbox } from './sup
 import { openSeededCanvas } from './support/seedDoc';
 import { pickConnection, properties } from './support/panels';
 import { seedConnection } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C7b — Lookup · *Read as* (activity catalogue §4.2).
@@ -106,7 +107,7 @@ test.describe('#1600 C7b — Lookup · Read as', () => {
 
       // The saved version carries the type the select wrote, and its contract.
       const versions = await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json();
       const latest = (
         versions as {

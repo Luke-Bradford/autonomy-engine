@@ -9,6 +9,7 @@ import {
   waitForRunToSettle,
 } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C0c (catalogue spec §3; ADF "deactivate an activity") — an
@@ -95,7 +96,7 @@ test('#1694 OR42 — Deactivate from the right-click menu and the dock ⋯: the 
   await page.getByRole('button', { name: 'Save version' }).click();
   await expect(page.locator('.notice')).toHaveText('Saved v2.');
   const versions = async () => {
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     const items = (await res.json()) as { version: number; nodes: Record<string, unknown>[] }[];
     return items.reduce((a, b) => (a.version > b.version ? a : b)).nodes;
   };

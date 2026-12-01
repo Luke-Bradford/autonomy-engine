@@ -3,6 +3,7 @@ import { optionTitles, presented } from './field-presentation.js';
 import { CATALOG_VERSION } from './version.js';
 import { InlineDatasetKindSchema } from './dataset.js';
 import { VersionBindingSchema } from './version-binding.js';
+import { paginatedResponseSchema } from './pagination.js';
 
 /**
  * The value-type vocabulary shared by declared pipeline `params` and
@@ -1610,6 +1611,27 @@ export const PipelineVersionSummarySchema = PipelineVersionSchema.pick({
   createdAt: true,
 });
 export type PipelineVersionSummary = z.infer<typeof PipelineVersionSummarySchema>;
+
+/**
+ * #1410 OR19 — one row of a pipeline's own version list (`GET
+ * /api/pipelines/:id/versions`): the summary, the version's stable
+ * `resourceId`, and how many of each part its doc holds, for the editor's
+ * history. Never the doc itself: that is `GET .../versions/:v` (or
+ * `.../versions/latest`), read when a version is opened.
+ */
+export const PipelineVersionHistoryItemSchema = PipelineVersionSummarySchema.extend({
+  resourceId: z.string().min(1),
+  nodeCount: z.number().int().nonnegative(),
+  edgeCount: z.number().int().nonnegative(),
+  containerCount: z.number().int().nonnegative(),
+  outputCount: z.number().int().nonnegative(),
+});
+export type PipelineVersionHistoryItem = z.infer<typeof PipelineVersionHistoryItemSchema>;
+
+/** One keyset page of `GET /api/pipelines/:id/versions`, oldest first. */
+export const PipelineVersionHistoryPageSchema = paginatedResponseSchema(
+  PipelineVersionHistoryItemSchema,
+);
 
 /** One summarised version and the pipeline it belongs to. */
 export const PipelineVersionSummaryItemSchema = z.object({

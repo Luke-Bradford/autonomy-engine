@@ -7,6 +7,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fireAndSettle, nodeById, openSeededCanvas } from './support/seedDoc';
 import { pickConnection, problemsToggle, properties } from './support/panels';
 import { seedConnection } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C10a — the Script activity on SQLite (activity catalogue §4.5).
@@ -122,7 +123,7 @@ test.describe('#1600 C10a — Script on SQLite', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const saved = latest.nodes.find((n) => n['id'] === 'script1')!;
@@ -244,7 +245,7 @@ test.describe('#1600 C10b-1 — Script on PostgreSQL', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as { version: number; catalogVersion: number; nodes: Record<string, unknown>[] }[];
     const latest = versions.sort((a, b) => b.version - a.version)[0]!;
     expect(latest.catalogVersion).toBe(94); // #1406 OR15 S4c — mysql writes

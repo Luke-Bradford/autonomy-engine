@@ -4,6 +4,7 @@ import { addActivity, canvasNodes } from './support/canvasGraph';
 import { openSeededCanvas } from './support/seedDoc';
 import { seedConnection, seedDataset } from './support/seedResources';
 import { properties, pickConnection } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * #1304 — a node's per-dispatch parameter overrides are authored on the canvas.
@@ -80,7 +81,7 @@ test.describe('#1304 — parameter overrides on the canvas', () => {
     );
 
     // Read from the PERSISTED version, not from what the panel shows.
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       nodes: {
@@ -109,7 +110,7 @@ test.describe('#1304 — parameter overrides on the canvas', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v3.');
     const after = (await (
-      await page.request.get(`/api/pipelines/${pipelineId}/versions`)
+      await versionDocs(page, `/api/pipelines/${pipelineId}`)
     ).json()) as typeof versions;
     const v3 = after.reduce((a, b) => (b.version > a.version ? b : a));
     const cleared = v3.nodes.find((n) => n.type === 'lookup');

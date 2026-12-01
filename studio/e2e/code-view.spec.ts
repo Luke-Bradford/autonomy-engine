@@ -5,6 +5,7 @@ import { fluentRootReady } from './support/theme';
 import { nodeById } from './support/seedDoc';
 import { editorMenuItem } from './support/canvas';
 import { WIDE_CANVAS } from './support/canvasGraph';
+import { versionDocs } from './support/versions';
 
 /**
  * #1573 OR38 — the editor's Code view on the demo's pipeline 3 (Clean and
@@ -41,7 +42,7 @@ async function openDemo3(page: Page): Promise<Record<string, unknown>> {
   const demo = seeded.pipelines.find((p) => p.name === DEMO_3);
   if (demo === undefined) throw new Error('no demo pipeline 3');
   const versions = (await (
-    await page.request.get(`/api/pipelines/${demo.pipelineId}/versions`)
+    await versionDocs(page, `/api/pipelines/${demo.pipelineId}`)
   ).json()) as Record<string, unknown>[];
   const stored = versions.find((v) => v['id'] === demo.versionId);
   if (stored === undefined) throw new Error('no demo pipeline 3 version');

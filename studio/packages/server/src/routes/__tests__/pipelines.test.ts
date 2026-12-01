@@ -221,7 +221,7 @@ describe('pipelines routes', () => {
       method: 'GET',
       url: `/api/pipelines/${pipeline.id}/versions`,
     });
-    expect(listRes.json().map((v: { id: string }) => v.id)).toEqual([v1.id, v2.id]);
+    expect(listRes.json().items.map((v: { id: string }) => v.id)).toEqual([v1.id, v2.id]);
 
     const getV1 = await app.inject({
       method: 'GET',
@@ -270,7 +270,10 @@ describe('pipelines routes', () => {
         method: 'GET',
         url: `/api/pipelines/${pipeline.id}/versions${query}`,
       });
-      return { status: res.statusCode, ids: (res.json() as { id: string }[]).map((v) => v.id) };
+      return {
+        status: res.statusCode,
+        ids: (res.json() as { items: { id: string }[] }).items.map((v) => v.id),
+      };
     };
 
     expect(await list('')).toEqual({ status: 200, ids: [v1.id, v2.id, v3.id] });
@@ -613,7 +616,7 @@ describe('pipelines routes', () => {
         method: 'GET',
         url: `/api/pipelines/${pipeline.id}/versions`,
       });
-      expect(versions.json()).toEqual([]);
+      expect(versions.json().items).toEqual([]);
     });
 
     it('accepts the same save once the pipeline is restored', async () => {
@@ -777,7 +780,7 @@ describe('pipelines routes', () => {
         method: 'GET',
         url: `/api/pipelines/${pipeline.id}/versions`,
       });
-      expect(list.json().map((v: { version: number }) => v.version)).toEqual([1, 2]);
+      expect(list.json().items.map((v: { version: number }) => v.version)).toEqual([1, 2]);
     });
 
     it('accepts a save based on the current head', async () => {
@@ -884,7 +887,7 @@ describe('pipelines routes', () => {
         method: 'GET',
         url: `/api/pipelines/${pipeline.id}/versions`,
       });
-      expect(list.json()).toEqual([]);
+      expect(list.json().items).toEqual([]);
     });
 
     // #1480 — the operator demo's cases: a version that saves must be one the
@@ -920,7 +923,7 @@ describe('pipelines routes', () => {
           method: 'GET',
           url: `/api/pipelines/${pipeline.id}/versions`,
         });
-        expect(list.json()).toEqual([]);
+        expect(list.json().items).toEqual([]);
       },
     );
 

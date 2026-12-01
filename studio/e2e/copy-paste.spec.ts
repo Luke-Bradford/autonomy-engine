@@ -10,6 +10,7 @@ import {
 } from './support/canvasGraph';
 import { nodeById, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { dockPaste, properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * U21 slice 3 — copy/paste on the authoring canvas, and the ref remapping that
@@ -101,7 +102,7 @@ test.describe('copy/paste on the canvas (U21)', () => {
     // without its upstream is refused there, and this line is where it shows up.
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;
@@ -237,7 +238,7 @@ test.describe('copy/paste on the canvas (U21)', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(targetId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(targetId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;
@@ -404,7 +405,7 @@ test.describe('copy/paste on the canvas (U21)', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(targetId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(targetId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;
@@ -451,7 +452,7 @@ test.describe('copy/paste on the canvas (U21)', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;

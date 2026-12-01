@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { triggerMenuItem } from './support/canvas';
 import { nodeById, openSeededCanvas } from './support/seedDoc';
+import { versionDocs } from './support/versions';
 
 /**
  * #1395 OR4 slice 1 — Run from the editor. The operator presses Run in the
@@ -236,7 +237,7 @@ test('#1395 — Debug runs the UNSAVED draft on the canvas, as a hidden debug ve
 
   // The versions are exactly as they were: v1, and nothing a trigger could bind.
   const versions = (await (
-    await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`)
+    await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`)
   ).json()) as { version: number; description: string }[];
   expect(versions.map((v) => [v.version, v.description])).toEqual([[1, '']]);
 
