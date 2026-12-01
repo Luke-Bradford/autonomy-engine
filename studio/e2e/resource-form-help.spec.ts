@@ -45,8 +45,8 @@ const CONNECTION_HELP_LIMITS: Record<string, number> = {
   azure_blob: 14,
   gcs: 10,
   // #1406 OR15 S4a, measured: Port, TLS mode and the two timeouts beside the
-  // six every form has. One fewer than postgres: no Allow writes yet.
-  mysql: 10,
+  // six every form has. S4c (the writer) adds Allow writes, matching postgres.
+  mysql: 11,
 };
 
 /**
