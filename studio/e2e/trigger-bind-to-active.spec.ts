@@ -4,6 +4,7 @@ import { fluentRootReady } from './support/theme';
 import { mintVersion, seedTrigger, seedVersion } from './support/seedDoc';
 import { triggerForm } from './support/panels';
 import { chooseRowAction } from './support/rowMenu';
+import { listAllTriggers } from './support/triggers';
 
 /**
  * #981 — binding a trigger to "the active published version", from the UI.
@@ -76,9 +77,7 @@ test('binds a new trigger to the active version, resolved once by the server', a
   await form.getByRole('button', { name: /Create trigger/i }).click();
   await expect(form).toBeHidden();
 
-  const res = await page.request.get('/api/triggers');
-  expect(res.status()).toBe(200);
-  const list = (await res.json()) as Array<{ name: string; pipelineVersionId: string | null }>;
+  const list = await listAllTriggers<{ name: string; pipelineVersionId: string | null }>(page);
   const created = list.find((t) => t.name === 'Follows the active version');
   expect(created, 'the trigger was not created').toBeDefined();
   // Resolve-once: the row stores a CONCRETE id, never an "active" indirection.
@@ -106,12 +105,11 @@ test('an enabled trigger may bind to the active version', async ({ page }) => {
   await form.getByRole('button', { name: /Create trigger/i }).click();
   await expect(form).toBeHidden();
 
-  const res = await page.request.get('/api/triggers');
-  const list = (await res.json()) as Array<{
+  const list = await listAllTriggers<{
     name: string;
     enabled: boolean;
     pipelineVersionId: string | null;
-  }>;
+  }>(page);
   const created = list.find((t) => t.name === 'Enabled and active-bound');
   expect(created?.enabled).toBe(true);
   expect(created?.pipelineVersionId).toBe(pipelineVersionId);

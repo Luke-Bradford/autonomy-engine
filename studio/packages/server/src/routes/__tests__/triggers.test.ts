@@ -70,7 +70,7 @@ describe('triggers routes', () => {
     expect(getRes.json()).toEqual(created);
 
     const listRes = await app.inject({ method: 'GET', url: '/api/triggers' });
-    expect(listRes.json().map((t: { id: string }) => t.id)).toContain(created.id);
+    expect(listRes.json().items.map((t: { id: string }) => t.id)).toContain(created.id);
 
     const patchRes = await app.inject({
       method: 'PATCH',
@@ -91,7 +91,7 @@ describe('triggers routes', () => {
     const other = createTrigger(app.db, newTriggerInput(pipelineVersionId, 'someone-else'));
 
     const listRes = await app.inject({ method: 'GET', url: '/api/triggers' });
-    expect(listRes.json().map((t: { id: string }) => t.id)).not.toContain(other.id);
+    expect(listRes.json().items.map((t: { id: string }) => t.id)).not.toContain(other.id);
 
     const getRes = await app.inject({ method: 'GET', url: `/api/triggers/${other.id}` });
     expect(getRes.statusCode).toBe(404);
