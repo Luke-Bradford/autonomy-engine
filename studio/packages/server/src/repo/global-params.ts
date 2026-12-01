@@ -11,7 +11,7 @@ import {
 } from '@autonomy-studio/shared';
 import { globalParams } from '../db/schema.js';
 import { newId } from './ids.js';
-import { afterCursor, pageOrder, toPage, type PageArgs } from './pagination.js';
+import { afterCursor, nameContains, pageOrder, toPage, type PageArgs } from './pagination.js';
 import type { Db } from './types.js';
 
 /**
@@ -57,6 +57,7 @@ export function listGlobalParamsPage(
   db: Db,
   ownerId: string,
   args: PageArgs,
+  opts: { q?: string } = {},
 ): Paginated<GlobalParam> {
   const rows = db
     .select()
@@ -65,6 +66,7 @@ export function listGlobalParamsPage(
       and(
         eq(globalParams.ownerId, ownerId),
         args.cursor ? afterCursor(globalParams.createdAt, globalParams.id, args.cursor) : undefined,
+        nameContains(globalParams.name, opts.q),
       ),
     )
     .orderBy(...pageOrder(globalParams.createdAt, globalParams.id))

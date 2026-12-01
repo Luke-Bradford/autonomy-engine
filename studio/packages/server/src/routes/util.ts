@@ -1,4 +1,4 @@
-import { PaginationQuerySchema } from '@autonomy-studio/shared';
+import { NameSearchQuerySchema, PaginationQuerySchema } from '@autonomy-studio/shared';
 import type { FastifyReply } from 'fastify';
 import type { Principal } from '../auth/principal.js';
 import { BadRequestError, NotFoundError } from '../errors.js';
@@ -42,6 +42,16 @@ export function pageArgsFromQuery(query: unknown): PageArgs {
   const key = decodeCursor(cursor);
   if (!key) throw new BadRequestError('invalid cursor');
   return { limit, cursor: key };
+}
+
+/**
+ * #1410 OR19 — a picker list's `?q=` name search (`NameSearchQuerySchema`),
+ * parsed beside `pageArgsFromQuery`: trimmed, `undefined` when blank, and a
+ * 400 (`ZodError`) past `MAX_NAME_SEARCH_LENGTH`.
+ */
+export function nameSearchFromQuery(query: unknown): { q?: string } {
+  const { q } = NameSearchQuerySchema.parse(query);
+  return q === undefined ? {} : { q };
 }
 
 /**
