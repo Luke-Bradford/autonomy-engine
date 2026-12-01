@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import fastifyWebsocket from '@fastify/websocket';
 import { eq } from 'drizzle-orm';
 import { buildDedupeKey, HelloSchema, type Hello } from '@autonomy-studio/shared';
-import { openDb } from './db/client.js';
+import { DEFAULT_DB_PATH, openDb } from './db/client.js';
 import { appMeta } from './db/schema.js';
 import { masterKeyStatusOf, resolveMasterKey } from './secrets/secrets.js';
 import { createSupervisor } from './workers/process-supervisor.js';
@@ -47,7 +47,7 @@ import {
   redactingLogMethod,
 } from './util/log-redaction.js';
 import { registerAuthHook } from './auth/principal.js';
-import { registerErrorHandler } from './errors.js';
+import { BusyError, registerErrorHandler } from './errors.js';
 import { REQUEST_BODY_LIMIT_BYTES, REQUEST_TIMEOUT_MS, STORE_PROBE_RATE_LIMIT } from './limits.js';
 import { createRateLimiter, type RateLimit } from './routes/rate-limit.js';
 import { connectionsRoutes } from './routes/connections.js';
@@ -75,6 +75,13 @@ import { settingsRoutes } from './routes/settings.js';
 import { demoRoutes } from './routes/demo.js';
 import { resolveDemoRoot } from './demo/demo-etl.js';
 import { versionRoutes } from './routes/version.js';
+import { backupRoutes } from './routes/backups.js';
+import {
+  applyStagedRestore,
+  cancelRestore,
+  createBackup,
+  resolveBackupConfig,
+} from './backup/backup.js';
 import {
   createClaudeAccountQuotaReader,
   describeQuotaLogEvent,
@@ -342,6 +349,10 @@ export interface BuildAppOptions {
   dbPath?: string;
   /** Overrides `process.env.AUTONOMY_MASTER_KEY_FILE` for this app instance only; threaded through to `resolveMasterKey`. */
   masterKeyFile?: string;
+  /** #1412 OR21 — read instead of `process.env` for the `AUTONOMY_BACKUP_*` settings. Call-time only, for test isolation. */
+  backupEnv?: Record<string, string | undefined>;
+  /** #1412 OR21 — overrides the scheduled-backup interval (ms; `0` = off). Call-time only, for tests that need it short. */
+  backupIntervalMs?: number;
   /** #464 — overrides `WAKEUP_RETENTION_DAYS`/the 30-day default (ms). `0` disables the wakeup retention sweep. Call-time only, for test isolation + operator override. */
   wakeupRetentionMs?: number;
   /** #421 — overrides `WEBHOOK_RETENTION_DAYS`/the 30-day default (ms). `0` disables the webhook-deliveries retention sweep. Call-time only, for test isolation + operator override. */
@@ -507,7 +518,28 @@ export async function buildApp(opts?: BuildAppOptions) {
     bodyLimit: REQUEST_BODY_LIMIT_BYTES,
     requestTimeout: REQUEST_TIMEOUT_MS,
   });
-  const dbPath = opts?.dbPath ?? process.env.DB_PATH ?? 'data/app.sqlite';
+  const dbPath = opts?.dbPath ?? process.env.DB_PATH ?? DEFAULT_DB_PATH;
+
+  // #1412 OR21 — backup settings are checked first, so a mistyped one stops
+  // the boot before any timer is armed; then a restore staged from the API is
+  // applied, before the database opens. A staged file that no longer checks
+  // out is dropped and logged rather than keeping the server down.
+  const backupSettings = resolveBackupConfig(opts?.backupEnv ?? process.env, dbPath);
+  if (opts?.backupIntervalMs !== undefined) {
+    if (!Number.isInteger(opts.backupIntervalMs) || opts.backupIntervalMs < 0) {
+      throw new Error(
+        `Invalid backupIntervalMs ${opts.backupIntervalMs} — must be an integer >= 0`,
+      );
+    }
+    backupSettings.intervalMs = opts.backupIntervalMs;
+  }
+  try {
+    const restored = applyStagedRestore(dbPath);
+    if (restored) fastify.log.warn(restored, 'restored the database from a staged backup');
+  } catch (err) {
+    cancelRestore(dbPath);
+    fastify.log.error({ err }, 'staged restore refused; starting on the current database');
+  }
 
   // Resolve the secret-encryption master key ONCE per process, at boot,
   // fail-fast: `resolveMasterKey()` throws a clear error (never falls back
@@ -1240,6 +1272,35 @@ export async function buildApp(opts?: BuildAppOptions) {
     drainRuns(db, { before, keepPerPipeline: runRetentionKeepPerPipeline, maxBatches }),
   );
 
+  // #1412 OR21 — the one backup runner, shared by `POST /api/backups` and the
+  // schedule. One at a time: a second ask while a copy runs is refused (429)
+  // rather than racing it for the same file name.
+  let backupInFlight: Promise<unknown> | undefined;
+  const backupNow = async () => {
+    if (backupInFlight !== undefined) throw new BusyError('a backup is already running');
+    const running = createBackup(sqlite, backupSettings);
+    backupInFlight = running;
+    try {
+      const file = await running;
+      fastify.log.info({ backup: file.name }, 'database backed up');
+      return file;
+    } finally {
+      backupInFlight = undefined;
+    }
+  };
+  // The first scheduled backup is one interval after start, not at start: a
+  // restart loop must not fill the directory and push real backups out.
+  const backupTimer =
+    backupSettings.intervalMs === 0
+      ? undefined
+      : setInterval(() => {
+          backupNow().catch((err: unknown) => {
+            if (err instanceof BusyError) return;
+            fastify.log.error({ err }, 'scheduled backup failed');
+          });
+        }, backupSettings.intervalMs);
+  backupTimer?.unref();
+
   // Auth seam + the one global error handler, registered before any route so
   // every request (and every thrown error) is covered.
   registerAuthHook(fastify);
@@ -1310,6 +1371,7 @@ export async function buildApp(opts?: BuildAppOptions) {
   // is the only thing that strips the key material off the resolution.
   await fastify.register(settingsRoutes, { masterKey: masterKeyStatusOf(masterKeyResolution) });
   await fastify.register(versionRoutes);
+  await fastify.register(backupRoutes, { dbPath, settings: backupSettings, backupNow });
 
   fastify.get('/health', async () => ({ ok: true }));
 
@@ -1394,6 +1456,10 @@ export async function buildApp(opts?: BuildAppOptions) {
     }
     if (debugRetentionTimer !== undefined) clearInterval(debugRetentionTimer);
     if (runRetentionTimer !== undefined) clearInterval(runRetentionTimer);
+    // #1412 OR21 — no more scheduled backups, and one already copying finishes
+    // before the database it reads from closes.
+    if (backupTimer !== undefined) clearInterval(backupTimer);
+    await backupInFlight?.catch(() => undefined);
     runLauncher.stop();
     await supervisor.reapAllSupervised();
     // #1410 — LAST, once nothing above can write again: close the main DB so a

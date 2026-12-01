@@ -38,6 +38,7 @@ export * from './quota.js';
 export * from './ai-activity.js';
 export * from './zod-issues.js';
 export * from './settings.js';
+export * from './backup.js';
 export * from './demo.js';
 export * from './activity-runs.js';
 export * from './integrations.js';
