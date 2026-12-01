@@ -36,6 +36,7 @@ interface Answer {
   readonly match: RegExp;
   readonly rows?: Record<string, unknown>[];
   readonly affectedRows?: number | ((sql: string) => number);
+  readonly info?: string | ((sql: string) => string);
   readonly error?: unknown | ((sql: string) => unknown);
 }
 
@@ -80,10 +81,12 @@ function scripted(answers: readonly Answer[] = []) {
           typeof answer?.affectedRows === 'function'
             ? answer.affectedRows(sql)
             : answer?.affectedRows;
+        const info = typeof answer?.info === 'function' ? answer.info(sql) : answer?.info;
         return {
           rows: answer?.rows ?? [],
           fields: [],
           ...(affected === undefined ? {} : { affectedRows: affected }),
+          ...(info === undefined ? {} : { info }),
         };
       },
       stream() {
@@ -152,7 +155,16 @@ describe('writeMysqlDatasetRows — refusals before a session (#1406 OR15 S4c)',
       /no insert target/,
     ],
     ['no mapped columns', { columns: [] }, /at least one mapped column/],
-    ['Upsert', { mode: 'upsert' }, /Upsert into a mysql table is not built yet/],
+    [
+      'Skip incompatible rows with Upsert',
+      { mode: 'upsert', onRowRejected: () => {} },
+      /Skip incompatible rows does not apply to Upsert/,
+    ],
+    [
+      'Verify after copy with Upsert',
+      { mode: 'upsert', verifyBeforeCommit: () => null },
+      /Verify after copy does not apply to Upsert/,
+    ],
     ['Truncate then insert', { mode: 'truncate' }, /TRUNCATE commits at once/],
     [
       'a Pre-copy script',
@@ -251,6 +263,159 @@ describe('writeMysqlDatasetRows — the write (#1406 OR15 S4c)', () => {
     const inserts = rec.queries.filter((q) => q.startsWith('INSERT'));
     expect(inserts.length).toBeGreaterThan(1);
     for (const sql of inserts) expect(sql.length).toBeLessThan(1_400_000);
+  });
+});
+
+describe('writeMysqlDatasetRows — Upsert (#1406 OR15 S4c-2)', () => {
+  interface IndexRow {
+    readonly name: string;
+    readonly nonUnique?: number;
+    readonly col: string | null;
+    readonly part?: number | null;
+  }
+  const indexes = (...rows: IndexRow[]): Answer => ({
+    match: /FROM information_schema\.statistics/,
+    rows: rows.map((r) => ({
+      name: r.name,
+      nonUnique: r.nonUnique ?? 0,
+      col: r.col,
+      part: r.part ?? null,
+    })),
+  });
+  /** What MySQL says of a multi-row INSERT: every row it took, and how many met a key. */
+  const records: Answer = {
+    match: /^INSERT INTO/,
+    affectedRows: (sql) => tuplesIn(sql),
+    info: (sql) => `Records: ${String(tuplesIn(sql))}  Duplicates: 1  Warnings: 0`,
+  };
+  const upsert = (over: Partial<MysqlDatasetWrite> = {}): Partial<MysqlDatasetWrite> => ({
+    mode: 'upsert',
+    ...over,
+  });
+
+  it('writes on the primary key with ON DUPLICATE KEY UPDATE, counted by the store', async () => {
+    const { rec, factory } = scripted([indexes({ name: 'PRIMARY', col: 'a' }), records]);
+    const ticks: number[] = [];
+    const out = await writeMysqlDatasetRows(
+      write(factory, upsert({ onBatch: (n) => ticks.push(n) })),
+      batchesOf(ROWS, [{ a: 1, b: 'again' }]),
+    );
+    expect(out).toEqual({ rowsWritten: 3 });
+    expect(ticks).toEqual([2, 3]);
+    const stats = rec.queries.find((q) => q.includes('information_schema.statistics'));
+    expect(stats).toMatch(/table_schema = 'app' AND table_name = 't'/);
+    expect(rec.queries.filter((q) => q.startsWith('INSERT'))).toEqual([
+      "INSERT INTO `app`.`t` (`a`, `b`) VALUES (1, 'it\\'s'), (2, NULL) " +
+        'ON DUPLICATE KEY UPDATE `b` = VALUES(`b`)',
+      "INSERT INTO `app`.`t` (`a`, `b`) VALUES (1, 'again') " +
+        'ON DUPLICATE KEY UPDATE `b` = VALUES(`b`)',
+    ]);
+    expect(rec.queries.at(-1)).toBe('COMMIT');
+    expect(rec.queries).not.toContain('DELETE FROM `app`.`t`');
+  });
+
+  it('a one-row statement, which MySQL reports without Records, counts as one row', async () => {
+    const { factory } = scripted([
+      indexes({ name: 'PRIMARY', col: 'a' }),
+      { match: /^INSERT INTO/, affectedRows: 2 },
+    ]);
+    const out = await writeMysqlDatasetRows(
+      write(factory, upsert()),
+      batchesOf([{ a: 1, b: 'x' }], [{ a: 2, b: 'y' }]),
+    );
+    expect(out).toEqual({ rowsWritten: 2 });
+  });
+
+  it('refuses a statement of several rows that reports no Records, not guessing', async () => {
+    const { rec, factory } = scripted([
+      indexes({ name: 'PRIMARY', col: 'a' }),
+      { match: /^INSERT INTO/, affectedRows: 3 },
+    ]);
+    const err = await refusal(writeMysqlDatasetRows(write(factory, upsert()), batchesOf(ROWS)));
+    expect(err.message).toMatch(/did not report a row count for the Upsert into 't'/);
+    expect(rec.queries.at(-1)).toBe('ROLLBACK');
+  });
+
+  it('matches explicit Key columns to a unique index, case-insensitively', async () => {
+    const { rec, factory } = scripted([indexes({ name: 'uq_b', col: 'b' }), records]);
+    await writeMysqlDatasetRows(
+      write(factory, upsert({ keyColumns: ['B'] })),
+      batchesOf([{ a: 1, b: 'k' }]),
+    );
+    expect(rec.queries.find((q) => q.startsWith('INSERT'))).toBe(
+      "INSERT INTO `app`.`t` (`a`, `b`) VALUES (1, 'k') ON DUPLICATE KEY UPDATE `a` = VALUES(`a`)",
+    );
+  });
+
+  it('a composite key matches its index whatever order the Key columns are in', async () => {
+    const { rec, factory } = scripted([
+      indexes({ name: 'PRIMARY', col: 'a' }, { name: 'PRIMARY', col: 'b' }),
+      records,
+    ]);
+    await writeMysqlDatasetRows(
+      write(factory, upsert({ keyColumns: ['b', 'a'] })),
+      batchesOf([{ a: 1, b: 'k' }]),
+    );
+    // Every mapped column is a key: an existing row is left as it is.
+    expect(rec.queries.find((q) => q.startsWith('INSERT'))).toBe(
+      "INSERT INTO `app`.`t` (`a`, `b`) VALUES (1, 'k') ON DUPLICATE KEY UPDATE `a` = `a`",
+    );
+  });
+
+  it.each<[string, Answer, Partial<MysqlDatasetWrite>, RegExp]>([
+    [
+      'a table with no primary key and no Key columns',
+      indexes(),
+      {},
+      /Upsert needs Key columns: 't' has no primary key/,
+    ],
+    [
+      'Key columns no unique index covers exactly',
+      indexes({ name: 'PRIMARY', col: 'a' }, { name: 'ix_b', nonUnique: 1, col: 'b' }),
+      { keyColumns: ['b'] },
+      /no unique index on exactly \('b'\)/,
+    ],
+    [
+      'Key columns that are only part of a unique index',
+      indexes({ name: 'PRIMARY', col: 'a' }, { name: 'PRIMARY', col: 'b' }),
+      { keyColumns: ['a'] },
+      /no unique index on exactly \('a'\)/,
+    ],
+    [
+      'a unique index on a prefix of the key column',
+      indexes({ name: 'uq_b', col: 'b', part: 10 }),
+      { keyColumns: ['b'] },
+      /no unique index on exactly \('b'\)/,
+    ],
+    [
+      'another unique index the row could meet',
+      indexes({ name: 'PRIMARY', col: 'a' }, { name: 'uq_b', col: 'b' }),
+      {},
+      /also has the unique index 'uq_b' on \('b'\)/,
+    ],
+    [
+      'another unique index on an expression',
+      indexes({ name: 'PRIMARY', col: 'a' }, { name: 'uq_expr', col: null }),
+      {},
+      /also has the unique index 'uq_expr' on \(an expression\)/,
+    ],
+  ])('refuses %s, before any row', async (_name, stats, over, reason) => {
+    const { rec, factory } = scripted([stats, records]);
+    const err = await refusal(writeMysqlDatasetRows(write(factory, upsert(over)), batchesOf(ROWS)));
+    expect(err.kind).toBe('permanent');
+    expect(err.message).toMatch(reason);
+    expect(rec.queries.some((q) => q.startsWith('INSERT'))).toBe(false);
+    expect(rec.queries.at(-1)).toBe('ROLLBACK');
+  });
+
+  it('a NULL key fails the copy, naming the row', async () => {
+    const { rec, factory } = scripted([indexes({ name: 'uq_b', col: 'b' }), records]);
+    const err = await refusal(
+      writeMysqlDatasetRows(write(factory, upsert({ keyColumns: ['b'] })), batchesOf(ROWS)),
+    );
+    expect(err.message).toMatch(/row 2: the Upsert key column 'b' is NULL/);
+    expect(rec.queries.some((q) => q.startsWith('INSERT'))).toBe(false);
+    expect(rec.queries.at(-1)).toBe('ROLLBACK');
   });
 });
 

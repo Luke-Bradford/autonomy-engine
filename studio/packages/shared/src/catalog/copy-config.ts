@@ -681,7 +681,8 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
         description:
           'The sink columns that identify a row for Upsert, each a mapped sink column. Empty ' +
           "uses the table's primary key. A row whose key is NULL fails the copy, because a NULL " +
-          'key matches no row.',
+          'key matches no row. On MySQL the key must be exactly one unique index (the primary ' +
+          'key counts), and the table may have no other unique index.',
       }),
       // #1600 OR41 C3b — ADF's `preCopyScript`. LITERAL, as an inline query's
       // SQL is (§8, `inlineLiteralIssue`): save refuses a `${` in it and the
