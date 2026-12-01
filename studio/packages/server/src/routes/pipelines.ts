@@ -59,7 +59,7 @@ import {
   refuseUnresolvableParams,
 } from '../run/start-checks.js';
 import { ArchivedPipelineError } from '../run/launcher.js';
-import { pageArgsFromQuery, requireOwned } from './util.js';
+import { nameSearchFromQuery, pageArgsFromQuery, requireOwned } from './util.js';
 import { exportPipeline, exportPipelineBundle } from '../portability/index.js';
 import { REQUEST_BODY_LIMIT_BYTES } from '../limits.js';
 
@@ -139,8 +139,10 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
     // #1058 — plus the archived selector, parsed ALONGSIDE the pagination args
     // (the `ListRunsQuerystringSchema` idiom) rather than inside them.
     const { archived } = ListPipelinesQuerystringSchema.parse(request.query);
+    // #1410 OR19 — and the picker's `?q=` name search.
     return listPipelinesPage(db, request.principal.ownerId, pageArgsFromQuery(request.query), {
       archived: archived === 'true',
+      ...nameSearchFromQuery(request.query),
     });
   });
 

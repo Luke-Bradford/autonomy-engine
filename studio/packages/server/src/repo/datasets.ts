@@ -8,7 +8,7 @@ import {
 } from '@autonomy-studio/shared';
 import { datasets } from '../db/schema.js';
 import { newId } from './ids.js';
-import { afterCursor, pageOrder, toPage, type PageArgs } from './pagination.js';
+import { afterCursor, nameContains, pageOrder, toPage, type PageArgs } from './pagination.js';
 import type { CreateResourceOptions } from './pipelines.js';
 import type { Db } from './types.js';
 
@@ -77,7 +77,12 @@ export function listDatasets(db: Db, ownerId?: string): Dataset[] {
 /** The paginated, owner-scoped list surfaced by `GET /api/datasets` — keyset
  * over `created_at ASC, id ASC`, exactly as `listConnectionsPage` (see its note
  * on why this is a separate fn rather than a changed return type). */
-export function listDatasetsPage(db: Db, ownerId: string, args: PageArgs): Paginated<Dataset> {
+export function listDatasetsPage(
+  db: Db,
+  ownerId: string,
+  args: PageArgs,
+  opts: { q?: string } = {},
+): Paginated<Dataset> {
   const rows = db
     .select()
     .from(datasets)
@@ -85,6 +90,7 @@ export function listDatasetsPage(db: Db, ownerId: string, args: PageArgs): Pagin
       and(
         eq(datasets.ownerId, ownerId),
         args.cursor ? afterCursor(datasets.createdAt, datasets.id, args.cursor) : undefined,
+        nameContains(datasets.name, opts.q),
       ),
     )
     .orderBy(...pageOrder(datasets.createdAt, datasets.id))

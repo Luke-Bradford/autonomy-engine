@@ -15,7 +15,7 @@ import {
 import { newId } from '../repo/ids.js';
 import { encrypt } from '../secrets/secrets.js';
 import { NotFoundError } from '../errors.js';
-import { pageArgsFromQuery, requireOwned } from './util.js';
+import { nameSearchFromQuery, pageArgsFromQuery, requireOwned } from './util.js';
 
 /**
  * item 7 / S1 — the SOURCE. A STANDALONE, name-addressable secret, decoupled
@@ -84,6 +84,7 @@ export const secretsRoutes: FastifyPluginAsync = async (fastify) => {
       db,
       request.principal.ownerId,
       pageArgsFromQuery(request.query),
+      nameSearchFromQuery(request.query),
     );
     return { items: page.items.map(toPublic), nextCursor: page.nextCursor };
   });

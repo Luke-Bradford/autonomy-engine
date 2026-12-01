@@ -104,6 +104,19 @@ export function afterCursor(
 }
 
 /**
+ * #1410 OR19 — the `?q=` name search (`NameSearchQuerySchema`): rows whose
+ * `nameCol` contains `q`, ignoring case. SQLite's `LIKE` folds ASCII case by
+ * default; `%`, `_` and the escape character in `q` are escaped so they match
+ * themselves, and `q` is a bound parameter. `undefined` when there is no
+ * search, so it drops out of `and(…)` like `afterCursor`.
+ */
+export function nameContains(nameCol: AnySQLiteColumn, q: string | undefined): SQL | undefined {
+  if (q === undefined) return undefined;
+  const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return sql`${nameCol} LIKE ${pattern} ESCAPE '\\'`;
+}
+
+/**
  * The `ORDER BY created_at ASC, id ASC` clause — the total order the
  * owner-scoped list endpoints (secrets/connections/pipelines) share, matched by
  * `afterCursor`'s `gt` predicate. These are "browse my items" lists, and

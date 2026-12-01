@@ -28,7 +28,7 @@ import { encrypt } from '../secrets/secrets.js';
 import { connectionSecretRefusal, readConnectionSecret } from '../secrets/connection-secret.js';
 import { NotFoundError } from '../errors.js';
 import { takeRateLimit } from './rate-limit.js';
-import { pageArgsFromQuery, requireOwned } from './util.js';
+import { nameSearchFromQuery, pageArgsFromQuery, requireOwned } from './util.js';
 import { exportConnection } from '../portability/index.js';
 
 /**
@@ -115,6 +115,7 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
       db,
       request.principal.ownerId,
       pageArgsFromQuery(request.query),
+      nameSearchFromQuery(request.query),
     );
     return { items: page.items.map(toPublic), nextCursor: page.nextCursor };
   });

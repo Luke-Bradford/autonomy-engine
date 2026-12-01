@@ -8,7 +8,7 @@ import {
 } from '@autonomy-studio/shared';
 import { pipelines } from '../db/schema.js';
 import { newId } from './ids.js';
-import { afterCursor, pageOrder, toPage, type PageArgs } from './pagination.js';
+import { afterCursor, nameContains, pageOrder, toPage, type PageArgs } from './pagination.js';
 import type { Db } from './types.js';
 
 /**
@@ -117,7 +117,7 @@ export function listPipelinesPage(
   db: Db,
   ownerId: string,
   args: PageArgs,
-  opts: { archived?: boolean } = {},
+  opts: { archived?: boolean; q?: string } = {},
 ): Paginated<Pipeline> {
   const rows = db
     .select()
@@ -138,6 +138,7 @@ export function listPipelinesPage(
         // than only by id.
         eq(pipelines.archived, opts.archived === true),
         args.cursor ? afterCursor(pipelines.createdAt, pipelines.id, args.cursor) : undefined,
+        nameContains(pipelines.name, opts.q),
       ),
     )
     .orderBy(...pageOrder(pipelines.createdAt, pipelines.id))
