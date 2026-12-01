@@ -72,7 +72,7 @@ import { ConnectionColumn } from './ConnectionColumn';
 import type { ConnectionColumnRequest } from './connectionColumnRequest';
 import { ActivityToolbox } from './ActivityToolbox';
 import { createCanvasStore, type CanvasState } from './canvasStore';
-import { staleCheckRefusal } from './canvasIssues';
+import { blockingIssues, locatedIssues, staleCheckRefusal } from './canvasIssues';
 import { useCanvasIssues } from './useCanvasIssues';
 import { isUnhandledEscape } from '../../lib/escape';
 import { runCanvasCommand, type CanvasCommand } from './canvasCommands';
@@ -1176,7 +1176,14 @@ export function PipelineCanvas({
     const s = store.getState();
     const checked = docOf(s);
     const clientRaw = new Set(located.map((issue) => issue.raw));
-    const clientCount = clientIssues.length;
+    // #1411 OR20 — on a big doc the badges may still describe the doc before
+    // the last edit, while the server answers about the live one. The count is
+    // the live doc's, so an issue the edit raised (or fixed) is counted once;
+    // `useCanvasIssues` drops a server issue the caught-up badges list too.
+    const { checked: deferred, live } = checkRef.current;
+    const behind = deferred !== live;
+    const liveRaw = behind ? new Set(locatedIssues(live)) : clientRaw;
+    const clientCount = behind ? blockingIssues(live).length : clientIssues.length;
     // #1694 OR42 — Validate opens Problems on its answer, and only when the
     // column would list something (warnings included, as the toggle counts
     // them): an open flag with nothing to list would show the column on the
@@ -1195,7 +1202,8 @@ export function PipelineCanvas({
       const found = serverOnlyIssues(result, clientRaw);
       setServerCheck({ doc: checked, raw: found.raw });
       if (listed + found.raw.length > 0) setProblemsOpen(true);
-      showCanvasMsg(validationAnnouncement(clientCount + found.raw.length, found.truncated));
+      const counted = behind ? serverOnlyIssues(result, liveRaw).raw.length : found.raw.length;
+      showCanvasMsg(validationAnnouncement(clientCount + counted, found.truncated));
     } catch (err) {
       setServerCheck(null);
       // The draft's own body refused to parse before any request: that is the

@@ -174,16 +174,16 @@ export function useCanvasIssues({
       description,
       annotations,
     });
-  const serverLocated = useMemo(
-    () =>
-      serverCheckCurrent
-        ? serverCheck.raw.map((raw) => ({
-            raw,
-            text: readableIssue(raw, nodes, edges, containers),
-          }))
-        : [],
-    [serverCheckCurrent, serverCheck, nodes, edges, containers],
-  );
+  // #1411 OR20 — a Validate answered before a big doc's deferred check caught
+  // up kept the issues that check did not list yet; once it lists one too, it
+  // is shown once, from the badges.
+  const serverLocated = useMemo(() => {
+    if (!serverCheckCurrent) return [];
+    const listed = new Set(located.map((issue) => issue.raw));
+    return serverCheck.raw
+      .filter((raw) => !listed.has(raw))
+      .map((raw) => ({ raw, text: readableIssue(raw, nodes, edges, containers) }));
+  }, [serverCheckCurrent, serverCheck, located, nodes, edges, containers]);
   const issues = useMemo(
     () =>
       serverLocated.length === 0
