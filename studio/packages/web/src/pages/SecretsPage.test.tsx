@@ -111,9 +111,7 @@ describe('SecretsPage', () => {
     listMock.mockRejectedValueOnce(new Error('boom'));
     await user.click(screen.getByRole('button', { name: 'Load more secrets' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not load more secrets: boom',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more secrets: boom');
     expect(screen.getByText('stripe-key')).toBeInTheDocument();
   });
 

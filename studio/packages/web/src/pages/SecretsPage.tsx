@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -198,7 +197,9 @@ export function SecretsPage() {
       {guard.routeHold}
       <div className={form ? 'drawer-layout-open' : undefined}>
         <div>
-          {secrets === null && !loadError && listError === null && <Skeleton label="Loading secrets…" shape="table" />}
+          {secrets === null && !loadError && listError === null && (
+            <Skeleton label="Loading secrets…" shape="table" />
+          )}
 
           {secrets !== null && secrets.length === 0 && (
             <p>No secrets yet. Add one to give a pipeline a credential to reference by name.</p>

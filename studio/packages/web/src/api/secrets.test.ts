@@ -76,7 +76,9 @@ describe('secrets API', () => {
   it('sends the cursor it is given, URL-encoded, with the same page size', async () => {
     const fetchMock = stubFetch(200, { items: [], nextCursor: null });
     await fetchSecretsPage('cur_1');
-    expect(fetchMock.mock.calls[0]![0]).toBe(`/api/secrets?limit=${SECRETS_PAGE_SIZE}&cursor=cur_1`);
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      `/api/secrets?limit=${SECRETS_PAGE_SIZE}&cursor=cur_1`,
+    );
   });
 
   it('creates a secret via POST and returns the public projection', async () => {
