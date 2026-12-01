@@ -62,6 +62,7 @@ import { downloadPipelineExport } from '../../api/pipelineExport';
 import { PipelineCodeColumn } from './PipelineCodeColumn';
 import { PipelineCompareColumn } from './PipelineCompareColumn';
 import { listConnections } from '../../api/connections';
+import { takeCanvasReads } from './canvasPrefetch';
 import { listDatasets } from '../../api/datasets';
 import { listGlobalParams, toGlobalReads } from '../../api/globalParams';
 import { getWorkspaceSettings } from '../../api/workspaceSettings';
@@ -739,15 +740,20 @@ export function PipelineCanvas({
       const latest = latestVersion(list);
       return latest === null ? null : getPipelineVersion(pipelineId, latest.version, ctrl.signal);
     };
+    // #720 — the route started these two reads beside its own `getPipeline`;
+    // adopt them rather than start a second round trip behind it. They are not
+    // tied to this effect's signal, so a late answer is dropped below.
+    const prefetched = takeCanvasReads(pipelineId);
     Promise.all([
-      listPipelineVersions(pipelineId, ctrl.signal).then(
+      (prefetched?.versions ?? listPipelineVersions(pipelineId, ctrl.signal)).then(
         async (list) => [list, await headDocOf(list)] as const,
       ),
-      listConnections(ctrl.signal),
+      prefetched?.connections ?? listConnections(ctrl.signal),
       listDatasets(ctrl.signal),
       listGlobalParams(ctrl.signal),
     ])
       .then(([[loadedVersions, head], conns, sets, globals]) => {
+        if (ctrl.signal.aborted) return;
         store.getState().setGlobals(toGlobalReads(globals));
         store.getState().loadVersion(head);
         if (head !== null) putVersionDoc(head);

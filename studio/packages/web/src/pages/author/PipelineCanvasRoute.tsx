@@ -7,6 +7,7 @@ import { ApiError } from '../../api/client';
 import { getPipeline } from '../../api/pipelines';
 import { pipelinesStore, type PipelinesStore } from '../../stores/pipelinesStore';
 import { PipelineCanvas } from '../pipeline/PipelineCanvas';
+import { prefetchCanvasReads } from '../pipeline/canvasPrefetch';
 import { useShellLabel } from '../../shell/shellLabel';
 import { PIPELINES_PATH, readOpenNode, readOpenVersion } from './pipelinePath';
 import { PageHeader } from '../../lib/PageHeader';
@@ -87,6 +88,8 @@ function CanvasFor({
   // (React's `set-state-in-effect` guidance) — as the canvas's own load does.
   useEffect(() => {
     const ctrl = new AbortController();
+    // #720 — the canvas's own reads start NOW, beside this fetch, not after it.
+    prefetchCanvasReads(pipelineId);
     getPipeline(pipelineId, ctrl.signal)
       .then(setPipeline)
       .catch((err: unknown) => {
