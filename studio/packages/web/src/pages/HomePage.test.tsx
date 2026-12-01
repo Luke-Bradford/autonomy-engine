@@ -1,9 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import type { RunSummary } from '@autonomy-studio/shared';
+import type { AccountQuotaDisplayState, HomeSummary, RunSummary } from '@autonomy-studio/shared';
 import { HomePage, HOME_RECENT_RUNS } from './HomePage';
+import { GET_STARTED_STEPS, HOME_QUICK_ACTIONS } from './homeContent';
 import { listRuns } from '../api/runs';
+import { fetchHomeSummary } from '../api/home';
+import { fetchAccountQuotaDisplay } from '../api/monitor';
+import { QUICK_ACTION_PARAM } from '../lib/quickAction';
+import { pipelinePath } from './author/pipelinePath';
+import { GUIDE_PAGES } from './help/guidePages';
 import { runStatusLabel } from './runs/runStatus';
 import { runDetailPath } from './runs/runPath';
 
@@ -14,7 +21,41 @@ vi.mock('../api/runs', async (importActual) => ({
   listRuns: vi.fn(),
 }));
 
+vi.mock('../api/home', () => ({ fetchHomeSummary: vi.fn() }));
+vi.mock('../api/monitor', async (importActual) => ({
+  ...(await importActual<typeof import('../api/monitor')>()),
+  fetchAccountQuotaDisplay: vi.fn(),
+}));
+
 const listRunsMock = vi.mocked(listRuns);
+const homeMock = vi.mocked(fetchHomeSummary);
+const quotaMock = vi.mocked(fetchAccountQuotaDisplay);
+
+const NOW = 1_700_000_000_000;
+
+/** An empty workspace's summary, as the server answers it. */
+function summary(over: Partial<HomeSummary> = {}): HomeSummary {
+  return {
+    generatedAt: NOW,
+    runs: { since: '24h', windowStart: NOW - 86_400_000, total: 0, byStatus: [] },
+    attention: { total: 0, items: [] },
+    nextFires: [],
+    recentPipelines: [],
+    setup: { connection: false, pipeline: false, run: false, trigger: false },
+    ...over,
+  };
+}
+
+const UNREADABLE_QUOTA: AccountQuotaDisplayState = {
+  generated_at: NOW / 1000,
+  account: { claude: null },
+  unavailable: { claude: 'no_credential' },
+};
+
+beforeEach(() => {
+  homeMock.mockResolvedValue(summary());
+  quotaMock.mockResolvedValue(UNREADABLE_QUOTA);
+});
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -45,10 +86,14 @@ function runRow(over: Partial<RunSummary> = {}): RunSummary {
 
 /** Home is rendered inside a router because every run row is a `Link`. */
 function renderHome() {
-  const router = createMemoryRouter([{ path: '/', element: <HomePage /> }], {
-    initialEntries: ['/'],
-  });
-  return render(<RouterProvider router={router} />);
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <HomePage /> },
+      { path: '*', element: <p>elsewhere</p> },
+    ],
+    { initialEntries: ['/'] },
+  );
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 describe('HomePage', () => {
@@ -189,5 +234,238 @@ describe('HomePage', () => {
     }
     // One `h1`, so `getByRole('heading', {name: 'Home'})` stays unambiguous.
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  describe('#1399 OR8 — tiles, lists, quick actions and the checklist', () => {
+    const region = (name: string) => screen.findByRole('region', { name });
+
+    beforeEach(() => {
+      listRunsMock.mockResolvedValue({ items: [], nextCursor: null });
+    });
+
+    it('the runs tile: the server’s 24h counts by status, each opening the Runs list on them', async () => {
+      homeMock.mockResolvedValue(
+        summary({
+          runs: {
+            since: '24h',
+            windowStart: NOW - 86_400_000,
+            total: 5,
+            byStatus: [
+              { status: 'queued', count: 1 },
+              { status: 'success', count: 3 },
+              { status: 'failure', count: 1 },
+            ],
+          },
+        }),
+      );
+      renderHome();
+      const tile = within(await region('Runs, last 24h'));
+      expect(await tile.findByRole('link', { name: '5 runs' })).toHaveAttribute(
+        'href',
+        '/monitor/runs?since=24h',
+      );
+      const queued = tile.getByRole('link', { name: `1 ${runStatusLabel('queued')}` });
+      expect(queued).toHaveAttribute('href', '/monitor/runs?since=24h&status=queued');
+      expect(tile.getByRole('link', { name: `3 ${runStatusLabel('success')}` })).toHaveAttribute(
+        'href',
+        '/monitor/runs?since=24h&status=success',
+      );
+    });
+
+    it('the attention tile: the failing count and each pipeline linking to its failing run', async () => {
+      homeMock.mockResolvedValue(
+        summary({
+          attention: {
+            total: 7,
+            items: [
+              {
+                pipelineId: 'pl_1',
+                pipelineName: 'Nightly report',
+                runId: 'run_bad',
+                status: 'failure',
+                startedAt: NOW - 1000,
+              },
+            ],
+          },
+        }),
+      );
+      renderHome();
+      const tile = within(await region('Needs attention'));
+      // The SERVER's total, not the length of the capped list.
+      expect(await tile.findByText('7 pipelines failing')).toBeInTheDocument();
+      expect(tile.getByRole('link', { name: 'Nightly report' })).toHaveAttribute(
+        'href',
+        runDetailPath('run_bad'),
+      );
+    });
+
+    it('the next-scheduled tile: each fire with its trigger and pipeline', async () => {
+      homeMock.mockResolvedValue(
+        summary({
+          nextFires: [
+            {
+              triggerId: 'trg_1',
+              triggerName: 'Hourly',
+              at: NOW + 60_000,
+              pipelineId: 'pl_1',
+              pipelineName: 'Nightly report',
+            },
+          ],
+        }),
+      );
+      renderHome();
+      const tile = within(await region('Next scheduled'));
+      expect(await tile.findByRole('link', { name: 'Hourly → Nightly report' })).toHaveAttribute(
+        'href',
+        pipelinePath('pl_1'),
+      );
+    });
+
+    it('the quota tile: each window’s used share', async () => {
+      quotaMock.mockResolvedValue({
+        generated_at: NOW / 1000,
+        account: {
+          claude: {
+            five_hour: { utilization: 0.42, resets_at: null },
+            seven_day: { utilization: 0.07, resets_at: null },
+          },
+        },
+      });
+      renderHome();
+      const tile = within(await region('Quota'));
+      expect(await tile.findByText('Claude: 5-hour 42% used · 7-day 7% used')).toBeInTheDocument();
+      // Read once, never polled.
+      expect(quotaMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('an unreadable quota says Unavailable and why, never 0%', async () => {
+      renderHome();
+      const tile = within(await region('Quota'));
+      expect(await tile.findByText(/Claude: Unavailable\./)).toBeInTheDocument();
+      expect(tile.queryByText(/0%/)).not.toBeInTheDocument();
+    });
+
+    it('a retained older quota reading is shown only labelled as last read', async () => {
+      quotaMock.mockResolvedValue({
+        ...UNREADABLE_QUOTA,
+        last_known: {
+          claude: { seven_day: { utilization: 0.13, resets_at: null } },
+          read_at: NOW / 1000 - 600,
+        },
+      });
+      renderHome();
+      const tile = within(await region('Quota'));
+      expect(
+        await tile.findByText(/^Claude: Unavailable\. .* Last read .*: 7-day 13% used\.$/),
+      ).toBeInTheDocument();
+    });
+
+    it('lists the recently edited pipelines, each opening its editor', async () => {
+      homeMock.mockResolvedValue(
+        summary({
+          recentPipelines: [
+            { id: 'pl_a', name: 'Alpha', modifiedAt: NOW },
+            { id: 'pl_b', name: 'Beta', modifiedAt: NOW - 1000 },
+          ],
+        }),
+      );
+      renderHome();
+      const table = await screen.findByRole('table', { name: 'Recently edited pipelines' });
+      const [, first, second] = within(table).getAllByRole('row');
+      expect(within(first!).getByRole('link', { name: 'Alpha' })).toHaveAttribute(
+        'href',
+        pipelinePath('pl_a'),
+      );
+      expect(within(second!).getByRole('link', { name: 'Beta' })).toBeInTheDocument();
+    });
+
+    it('offers the three quick actions, each opening its page’s own toolbar action', async () => {
+      const user = userEvent.setup();
+      expect(HOME_QUICK_ACTIONS.map((a) => a.label)).toEqual([
+        'New pipeline',
+        'New connection',
+        'Import',
+      ]);
+      const expected = {
+        'New pipeline': `/author/pipelines?${QUICK_ACTION_PARAM}=new`,
+        'New connection': `/manage/connections?${QUICK_ACTION_PARAM}=new`,
+        Import: `/author/pipelines?${QUICK_ACTION_PARAM}=import`,
+      };
+      for (const [label, to] of Object.entries(expected)) {
+        const { router } = renderHome();
+        await user.click(await screen.findByRole('button', { name: label }));
+        const { pathname, search } = router.state.location;
+        expect(`${pathname}${search}`).toBe(to);
+        cleanup();
+      }
+    });
+
+    it('the checklist: each step done from the server’s flags, each linking to its guide section', async () => {
+      homeMock.mockResolvedValue(
+        summary({ setup: { connection: true, pipeline: true, run: false, trigger: false } }),
+      );
+      renderHome();
+      const list = within(await region('Get started'));
+      const items = list.getAllByRole('listitem');
+      expect(items.map((li) => li.textContent)).toEqual([
+        '✓ Done Create a connection',
+        '✓ Done Build a pipeline',
+        'To do Run it',
+        'To do Schedule it',
+      ]);
+      expect(GET_STARTED_STEPS).toHaveLength(4);
+      expect(list.getByRole('link', { name: 'Create a connection' })).toHaveAttribute(
+        'href',
+        '/help/getting-started#2-add-a-connection',
+      );
+      expect(list.getByRole('link', { name: 'Build a pipeline' })).toHaveAttribute(
+        'href',
+        '/help/getting-started#3-build-a-pipeline',
+      );
+      expect(list.getByRole('link', { name: 'Run it' })).toHaveAttribute(
+        'href',
+        '/help/getting-started#4-run-it',
+      );
+      expect(list.getByRole('link', { name: 'Schedule it' })).toHaveAttribute(
+        'href',
+        '/help/getting-started#5-schedule-it',
+      );
+    });
+
+    it('every checklist heading is a real heading of the getting-started guide', async () => {
+      const page = await GUIDE_PAGES['getting-started.md']!();
+      for (const step of GET_STARTED_STEPS) expect(page).toContain(`\n## ${step.heading}\n`);
+    });
+
+    it('hides the checklist once every step is done', async () => {
+      homeMock.mockResolvedValue(
+        summary({ setup: { connection: true, pipeline: true, run: true, trigger: true } }),
+      );
+      renderHome();
+      await region('Runs, last 24h');
+      await waitFor(() => expect(homeMock).toHaveBeenCalled());
+      await screen.findByText('No runs in the last 24 hours.');
+      expect(screen.queryByRole('region', { name: 'Get started' })).not.toBeInTheDocument();
+    });
+
+    it('an empty workspace reads cleanly: plain sentences, no zeros or NaN', async () => {
+      const { container } = renderHome();
+      expect(await screen.findByText('No runs in the last 24 hours.')).toBeInTheDocument();
+      expect(screen.getByText(/Nothing failing/)).toBeInTheDocument();
+      expect(screen.getByText('No schedules armed.')).toBeInTheDocument();
+      expect(screen.getByText(/No pipelines yet\./)).toBeInTheDocument();
+      expect(await screen.findByText(/Press Run in a pipeline's editor/)).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Get started' })).toBeInTheDocument();
+      await screen.findByText(/Claude: Unavailable/);
+      expect(container.textContent).not.toMatch(/NaN|undefined|\b0 runs\b|0%/);
+    });
+
+    it('a failed summary read is said, not shown as an empty workspace', async () => {
+      homeMock.mockRejectedValue(new Error('summary down'));
+      renderHome();
+      expect(await screen.findByText('summary down')).toBeInTheDocument();
+      expect(screen.queryByText('No runs in the last 24 hours.')).not.toBeInTheDocument();
+      expect(screen.queryByText('No schedules armed.')).not.toBeInTheDocument();
+    });
   });
 });

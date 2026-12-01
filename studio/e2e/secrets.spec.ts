@@ -303,4 +303,40 @@ test.describe('#1060 the secrets vault has a front end', () => {
     await expect(value).toHaveValue('typed-before-save-editable');
     await expectQuiet(page, problems, [/503/]);
   });
+
+  test('#542 shows the first page and loads the second through Load more', async ({ page }) => {
+    const problems = collectPageProblems(page);
+    // One more than a page, so there is exactly one row behind the button. The
+    // suite shares one SQLite file, so the rows are removed again in `finally`.
+    const PAGE = 25;
+    const names = Array.from(
+      { length: PAGE + 1 },
+      (_, i) => `e2e-542-page-${String(i).padStart(2, '0')}`,
+    );
+    const ids: string[] = [];
+    try {
+      for (const name of names) {
+        const made = await page.request.post('/api/secrets', { data: { name, secret: 'x' } });
+        expect(made.status(), await made.text()).toBe(201);
+        ids.push(((await made.json()) as { id: string }).id);
+      }
+
+      await page.goto('/#/manage/secrets');
+      await page.getByRole('heading', { name: 'Secrets' }).waitFor();
+      await fluentRootReady(page);
+
+      const more = page.getByRole('button', { name: 'Load more secrets' });
+      await expect(more).toBeVisible();
+      // The first page only: mounting did not walk to the end.
+      await expect(page.getByRole('row')).toHaveCount(PAGE + 1); // + header row
+      await expect(page.getByRole('cell', { name: names[PAGE]!, exact: true })).toHaveCount(0);
+
+      await more.click();
+      await expect(page.getByRole('cell', { name: names[PAGE]!, exact: true })).toBeVisible();
+      await expect(more).toHaveCount(0);
+    } finally {
+      for (const id of ids) await page.request.delete(`/api/secrets/${id}`);
+    }
+    await expectQuiet(page, problems);
+  });
 });

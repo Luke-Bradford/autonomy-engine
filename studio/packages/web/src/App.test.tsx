@@ -17,6 +17,12 @@ import { AppThemeProvider } from './theme/AppThemeProvider';
 // the same pair, which is the pattern the guard in `vitest.setup.ts` exists to
 // stop repeating.
 vi.mock('./api/demo', async () => (await import('./testing/apiModuleMocks')).demoModuleMock());
+vi.mock('./api/home', async () => (await import('./testing/apiModuleMocks')).homeModuleMock());
+// Home reads the quota once on mount; no test here is about it.
+vi.mock('./api/monitor', async (importActual) => ({
+  ...(await importActual<typeof import('./api/monitor')>()),
+  fetchAccountQuotaDisplay: vi.fn().mockRejectedValue(new Error('quota not stubbed')),
+}));
 
 vi.mock('./api/version', async () =>
   (await import('./testing/apiModuleMocks')).versionModuleMock(),

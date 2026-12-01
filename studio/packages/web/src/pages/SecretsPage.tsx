@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -14,11 +13,11 @@ import {
   SecretWriteSchema,
   createSecret,
   deleteSecret,
-  listSecrets,
+  fetchSecretsPage,
   rotateSecret,
   type NamedSecret,
 } from '../api/secrets';
-import { useGuardedLoad } from '../hooks/useGuardedLoad';
+import { PAGE_STALLED_LABEL, usePagedList } from '../hooks/usePagedList';
 import { FormDrawer } from '../lib/form/FormDrawer';
 import { Section } from '../lib/Section';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
@@ -94,7 +93,23 @@ function savePayloadSignature(form: FormState): string {
  */
 export function SecretsPage() {
   const [confirm, confirmDialog] = useConfirm();
-  const [secrets, setSecrets] = useState<NamedSecret[] | null>(null);
+  // #542 — the first page, then one more per "Load more", rather than a walk of
+  // every page on mount. `refresh` re-reads the first page (after a create,
+  // replace or delete) and drops the loaded tail: a mutation shifts the
+  // sequence, so a fresh head glued to a stale tail could skip rows.
+  const fetchPage = useCallback(
+    (cursor: string | undefined, signal: AbortSignal) => fetchSecretsPage(cursor, signal),
+    [],
+  );
+  const {
+    items: secrets,
+    error: listError,
+    busy,
+    stalled,
+    hasMore,
+    loadMore,
+    refresh,
+  } = usePagedList(fetchPage);
   // #1470 — a removed row hands focus to its neighbour's ⋯, else to this.
   const createRef = useRef<HTMLButtonElement>(null);
   const { restoreFocus: removalFocus, removing: removingRow } = useFocusAfterRemoval(
@@ -119,28 +134,6 @@ export function SecretsPage() {
     closeWhere,
     ...drawer
   } = useDrawerForm(savePayloadSignature);
-  const guardedLoad = useGuardedLoad();
-
-  /** The ONE load path — the mount effect below and every post-mutation
-   *  refetch. The hook owns the ticket and the mount `AbortController`. */
-  const refresh = useCallback(
-    () =>
-      guardedLoad(listSecrets, {
-        onData: (list) => {
-          setSecrets(list);
-          setLoadError(null);
-        },
-        onError: (err) => setLoadError(`Could not load secrets: ${messageOf(err)}`),
-      }),
-    [guardedLoad],
-  );
-
-  // `refresh` is stable (so is the runner it closes over), so this is the
-  // initial load and nothing more.
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
   const onDelete = useCallback(
     (secret: NamedSecret, origin: RowMenuOrigin) =>
       runRemove(secret.id, async () => {
@@ -162,7 +155,8 @@ export function SecretsPage() {
         try {
           await deleteSecret(secret.id);
           closeWhere((open) => open.id === secret.id);
-          await refresh();
+          setLoadError(null);
+          refresh();
         } catch (err) {
           forget();
           setLoadError(`Could not delete “${secret.name}”: ${messageOf(err)}`);
@@ -189,13 +183,23 @@ export function SecretsPage() {
           {loadError}
         </p>
       )}
+      {listError !== null && (
+        <p role="alert" className="error">
+          {listError.scope === 'more'
+            ? `Could not load more secrets: ${listError.message}`
+            : `Could not load secrets: ${listError.message}`}
+        </p>
+      )}
+      <span role="status">{stalled ? PAGE_STALLED_LABEL : ''}</span>
 
       {/* #1396 — the list and the form side by side; the form is a column, not
           an overlay, so the row actions stay reachable while it is open. */}
       {guard.routeHold}
       <div className={form ? 'drawer-layout-open' : undefined}>
         <div>
-          {secrets === null && !loadError && <Skeleton label="Loading secrets…" shape="table" />}
+          {secrets === null && !loadError && listError === null && (
+            <Skeleton label="Loading secrets…" shape="table" />
+          )}
 
           {secrets !== null && secrets.length === 0 && (
             <p>No secrets yet. Add one to give a pipeline a credential to reference by name.</p>
@@ -255,6 +259,14 @@ export function SecretsPage() {
               </tbody>
             </table>
           )}
+
+          {/* Only while the server said there IS another page, so the end of the
+              list is never confused with a list that stopped loading (#542). */}
+          {hasMore && (
+            <button type="button" onClick={loadMore} disabled={busy}>
+              Load more secrets
+            </button>
+          )}
         </div>
 
         {form && (
@@ -268,9 +280,9 @@ export function SecretsPage() {
             returnFocusTo={openerRef}
             onClose={drawer.requestClose}
             onSaveFailed={saveFailedFor(formSeq)}
-            onSaved={async () => {
+            onSaved={() => {
               drawer.closeIfLatest(formSeq);
-              await refresh();
+              refresh();
             }}
           />
         )}

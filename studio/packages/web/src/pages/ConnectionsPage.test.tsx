@@ -13,6 +13,7 @@ import { ROW_EDIT, chooseRowAction, closeRowMenu } from '../testing/rowActions';
 import { answerConfirm, setConfirmName } from '../testing/confirmDialog';
 import { TYPED_NAME_SUFFIX, typedNameLabel } from '../lib/confirm/typedName';
 import { ApiError } from '../api/client';
+import { QUICK_ACTION_PARAM } from '../lib/quickAction';
 
 /**
  * #1477 — "New connection" opens the kind gallery first; the form opens for
@@ -1998,6 +1999,11 @@ describe('#1477 New connection opens the kind gallery first', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(prompt()).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('#1399 OR8 — Home’s “New connection” (?do=new) opens the gallery on arrival', async () => {
+    renderWithRouter(<ConnectionsPage />, `/manage/connections?${QUICK_ACTION_PARAM}=new`);
+    expect(await screen.findByRole('dialog', { name: 'New connection' })).toBeInTheDocument();
   });
 
   it('shows a kind turned off in Integrations as disabled, with the reason (#1418)', async () => {

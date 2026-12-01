@@ -397,6 +397,14 @@ export function triggerRunsPath(triggerId: string): string {
   return runsListPath(RUN_FILTER_PARAMS.triggerId, triggerId);
 }
 
+/** #1399 OR8 — the runs list over a window, optionally of one status (Home's
+ * runs tile), under the list's own `?since=` and `?status=` params. */
+export function runsInWindowPath(since: RunSince, status?: RunStatus): string {
+  const query = new URLSearchParams({ [RUN_FILTER_PARAMS.since]: since });
+  if (status !== undefined) query.set(RUN_FILTER_PARAMS.status, status);
+  return `/monitor/runs?${query.toString()}`;
+}
+
 /** The runs list under one of its own filter params. */
 function runsListPath(param: string, value: string): string {
   return `/monitor/runs?${new URLSearchParams({ [param]: value }).toString()}`;

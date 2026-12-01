@@ -40,10 +40,12 @@ import {
   GlobalParamCreateBodySchema,
   GlobalParamPatchBodySchema,
   HelloSchema,
+  HomeSummarySchema,
   IntegrationChoicesPutBodySchema,
   IntegrationChoicesSchema,
   IntegrationsResponseSchema,
   ManualRunRequestSchema,
+  NameSearchQuerySchema,
   PaginationQuerySchema,
   PipelineBundleExportBodySchema,
   PipelineDependentsResponseSchema,
@@ -147,7 +149,7 @@ export const API_OPERATIONS: Record<OperationKey, ApiOperation> = {
   'GET /api/pipelines': {
     summary: 'List pipelines, a page at a time',
     tag: 'Pipelines',
-    query: paged(ListPipelinesQuerystringSchema),
+    query: paged(ListPipelinesQuerystringSchema.extend(NameSearchQuerySchema.shape)),
   },
   'POST /api/pipelines': {
     summary: 'Create a pipeline',
@@ -381,7 +383,7 @@ export const API_OPERATIONS: Record<OperationKey, ApiOperation> = {
   'GET /api/connections': {
     summary: 'List connections, a page at a time',
     tag: 'Connections',
-    query: PaginationQuerySchema,
+    query: paged(NameSearchQuerySchema),
   },
   'POST /api/connections': {
     summary: 'Create a connection',
@@ -434,7 +436,7 @@ export const API_OPERATIONS: Record<OperationKey, ApiOperation> = {
   'GET /api/datasets': {
     summary: 'List datasets, a page at a time',
     tag: 'Datasets',
-    query: PaginationQuerySchema,
+    query: paged(NameSearchQuerySchema),
   },
   'POST /api/datasets': {
     summary: 'Create a dataset',
@@ -504,7 +506,7 @@ export const API_OPERATIONS: Record<OperationKey, ApiOperation> = {
   'GET /api/secrets': {
     summary: 'List secrets, a page at a time (never their values)',
     tag: 'Secrets',
-    query: PaginationQuerySchema,
+    query: paged(NameSearchQuerySchema),
   },
   'POST /api/secrets': {
     summary: 'Store a secret',
@@ -529,7 +531,7 @@ export const API_OPERATIONS: Record<OperationKey, ApiOperation> = {
   'GET /api/global-params': {
     summary: 'List global parameters, a page at a time',
     tag: 'Global parameters',
-    query: PaginationQuerySchema,
+    query: paged(NameSearchQuerySchema),
   },
   'POST /api/global-params': {
     summary: 'Create a global parameter',
@@ -619,6 +621,11 @@ export const API_OPERATIONS: Record<OperationKey, ApiOperation> = {
   },
 
   // ── Monitor ──
+  'GET /api/home': {
+    summary: 'The Home page: recent runs, failing pipelines, next fires and setup',
+    tag: 'Monitor',
+    response: HomeSummarySchema,
+  },
   'GET /api/monitor/ai-activity': {
     summary: 'What the AI agents are doing now',
     tag: 'Monitor',

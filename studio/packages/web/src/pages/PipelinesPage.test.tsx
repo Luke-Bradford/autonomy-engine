@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QUICK_ACTION_PARAM } from '../lib/quickAction';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -1736,6 +1737,28 @@ describe('PipelinesPage', () => {
     await user.click(drawer.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('form', { name: 'Import' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import' })).toHaveFocus();
+  });
+
+  it('#1399 OR8 — Home’s quick actions: ?do=new opens New pipeline, ?do=import opens Import, once', async () => {
+    const user = userEvent.setup();
+    const { router } = renderWithDataRouter(
+      <PipelinesPage store={createPipelinesStore()} />,
+      `/author/pipelines?${QUICK_ACTION_PARAM}=new`,
+    );
+    expect(await screen.findByRole('form', { name: 'New pipeline' })).toBeInTheDocument();
+    // Pressed through the toolbar button, and the param dropped so a reload does not reopen it.
+    expect(router.state.location.search).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: '+ New pipeline' })).toHaveFocus();
+  });
+
+  it('#1399 OR8 — ?do=import opens the Import drawer', async () => {
+    renderWithDataRouter(
+      <PipelinesPage store={createPipelinesStore()} />,
+      `/author/pipelines?${QUICK_ACTION_PARAM}=import`,
+    );
+    const drawer = within(await screen.findByRole('form', { name: 'Import' }));
+    expect(drawer.getByLabelText('Export file')).toBeInTheDocument();
   });
 
   it('holds the Import drawer open while the demo loads, then refreshes the list', async () => {

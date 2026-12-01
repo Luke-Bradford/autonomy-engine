@@ -317,6 +317,68 @@
   gap: var(--space-4);
 }
 
+/* The four tiles share a row when the page is wide enough, each its own named
+   `Section`; no card chrome (OR40 S6). */
+.home-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-5);
+  margin-top: var(--space-2);
+}
+
+/* Every tile's heading on one line: the first is a first child, and would
+   otherwise sit higher than the rest. */
+.home-tiles > .section {
+  margin-top: 0;
+}
+
+.home-tile__figure {
+  font: var(--type-section);
+  margin-block: 0 var(--space-2);
+}
+
+.home-tile__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.home-tile__list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.home-tile__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.home-tile__empty {
+  color: var(--muted);
+  margin: 0;
+}
+
+.home-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  padding-left: var(--space-5);
+  margin: 0;
+}
+
+.home-checklist__state {
+  font: var(--type-caption);
+  color: var(--muted);
+}
+
+.home-checklist li[data-done='true'] .home-checklist__state {
+  color: var(--success);
+}
+
 /* --- Secondary pane + splitter + command bar (U3) ------------------------- */
 
 /* #1594 OR40 S5b — the pane's `nav` holds its body AND its resize separator, so

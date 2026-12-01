@@ -26,6 +26,7 @@ import { PANE_DEFAULT_WIDTH, uiStore } from './stores/uiStore';
 // the same pair, which is the pattern the guard in `vitest.setup.ts` exists to
 // stop repeating.
 vi.mock('./api/demo', async () => (await import('./testing/apiModuleMocks')).demoModuleMock());
+vi.mock('./api/home', async () => (await import('./testing/apiModuleMocks')).homeModuleMock());
 
 vi.mock('./api/version', async () =>
   (await import('./testing/apiModuleMocks')).versionModuleMock(),
@@ -161,7 +162,7 @@ vi.mock('./api/alerts', async (importActual) => ({
 }));
 vi.mock('./api/secrets', async (importActual) => ({
   ...(await importActual<typeof import('./api/secrets')>()),
-  listSecrets: vi.fn().mockResolvedValue([]),
+  fetchSecretsPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
 }));
 vi.mock('./api/globalParams', async (importActual) => ({
   ...(await importActual<typeof import('./api/globalParams')>()),
