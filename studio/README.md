@@ -181,6 +181,17 @@ node dist/backup/cli.js restore <backup name or file>
 
 In the image: `docker compose run --rm studio node dist/backup/cli.js list`.
 
+## API reference
+
+`GET /api/docs` returns an OpenAPI 3.1 document for every API route. Scripts
+and API clients can read it, or you can load it into any OpenAPI viewer. It is
+built from the same Zod schemas the server checks requests with, so it cannot
+drift from them. Where a response has no shared schema yet, the document says
+only that it is JSON.
+
+To add a route, give it an entry in
+`packages/server/src/openapi/operations.ts`. The server test fails until you do.
+
 ## Configuration
 
 All configuration is via environment variables. The value shown is the default

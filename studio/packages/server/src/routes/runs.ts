@@ -86,11 +86,11 @@ import { KeyedSlots } from '../util/keyed-slots.js';
  * already applies via a Zod schema.
  */
 /** #1409 — `POST /api/runs/purge`'s body: an optional whole-day window override. */
-const RunPurgeBodySchema = z.object({
+export const RunPurgeBodySchema = z.object({
   olderThanDays: z.number().int().min(1).optional(),
 });
 
-const ListRunsQuerystringSchema = z.object({
+export const ListRunsQuerystringSchema = z.object({
   pipelineVersionId: z.string().min(1).optional(),
   triggerId: z.string().min(1).optional(),
   parentRunId: z.string().min(1).optional(),

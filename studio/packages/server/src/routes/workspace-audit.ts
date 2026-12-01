@@ -20,7 +20,7 @@ import { pageArgsFromQuery } from './util.js';
  * readers all mean APPEND order — to save one query parameter at a single
  * caller.
  */
-const AuditQuerySchema = z.object({
+export const AuditQuerySchema = z.object({
   order: z.enum(['asc', 'desc']).default('asc'),
 });
 

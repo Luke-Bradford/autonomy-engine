@@ -10,7 +10,7 @@ import { requireOwnedConnection } from './util.js';
  * so the body stays the bare envelope every other kind already sends. A
  * repeated `connectionId` arrives as an array and is a 400, never a pick.
  */
-const ImportQuerySchema = z.object({ connectionId: z.string().min(1).optional() });
+export const ImportQuerySchema = z.object({ connectionId: z.string().min(1).optional() });
 
 /**
  * The one import entry point for every version-stamped export envelope

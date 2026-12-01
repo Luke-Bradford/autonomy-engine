@@ -61,7 +61,7 @@ import { exportPipeline, exportPipelineBundle } from '../portability/index.js';
 import { REQUEST_BODY_LIMIT_BYTES } from '../limits.js';
 
 /** `ownerId` is stamped from `request.principal`, never client-supplied. */
-const PipelineWriteBodySchema = NewPipelineSchema.omit({ ownerId: true });
+export const PipelineWriteBodySchema = NewPipelineSchema.omit({ ownerId: true });
 
 /**
  * PATCH body: like the write shape but with NO `.default()` on `concurrency` or
@@ -71,7 +71,7 @@ const PipelineWriteBodySchema = NewPipelineSchema.omit({ ownerId: true });
  * never become a value). Absent = preserve; explicit `null` = clear; the write
  * rules still hold.
  */
-const PipelinePatchBodySchema = PipelineWriteBodySchema.extend({
+export const PipelinePatchBodySchema = PipelineWriteBodySchema.extend({
   concurrency: z.number().int().positive().nullable(),
   folder: PipelineFolderSchema.nullable(),
 }).partial();
@@ -94,7 +94,7 @@ const PipelinePatchBodySchema = PipelineWriteBodySchema.extend({
  *
  * Absent means live-only, matching the pre-#1058 default.
  */
-const ListPipelinesQuerystringSchema = z.object({
+export const ListPipelinesQuerystringSchema = z.object({
   archived: z.enum(['true', 'false']).optional(),
 });
 
@@ -106,7 +106,7 @@ const ListPipelinesQuerystringSchema = z.object({
  * gives: `z.coerce.number()` would read `?after=` as 0 and widen the answer to
  * everything, where a malformed cursor should be a 400.
  */
-const ListVersionsQuerystringSchema = z.object({
+export const ListVersionsQuerystringSchema = z.object({
   after: z
     .string()
     .regex(/^\d{1,15}$/)

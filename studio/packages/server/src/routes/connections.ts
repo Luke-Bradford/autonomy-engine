@@ -39,7 +39,7 @@ import { exportConnection } from '../portability/index.js';
  * plaintext `secret` — encrypted server-side into a `secrets` row before
  * anything touches the DB.
  */
-const ConnectionWriteBodySchema = NewConnectionSchema.omit({
+export const ConnectionWriteBodySchema = NewConnectionSchema.omit({
   ownerId: true,
   secretRef: true,
   parameters: true,
@@ -71,7 +71,7 @@ function toPublic(connection: Connection) {
  * row behind it. `kind` is parsed through the shared enum, so an unknown kind is
  * an honest 400 rather than a sentence about a missing adapter.
  */
-const ProbeDraftBodySchema = z.object({
+export const ProbeDraftBodySchema = z.object({
   kind: ConnectionKindSchema,
   config: z.record(z.string(), z.unknown()),
   secret: z.string().min(1).optional(),
@@ -82,7 +82,7 @@ const ProbeDraftBodySchema = z.object({
  * Both keys absent means "probe exactly what is stored", which is what the
  * connections list needs; the edit form sends the config on screen.
  */
-const ProbeSavedBodySchema = z.object({
+export const ProbeSavedBodySchema = z.object({
   config: z.record(z.string(), z.unknown()).optional(),
   secret: z.string().min(1).optional(),
 });
