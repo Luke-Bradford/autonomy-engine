@@ -127,7 +127,7 @@ export type ActiveVersionLabel = number | 'unnamed' | null | undefined;
  */
 export function activeVersionLabel(
   active: ActiveVersionState,
-  versions: PipelineVersion[],
+  versions: readonly Pick<PipelineVersion, 'id' | 'version'>[],
 ): ActiveVersionLabel {
   if (active === undefined) return undefined;
   if (active === null) return null;

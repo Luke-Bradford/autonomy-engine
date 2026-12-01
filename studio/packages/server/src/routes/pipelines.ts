@@ -12,6 +12,7 @@ import {
   PipelineFolderSchema,
   PipelineSummariesResponseSchema,
   PipelineVersionStatesResponseSchema,
+  PipelineVersionSummariesResponseSchema,
   PublishPipelineBodySchema,
   PublishPipelineResultSchema,
   canonicalStringify,
@@ -40,6 +41,8 @@ import {
   getWorkspaceGit,
   isDebugVersion,
   listPipelineVersionStates,
+  listPipelineVersionSummaries,
+  getSavedPipelineVersion,
   listPipelineVersions,
   listPipelinesPage,
   restorePipeline,
@@ -145,6 +148,19 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/pipelines/version-states', async (request) =>
     PipelineVersionStatesResponseSchema.parse({
       items: listPipelineVersionStates(db, request.principal.ownerId),
+    }),
+  );
+
+  /**
+   * #1410 OR19 — every saved version of every live pipeline, as summaries (no
+   * doc), in one read: the Triggers page's binding pickers, the editor's
+   * Triggers column and the call-node target picker. It replaces their
+   * per-pipeline N+1 over `/:id/versions`. A static path, so it is matched ahead
+   * of `/:id`.
+   */
+  fastify.get('/api/pipelines/version-summaries', async (request) =>
+    PipelineVersionSummariesResponseSchema.parse({
+      items: listPipelineVersionSummaries(db, request.principal.ownerId),
     }),
   );
 
@@ -718,9 +734,10 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
         request.params.id,
       );
       const versionNumber = Number(request.params.v);
+      // #1410 OR19 — one row, not the whole history read to find it.
       const version = Number.isInteger(versionNumber)
-        ? listPipelineVersions(db, pipeline.id).find((v) => v.version === versionNumber)
-        : undefined;
+        ? getSavedPipelineVersion(db, pipeline.id, versionNumber)
+        : null;
       if (!version) throw new NotFoundError('pipeline version', request.params.v);
       return version;
     },
