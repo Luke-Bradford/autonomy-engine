@@ -399,7 +399,13 @@ shipped:
 ## Non-goals
 
 - The **ADF recurrence MODEL** (`{frequency, interval, …}`) — S5b (see the S5a note above).
-- Broad event sources (file/queue/db-change) beyond HTTP/webhook — later.
+- Broad event sources (queue/db-change) beyond HTTP/webhook — later. **File arrival shipped
+  (#1408 OR17)** as its own mode, `storage_event`: a durable `storage_poll` alarm per enabled
+  trigger lists the watched folder through the connection's Get metadata (`fs`, `s3`,
+  `azure_blob`), takes a baseline on the first poll of a watch, then fires once per new or
+  overwritten file through the delivery ledger before recording it seen
+  (`scheduler/storage-event.ts`). `continuous` is not dispatched; the API refuses creating one or
+  switching a trigger to it.
 - Cross-trigger dependency graphs beyond tumbling self-dependency — later.
 - The UI recurrence/trigger builder (UI U14b renders this).
 

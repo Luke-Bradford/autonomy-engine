@@ -54,6 +54,7 @@ import {
   type WakeupStatus,
   type WebhookConfig,
   type WebhookDeliveryOutcome,
+  type StorageEventConfig,
   type WindowConfig,
   type WindowEventType,
   type WindowOrigin,
@@ -350,6 +351,9 @@ export const triggers = sqliteTable(
     // (`window` is a SQLite keyword since 3.25 but valid as a column name —
     // verified empirically; Drizzle quotes identifiers regardless.)
     window: text('window', { mode: 'json' }).$type<WindowConfig | null>(),
+    // #1408 OR17: the storage-event watch. Nullable JSON (the `window`
+    // precedent) — NULL for every other mode and every pre-0059 row.
+    storageEvent: text('storage_event', { mode: 'json' }).$type<StorageEventConfig | null>(),
     concurrency: text('concurrency', { mode: 'json' }).notNull().$type<Concurrency>(),
     runWindows: text('run_windows', { mode: 'json' }).$type<RunWindow[] | null>(),
     enabled: integer('enabled', { mode: 'boolean' }).notNull(),
@@ -998,6 +1002,41 @@ export const tumblingBackfillCursors = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => [primaryKey({ columns: [table.triggerId, table.configEpoch] })],
+);
+
+/**
+ * #1408 OR17 — a storage-event watch's baseline (migration 0059): a row means
+ * the first poll under `config_epoch` (the hash of the watch) has recorded the
+ * folder, so later polls fire for what is new.
+ */
+export const storageEventBaselines = sqliteTable(
+  'storage_event_baselines',
+  {
+    triggerId: text('trigger_id')
+      .notNull()
+      .references(() => triggers.id, { onDelete: 'cascade' }),
+    configEpoch: text('config_epoch').notNull(),
+    takenAt: integer('taken_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.triggerId, table.configEpoch] })],
+);
+
+/**
+ * #1408 OR17 — the files a storage-event watch has seen. `version` is the
+ * file's size and modified time, so an overwrite reads as changed.
+ */
+export const storageEventObjects = sqliteTable(
+  'storage_event_objects',
+  {
+    triggerId: text('trigger_id')
+      .notNull()
+      .references(() => triggers.id, { onDelete: 'cascade' }),
+    configEpoch: text('config_epoch').notNull(),
+    path: text('path').notNull(),
+    version: text('version').notNull(),
+    seenAt: integer('seen_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.triggerId, table.configEpoch, table.path] })],
 );
 
 /**

@@ -6,6 +6,9 @@ import {
   NewTriggerSchema,
   RunWindowSchema,
   RunWindowWriteSchema,
+  AUTHORABLE_TRIGGER_MODES,
+  StorageEventConfigSchema,
+  TRIGGER_MODE_DESCRIPTIONS,
   TriggerModeSchema,
   TriggerPublicSchema,
   TriggerSchema,
@@ -15,7 +18,7 @@ import {
 import { parseRunWindowTime } from '../triggers/run-window.js';
 
 describe('TriggerModeSchema', () => {
-  it.each(['manual', 'schedule', 'webhook', 'event', 'continuous', 'tumbling'])(
+  it.each(['manual', 'schedule', 'webhook', 'event', 'continuous', 'tumbling', 'storage_event'])(
     'accepts %s',
     (mode) => {
       expect(TriggerModeSchema.parse(mode)).toBe(mode);
@@ -126,6 +129,7 @@ const trigger = {
   webhook: null,
   event: null,
   window: null,
+  storageEvent: null,
   concurrency: { policy: 'skip_if_running' },
   runWindows: null,
   recurrence: null,
@@ -534,5 +538,61 @@ describe('NewTriggerSchema.runWindows (#1090)', () => {
   it('a .partial() PATCH that omits runWindows does not manufacture one', () => {
     const parsed = NewTriggerSchema.partial().parse({ enabled: false });
     expect('runWindows' in parsed && parsed.runWindows !== undefined).toBe(false);
+  });
+});
+
+// #1408 OR17 — `continuous` is not dispatched, so no new trigger may use it.
+describe('AUTHORABLE_TRIGGER_MODES', () => {
+  it('offers every mode but continuous', () => {
+    expect(AUTHORABLE_TRIGGER_MODES).not.toContain('continuous');
+    expect([...AUTHORABLE_TRIGGER_MODES, 'continuous'].sort()).toEqual(
+      [...TriggerModeSchema.options].sort(),
+    );
+  });
+
+  it('describes continuous as not built rather than planned', () => {
+    expect(TRIGGER_MODE_DESCRIPTIONS.continuous).toMatch(/^Not built/);
+  });
+});
+
+// #1408 OR17 — the storage-event watch.
+describe('StorageEventConfigSchema', () => {
+  it('fills the defaults: every file, this folder only, every 60 seconds', () => {
+    expect(StorageEventConfigSchema.parse({ connectionId: 'c1', folderPath: 'inbox' })).toEqual({
+      connectionId: 'c1',
+      folderPath: 'inbox',
+      fileName: '*',
+      recursive: false,
+      pollSeconds: 60,
+    });
+  });
+
+  it('refuses a poll interval outside 10 seconds to a day, and a fraction', () => {
+    const base = { connectionId: 'c1', folderPath: 'inbox' };
+    expect(StorageEventConfigSchema.safeParse({ ...base, pollSeconds: 9 }).success).toBe(false);
+    expect(StorageEventConfigSchema.safeParse({ ...base, pollSeconds: 86_401 }).success).toBe(
+      false,
+    );
+    expect(StorageEventConfigSchema.safeParse({ ...base, pollSeconds: 30.5 }).success).toBe(false);
+    expect(StorageEventConfigSchema.safeParse({ ...base, pollSeconds: 10 }).success).toBe(true);
+  });
+
+  it('refuses a folder separator in the file name, and a blank folder', () => {
+    const base = { connectionId: 'c1', folderPath: 'inbox' };
+    expect(StorageEventConfigSchema.safeParse({ ...base, fileName: 'a/*.csv' }).success).toBe(
+      false,
+    );
+    expect(StorageEventConfigSchema.safeParse({ ...base, folderPath: '  ' }).success).toBe(false);
+  });
+
+  it('reads a trigger written before the field as having no watch', () => {
+    const { storageEvent, ...legacy } = trigger;
+    void storageEvent;
+    expect(TriggerSchema.parse(legacy).storageEvent).toBeNull();
+  });
+
+  it('a .partial() PATCH that omits storageEvent does not manufacture one', () => {
+    const parsed = NewTriggerSchema.partial().parse({ enabled: false });
+    expect('storageEvent' in parsed && parsed.storageEvent !== undefined).toBe(false);
   });
 });

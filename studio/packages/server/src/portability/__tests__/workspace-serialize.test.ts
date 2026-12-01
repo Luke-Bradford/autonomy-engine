@@ -497,6 +497,48 @@ describe('serializeWorkspace', () => {
     expect(JSON.stringify(env)).not.toContain('super_secret_ref_value');
   });
 
+  // #1408 OR17 — a storage watch names its connection by resourceId, and a
+  // trigger with none carries no key, so every older trigger file is unchanged.
+  it("writes a storage watch with its connection's resourceId, and no key when there is none", () => {
+    const { db } = freshDb();
+    const pipeline = createPipeline(db, { ownerId: 'local', name: 'P' });
+    const version = createPipelineVersion(db, baseVersion(pipeline.id));
+    const connection = createConnection(db, {
+      ownerId: 'local',
+      name: 'Drop folder',
+      kind: 'fs',
+      config: { roots: ['/tmp'] },
+      secretRef: null,
+    });
+    const common = {
+      ownerId: 'local',
+      pipelineVersionId: version.id,
+      params: {},
+      schedule: null,
+      webhook: null,
+      concurrency: { policy: 'queue' as const },
+      runWindows: null,
+      enabled: true,
+    };
+    createTrigger(db, {
+      ...common,
+      name: 'Watch',
+      mode: 'storage_event',
+      storageEvent: { connectionId: connection.id, folderPath: 'inbox' },
+    });
+    createTrigger(db, { ...common, name: 'Plain', mode: 'manual' });
+
+    const files = serializeWorkspace(db, 'local');
+    expect(envelopeAt(files, 'triggers/watch.json').data.storageEvent).toEqual({
+      connectionId: connection.resourceId,
+      folderPath: 'inbox',
+      fileName: '*',
+      recursive: false,
+      pollSeconds: 60,
+    });
+    expect('storageEvent' in envelopeAt(files, 'triggers/plain.json').data).toBe(false);
+  });
+
   it('serializes a trigger bound to a NON-latest version faithfully (dangle is G7 import-side)', () => {
     const { db } = freshDb();
     const pipeline = createPipeline(db, { ownerId: 'local', name: 'P' });

@@ -76,6 +76,8 @@ export function createTrigger(db: Db, input: NewTrigger, opts?: CreateResourceOp
     event: parsed.event ?? null,
     // #5 S9 — same 3-state: omitted = "no window geometry" (null).
     window: parsed.window ?? null,
+    // #1408 OR17 — same 3-state: omitted = "no storage watch" (null).
+    storageEvent: parsed.storageEvent ?? null,
     schedule: deriveSchedule(recurrence, parsed.schedule),
     createdAt: now,
     updatedAt: now,
@@ -266,6 +268,9 @@ export function updateTrigger(db: Db, id: string, patch: Partial<NewTrigger>): T
     // #1483 — an omitted (or explicitly `undefined`) binding keeps the stored
     // one; spread alone would hand `undefined` to the read default and re-pin.
     versionBinding: patch.versionBinding ?? existing.versionBinding,
+    // #1408 OR17 — likewise an `undefined` watch keeps the stored one rather
+    // than reaching the read default (null) and clearing it.
+    storageEvent: patch.storageEvent === undefined ? existing.storageEvent : patch.storageEvent,
     schedule: resolveUpdateSchedule(existing, patch, recurrence),
     updatedAt: Date.now(),
   });

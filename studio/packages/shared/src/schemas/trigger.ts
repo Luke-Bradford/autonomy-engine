@@ -5,6 +5,7 @@ import { RecurrenceSchema, RecurrenceWriteSchema } from './recurrence.js';
 import { WindowConfigSchema, WindowConfigWriteSchema } from './window.js';
 import { parseRunWindowTime } from '../triggers/run-window.js';
 import { VersionBindingSchema } from './version-binding.js';
+import type { ConnectionKind } from './connection.js';
 
 export const TriggerModeSchema = z.enum([
   'manual',
@@ -19,8 +20,24 @@ export const TriggerModeSchema = z.enum([
   // (a table-recreate migration — see 0019); the Drizzle enum alone is not the
   // runtime gate.
   'tumbling',
+  // #1408 OR17 — the poll-based file-arrival trigger (ADF's storage events
+  // trigger): fires once for each new or overwritten file under a folder of an
+  // `fs`, `s3` or `azure_blob` connection. Requires a `storageEvent` config
+  // (`assertStorageEventConsistent` on the write path). Migration 0059 widened
+  // the CHECK for it.
+  'storage_event',
 ]);
 export type TriggerMode = z.infer<typeof TriggerModeSchema>;
+
+/**
+ * #1408 OR17 — the modes a trigger may be CREATED in, or switched to. Every
+ * mode but `continuous`: nothing dispatches it, so a new one would never fire
+ * on its own. The enum keeps it because stored rows and the DB CHECK carry it,
+ * and an existing continuous trigger can still be edited and fired by hand.
+ */
+export const AUTHORABLE_TRIGGER_MODES: readonly TriggerMode[] = TriggerModeSchema.options.filter(
+  (mode) => mode !== 'continuous',
+);
 
 /**
  * #1396 — what a form or a list CALLS each mode. The enum value stays the
@@ -34,20 +51,23 @@ export const TRIGGER_MODE_LABELS: Record<TriggerMode, string> = {
   event: 'Event',
   continuous: 'Continuous',
   tumbling: 'Tumbling window',
+  storage_event: 'Storage event',
 };
 
 /**
  * #1413 OR22 — what each mode DOES, as `CONNECTION_KIND_DESCRIPTIONS` says for
- * connections. `continuous` is not dispatched yet, so its line says "Planned"
- * rather than claim a behaviour; the form's own note under the picker says why.
+ * connections. `continuous` is not dispatched, so its line says so rather than
+ * claim a behaviour; the form offers it only to a trigger that already has it.
  */
 export const TRIGGER_MODE_DESCRIPTIONS: Record<TriggerMode, string> = {
   manual: 'Runs only when someone fires it by hand, with Fire now on its row.',
   schedule: 'Runs on a recurring schedule, such as every hour or each weekday at 09:00.',
   webhook: 'Runs when another system posts a signed request to its webhook URL.',
   event: 'Runs when an event with its name is posted to the studio events endpoint.',
-  continuous: 'Planned: starts the next run as soon as the last one ends.',
+  continuous: 'Not built: it never runs on its own, and no new trigger can use it.',
   tumbling: 'Runs once for each fixed-size time window, when that window closes.',
+  storage_event:
+    'Runs once for each new or changed file in a folder, checked every so many seconds.',
 };
 
 export const ConcurrencyPolicySchema = z.enum(['queue', 'skip_if_running', 'parallel']);
@@ -201,6 +221,53 @@ export const EventConfigSchema = z
 export type EventConfig = z.infer<typeof EventConfigSchema>;
 
 /**
+ * #1408 OR17 — the connection kinds a storage-event trigger can watch: the
+ * three whose adapters list a folder through Get metadata's Child items.
+ */
+export const STORAGE_EVENT_CONNECTION_KINDS = [
+  'fs',
+  's3',
+  'azure_blob',
+] as const satisfies readonly ConnectionKind[];
+
+/** The shortest and longest gap between two polls, in seconds. */
+export const STORAGE_EVENT_POLL_SECONDS = { min: 10, max: 86_400, default: 60 } as const;
+
+/**
+ * #1408 OR17 — a `storage_event` trigger's WATCH: the folder on a connection,
+ * the file names it matches and how often it looks. A new file, or a file whose
+ * size or modified time changed, fires one run, with `${trigger.body}` set to
+ * `{folderPath, fileName, path, size, lastModified}` (ADF's `triggerBody()`).
+ * The first poll after the watch is set or changed takes a baseline and fires
+ * nothing, so files already there do not start runs.
+ *
+ * `connectionId` is a DB id; the workspace form carries the connection's
+ * `resourceId` instead, as it does for a node's connection.
+ */
+export const StorageEventConfigSchema = z.object({
+  connectionId: z.string().min(1),
+  /** The folder watched, as Get metadata's path on that connection. */
+  folderPath: z.string().trim().min(1),
+  /** A file-name wildcard (`*` and `?`); no folder separator. */
+  fileName: z
+    .string()
+    .min(1)
+    .refine((v) => !/[/\\]/.test(v), {
+      message: 'a file-name wildcard cannot hold a folder separator',
+    })
+    .default('*'),
+  /** Watch the folders below it too. */
+  recursive: z.boolean().default(false),
+  pollSeconds: z
+    .number()
+    .int()
+    .min(STORAGE_EVENT_POLL_SECONDS.min)
+    .max(STORAGE_EVENT_POLL_SECONDS.max)
+    .default(STORAGE_EVENT_POLL_SECONDS.default),
+});
+export type StorageEventConfig = z.infer<typeof StorageEventConfigSchema>;
+
+/**
  * STORED/READ param shape — the raw record, deliberately LENIENT (no binding
  * validation) so it parses any historically-valid row. Binding validation is a
  * WRITE concern (`TriggerParamsWriteSchema`), NOT enforced on read: tightening
@@ -309,6 +376,12 @@ export const TriggerSchema = z.object({
    * persisted row carries the column explicitly.
    */
   window: WindowConfigSchema.nullable(),
+  /**
+   * #1408 OR17 — the storage-event watch; null for every other mode. Read-
+   * defaulted to null, so a row or file written before the field existed
+   * parses unchanged (no envelope upgrade needed).
+   */
+  storageEvent: StorageEventConfigSchema.nullable().default(null),
   concurrency: ConcurrencySchema,
   runWindows: z.array(RunWindowSchema).nullable(),
   enabled: z.boolean(),
@@ -372,6 +445,8 @@ export const NewTriggerSchema = TriggerSchema.omit({
   // endTime-after-startTime cross-field rule). A NEW field, so omission keeps
   // every pre-S9 create payload valid.
   window: WindowConfigWriteSchema.nullable().optional(),
+  // #1408 OR17 — the same 3-state as `event`/`window`: omitted = untouched.
+  storageEvent: StorageEventConfigSchema.nullable().optional(),
   // #1483 — OPTIONAL with no default, for the 3-state reason `recurrence`
   // documents: a `.default()` would be applied by `.partial()` and an unrelated
   // PATCH would silently re-pin a following trigger. Omitted on create = the

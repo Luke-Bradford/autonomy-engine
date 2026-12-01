@@ -70,6 +70,10 @@ or from the pipeline editor with **Trigger › New trigger…**. Each has a mode
 | Webhook | another system posts a signed request to the trigger's URL. |
 | Event | a request names its event at the `/api/events` endpoint. |
 | Tumbling window | a fixed-size time window closes. Each window runs once, and `${trigger.windowStart}` and `${trigger.windowEnd}` say which window it is. |
+| Storage event | a new file arrives in a folder on a file system, S3 or Azure Blob connection, or a file there changes. The trigger checks the folder every so many seconds and starts one run per file; `${trigger.body.fileName}` and `${trigger.body.folderPath}` name it. Files already there when the watch is set up do not start runs. |
+
+Continuous mode is not built. A trigger already in that mode still loads and
+can be fired by hand, but no new trigger can use it.
 
 A trigger can also give parameter values, limit runs to set hours (**run
 windows**), and say what happens when it fires while a run is still going:

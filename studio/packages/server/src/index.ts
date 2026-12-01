@@ -23,6 +23,8 @@ import { createRunLauncher } from './run/launcher.js';
 import { createRunEventBus } from './run/event-bus.js';
 import { createScheduler } from './scheduler/scheduler.js';
 import { createTumblingService } from './scheduler/tumbling.js';
+import { createStorageEventService } from './scheduler/storage-event.js';
+import { createAdapterFolderLister } from './scheduler/storage-event-listing.js';
 import { createAlarmClock, type AlarmClock } from './scheduler/alarms.js';
 import { createRetryAlarmHandler } from './scheduler/retry-alarm.js';
 import { createWaitAlarmHandler } from './scheduler/wait-alarm.js';
@@ -831,6 +833,20 @@ export async function buildApp(opts?: BuildAppOptions) {
     launcher: { fire: (t, fc) => runLauncher.fire(t, fc) },
     log: fastify.log,
   });
+  // #1408 OR17 — the storage-event poll: the `storage_poll` handler + its
+  // reconciler, with the same lazy closures as the tumbling service above. A
+  // poll lists the watched folder through the connection's own adapter.
+  const storageEventService = createStorageEventService({
+    db,
+    arm: (input) => alarmClock.arm(input),
+    launcher: { fire: (t, fc) => runLauncher.fire(t, fc) },
+    listFolder: createAdapterFolderLister({
+      db,
+      registry: connectors,
+      masterKey: masterKeyResolution.key,
+    }),
+    log: fastify.log,
+  });
   const alarmClock: AlarmClock = createAlarmClock({
     db,
     handlers: [
@@ -854,6 +870,8 @@ export async function buildApp(opts?: BuildAppOptions) {
       tumblingService.handler,
       // #5 S11c — `window_retry` → a failed window's retry interval elapsed.
       tumblingService.retryHandler,
+      // #1408 OR17 — `storage_poll` → list a watched folder, fire for new files.
+      storageEventService.handler,
     ],
     bus: runEventBus,
     log: fastify.log,
@@ -942,10 +960,12 @@ export async function buildApp(opts?: BuildAppOptions) {
     sync(): void {
       scheduler.sync();
       tumblingService.sync();
+      storageEventService.sync();
     },
     stop(): void {
       scheduler.stop();
       tumblingService.stop();
+      storageEventService.stop();
     },
   };
   fastify.decorate('scheduler', triggerReconciler);
@@ -1322,7 +1342,7 @@ export async function buildApp(opts?: BuildAppOptions) {
     // while we reap; in-flight background runs are left to settle or be
     // recovered by the boot reconciler on next start. Then tree-kill any
     // in-flight `agent_cli` subprocess.
-    triggerReconciler.stop(); // both halves: cron scheduler + tumbling service
+    triggerReconciler.stop(); // every part: cron scheduler, tumbling service, storage poll
     // #5 S9 — drop the window-completion tap so a terminal event after
     // shutdown neither writes nor keeps this instance reachable (the #629
     // launcher-tap discipline; idempotent).

@@ -229,14 +229,18 @@ test.describe('#854 tumbling mode', () => {
   });
 });
 
-test.describe('#854 continuous mode', () => {
-  test('says plainly that nothing dispatches a continuous trigger', async ({ page }) => {
+test.describe('#1408 continuous mode', () => {
+  // Nothing dispatches a continuous trigger, so a new one cannot pick it. The
+  // API refuses to create one too, which is why no existing row is seeded here;
+  // storageEventForm.test.ts covers a stored continuous row keeping its mode.
+  test('offers no Continuous mode on a new trigger', async ({ page }) => {
     const problems = await openTriggers(page);
 
     await page.getByRole('button', { name: /New trigger/i }).click();
     const form = triggerForm(page);
-    await form.getByLabel(/^Mode/).selectOption('continuous');
-    await expect(form.getByText(/not dispatched yet/i)).toBeVisible();
+    const mode = form.getByLabel(/^Mode/);
+    await expect(mode.locator('option[value="schedule"]')).toHaveCount(1);
+    await expect(mode.locator('option[value="continuous"]')).toHaveCount(0);
 
     await expectQuiet(page, problems);
   });

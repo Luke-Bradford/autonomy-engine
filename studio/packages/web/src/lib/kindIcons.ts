@@ -15,6 +15,7 @@ import {
   DocumentDatabaseRegular,
   DocumentTableRegular,
   EditRegular,
+  FolderAddRegular,
   FlashRegular,
   FlowchartRegular,
   FolderRegular,
@@ -86,6 +87,7 @@ export const TRIGGER_MODE_ICONS: Record<TriggerMode, FluentIcon> = {
   event: FlashRegular,
   continuous: ArrowRepeatAllRegular,
   tumbling: TimerRegular,
+  storage_event: FolderAddRegular,
 };
 
 /**
@@ -99,6 +101,7 @@ export const RUN_TRIGGERED_BY_ICONS: Record<RunTriggeredByKind, FluentIcon> = {
   tumbling: TRIGGER_MODE_ICONS.tumbling,
   webhook: TRIGGER_MODE_ICONS.webhook,
   event: TRIGGER_MODE_ICONS.event,
+  storage_event: TRIGGER_MODE_ICONS.storage_event,
   editor: EditRegular,
   debug: BugRegular,
   rerun: ArrowClockwiseRegular,

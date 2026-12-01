@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import {
   FireRequestSchema,
+  STORAGE_EVENT_CONNECTION_KINDS,
   SubstituteError,
   TriggerCreateBodySchema,
   TriggerPublicSchema,
@@ -9,7 +10,9 @@ import {
   canonicalStringify,
   windowBindingErrors,
   type ConcurrencyPolicy,
+  type ConnectionKind,
   type EventConfig,
+  type StorageEventConfig,
   type Recurrence,
   type Trigger,
   type TriggerMode,
@@ -36,7 +39,7 @@ import { newId } from '../repo/ids.js';
 import { resolveVersionBinding, workspaceDefaultBinding } from '../repo/version-binding.js';
 import { encrypt } from '../secrets/secrets.js';
 import { BadRequestError, NotFoundError } from '../errors.js';
-import { noStore, requireOwned } from './util.js';
+import { noStore, requireOwned, requireOwnedConnection } from './util.js';
 import { UnboundTriggerError } from '../run/launcher.js';
 import { unreadyConnectionsForVersion } from '../run/connection-readiness.js';
 import { exportTrigger } from '../portability/index.js';
@@ -301,6 +304,62 @@ function assertWindowBindingsConsistent(mode: TriggerMode, params: Record<string
 }
 
 /**
+ * #1408 OR17 — `continuous` is not dispatched, so a write may not CREATE a
+ * continuous trigger or SWITCH one to it: it would never fire on its own. A
+ * trigger that is already continuous keeps its mode through any other edit.
+ */
+function assertModeAuthorable(mode: TriggerMode, existingMode: TriggerMode | null): void {
+  if (mode === 'continuous' && existingMode !== 'continuous') {
+    throw new BadRequestError(
+      'continuous triggers are not built: nothing would ever fire one — choose another mode',
+    );
+  }
+}
+
+/**
+ * #1408 OR17 — the storage-event CROSS-field rules against the EFFECTIVE
+ * post-write state (the `assertEventConsistent` pattern): a watch only on a
+ * `storage_event` trigger, and an enabled `storage_event` trigger must carry
+ * one.
+ */
+function assertStorageEventConsistent(
+  mode: TriggerMode,
+  storageEvent: StorageEventConfig | null,
+  enabled: boolean,
+): void {
+  if (storageEvent !== null && mode !== 'storage_event') {
+    throw new BadRequestError(
+      "a storage watch is only valid on a 'storage_event' trigger — set mode:'storage_event' or remove `storageEvent`",
+    );
+  }
+  if (mode === 'storage_event' && enabled && storageEvent === null) {
+    throw new BadRequestError(
+      'an enabled storage event trigger must carry a `storageEvent` watch ({connectionId, folderPath}) — configure it or disable the trigger',
+    );
+  }
+}
+
+/**
+ * #1408 OR17 — the watched connection must be the caller's (authentication is
+ * not authorisation: a trigger may not poll another owner's store with that
+ * owner's credential) and of a kind that can list a folder. A missing and a
+ * foreign connection get the same 400 (`requireOwnedConnection`).
+ */
+function requireWatchableConnection(
+  db: Db,
+  principal: Principal,
+  storageEvent: StorageEventConfig | null | undefined,
+): void {
+  if (storageEvent === null || storageEvent === undefined) return;
+  const connection = requireOwnedConnection(db, principal, storageEvent.connectionId);
+  if (!(STORAGE_EVENT_CONNECTION_KINDS as readonly ConnectionKind[]).includes(connection.kind)) {
+    throw new BadRequestError(
+      `a storage event trigger watches a file system, S3 or Azure Blob connection, and "${connection.name}" is ${connection.kind}`,
+    );
+  }
+}
+
+/**
  * #3 G8b — the enable-time connection-readiness gate (git-publish spec 120-123):
  * an ENABLED trigger cannot bind a pipeline version whose connections are not
  * ready to dispatch (missing / disabled / missing-secret). Only enforced while
@@ -357,8 +416,11 @@ export const triggersRoutes: FastifyPluginAsync = async (fastify) => {
       ? resolveBindToActive(db, request.principal, bindToActive.pipelineId)
       : (body.pipelineVersionId ?? null);
     assertBindableIfEnabled(body.enabled, pipelineVersionId);
+    assertModeAuthorable(body.mode, null);
     assertRecurrenceConsistent(body.mode, body.recurrence ?? null, body.schedule !== null);
     assertEventConsistent(body.mode, body.event ?? null, body.enabled);
+    assertStorageEventConsistent(body.mode, body.storageEvent ?? null, body.enabled);
+    requireWatchableConnection(db, request.principal, body.storageEvent);
     assertWindowConsistent(body.mode, body.window ?? null, body.enabled, body.concurrency.policy);
     assertWindowBindingsConsistent(body.mode, body.params);
     requireOwnedPipelineVersion(db, pipelineVersionId, request.principal);
@@ -439,11 +501,18 @@ export const triggersRoutes: FastifyPluginAsync = async (fastify) => {
     // null = clear, object = set. `body.schedule` (a non-null string) is an
     // author-supplied raw cron in THIS patch.
     const effMode = body.mode ?? existing.mode;
+    assertModeAuthorable(effMode, existing.mode);
     const effRecurrence = body.recurrence !== undefined ? body.recurrence : existing.recurrence;
     assertRecurrenceConsistent(effMode, effRecurrence, typeof body.schedule === 'string');
     // Same 3-state PATCH semantics as recurrence: undefined = untouched.
     const effEvent = body.event !== undefined ? body.event : existing.event;
     assertEventConsistent(effMode, effEvent, effEnabled);
+    // #1408 OR17 — same 3-state; a watch named in THIS patch is owner- and
+    // kind-checked (a stored one was checked when it was written).
+    const effStorageEvent =
+      body.storageEvent !== undefined ? body.storageEvent : existing.storageEvent;
+    assertStorageEventConsistent(effMode, effStorageEvent, effEnabled);
+    requireWatchableConnection(db, request.principal, body.storageEvent);
     // #5 S9 — same 3-state; concurrency is all-or-nothing on a PATCH (no
     // partial concurrency object), so the effective policy is body-or-existing.
     const effWindow = body.window !== undefined ? body.window : existing.window;
