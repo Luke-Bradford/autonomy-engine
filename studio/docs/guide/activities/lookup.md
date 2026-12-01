@@ -17,7 +17,7 @@ Read a bounded set of rows from a dataset, or a whole file as text, so later act
 
 - Type: `lookup`
 - Group: General
-- Connection: SQLite (`sqlite`), File system (`fs`), PostgreSQL (`postgres`), Amazon S3 (`s3`), Azure Blob storage (`azure_blob`), Google Cloud storage (`gcs`).
+- Connection: SQLite (`sqlite`), File system (`fs`), PostgreSQL (`postgres`), Amazon S3 (`s3`), Azure Blob storage (`azure_blob`), Google Cloud storage (`gcs`), MySQL (`mysql`).
 - Source dataset: Database table (`table`), SQL query (`query`), Delimited text (CSV) (`delimited`), Excel workbook (`excel`), JSON (`json`), JSON lines (`jsonl`), Parquet (`parquet`).
 - Azure Data Factory counterpart: <https://learn.microsoft.com/azure/data-factory/control-flow-lookup-activity>
 
