@@ -4233,6 +4233,71 @@ describe('createExecutor — worker-pool cap across concurrently-driven runs', (
   });
 });
 
+describe('createExecutor — #1140 copy budget inside the global pool', () => {
+  const entry = (type: string): ActivityCatalogEntry => ({
+    type,
+    title: type,
+    description: 'A test activity.',
+    kind: 'execution',
+    category: 'general',
+    idempotent: false,
+    connectionKinds: ['http'],
+    outputs: [],
+    configSchema: z.object({}),
+  });
+  const catalog: ActivityCatalog = new Map([
+    ['copy', entry('copy')],
+    ['test_other', entry('test_other')],
+  ]);
+  const node = (id: string, type: string, connectionId: string): Node => {
+    seq += 1;
+    return { id, type, config: {}, connectionId, position: { x: seq, y: 0 } };
+  };
+
+  it('holds at most the copy budget of slots, and a non-copy activity still runs meanwhile', async () => {
+    const db = freshDb().db;
+    const connId = await seedConnection(db, 'http', {}, null);
+    const pvCopy = seedLegacyVersion(db, [node('c1', 'copy', connId)]);
+    const pvOther = seedLegacyVersion(db, [node('o1', 'test_other', connId)]);
+
+    const release = gate();
+    let liveCopies = 0;
+    let peakCopies = 0;
+    let otherDone = false;
+    const adapters = fakeHttpAdapter(async function* (ctx): AsyncIterable<ActivityEvent> {
+      if (ctx.activityType === 'copy') {
+        liveCopies += 1;
+        peakCopies = Math.max(peakCopies, liveCopies);
+        await release.held;
+        liveCopies -= 1;
+      } else {
+        otherDone = true;
+      }
+      yield { type: 'succeeded', outputs: {} };
+    });
+
+    // Global cap 4 and copy budget 2: four long copies would take every global
+    // slot without the budget, leaving the other run to wait for them.
+    const d = deps(db, { adapters, catalog, concurrency: 4, copyConcurrency: 2 });
+    const copyRuns = Promise.all(
+      [1, 2, 3, 4].map(() => startRun(d, seedRun(db, pvCopy))),
+    );
+    await vi.waitFor(() => expect(liveCopies).toBe(2));
+    const otherState = await startRun(d, seedRun(db, pvOther));
+    expect(otherState.status).toBe('success');
+    expect(otherDone).toBe(true);
+    // Still only two copies hold slots after the other activity ran.
+    expect(liveCopies).toBe(2);
+
+    release.open();
+    // Every queued copy ran to the end. The fixture's empty outputs do not meet
+    // the real copy contract, so the runs finish `failure`; that is not under test.
+    const finished = await copyRuns;
+    expect(finished.every((r) => r.nodes['c1']?.attempts === 1)).toBe(true);
+    expect(peakCopies).toBe(2);
+  });
+});
+
 describe('createExecutor — item 7 / S4: http_request config-sink secret headers, end-to-end', () => {
   // The DIFFERENCE from the S3 block above: no synthetic catalog, no bypassed
   // save gate. The version is authored through the REAL `createPipelineVersion`

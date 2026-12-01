@@ -33,21 +33,22 @@ import { COPY_DEFAULT_BATCH_ROWS } from '@autonomy-studio/shared';
  * the ones still to come (`LOOKUP_ROW_CAP`, `LOOKUP_BYTE_CAP` at M12) are read
  * by more than one consumer, so the set belongs in one place.
  *
- * `COPY_CONCURRENCY` — §9's OTHER budget — deliberately does NOT land here yet,
- * and this note is AMENDED rather than discharged by M5 finishing. It said the
- * constant "belongs with `copy` at M5"; slice 4c (#1139) is M5's last slice and
- * did not add it, because the premise was wrong. Nothing in the executor reads a
- * PER-ACTIVITY concurrency limit: `executor.ts` holds one global `pLimit`, and
- * `driver.ts` a per-run dispatch cap. A copy budget is therefore net-new
- * plumbing, not a constant slotting into an existing consumer. Filed as #1140;
- * the residual is that `copy` is reachable from 4c onward, so §9's "long copies
- * hold every global adapter slot" hazard is live, mitigated by the batch-yield
- * half of §9 which IS built (the reader yields between batches).
+ * `COPY_CONCURRENCY` (below) is §9's OTHER budget: how many copies may hold the
+ * executor's global adapter slots at once.
  *
  * #1600 OR41 C3b — the value is shared `COPY_DEFAULT_BATCH_ROWS`, what an empty
  * Batch size means, so the field's help and the readers state one number.
  */
 export const COPY_BATCH_ROWS = COPY_DEFAULT_BATCH_ROWS;
+
+/**
+ * #1140 — §9's copy budget: at most this many `copy` / `copy_files` activities
+ * hold the executor's global adapter slots at once, so a few long copies cannot
+ * starve every other activity. Further copies wait in their own queue and take
+ * NO global slot while they wait. Must stay below the executor's global cap
+ * (default 4) for the guarantee to mean anything.
+ */
+export const COPY_CONCURRENCY = 2;
 
 /**
  * #1125 M5 slice 2 — how long a SQLite open/lock may wait before it reports

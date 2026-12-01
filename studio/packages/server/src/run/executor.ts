@@ -52,6 +52,7 @@ import {
   WEB_MAX_REQUEST_TIMEOUT_SECONDS,
   webCallbackTimeoutSeconds,
 } from '@autonomy-studio/shared';
+import { COPY_CONCURRENCY } from '../limits.js';
 import { RUN_CANCELLED_REASON, runCancelledFailure } from './cancel.js';
 import { ACTIVITY_TIMEOUT_REASON, activityTimeoutFailure, armDeadline } from './timeout.js';
 import { getRun } from '../repo/runs.js';
@@ -184,6 +185,8 @@ export interface ExecutorDeps {
   catalog?: ActivityCatalog;
   /** Global worker-pool cap on concurrent ADAPTER runs. Default 4. */
   concurrency?: number;
+  /** #1140 — cap on concurrent copy activities among those slots. Default `COPY_CONCURRENCY`. */
+  copyConcurrency?: number;
   /** #2 L14c — clock seam (epoch ms) for the quota admission gate's "is this
    * connection's reset window still in the future" check; defaults to the wall
    * clock, mirroring `DriverDeps.now`/`AlarmClockDeps.now`. Injected in tests for
@@ -485,7 +488,15 @@ function mergeParamOverrides(
 }
 
 export function createExecutor(deps: ExecutorDeps): Executor {
-  const limit = pLimit(deps.concurrency ?? 4);
+  const globalLimit = pLimit(deps.concurrency ?? 4);
+  // #1140 — a copy queues HERE first and only then asks for a global slot, so
+  // copies beyond the budget wait without holding one. The order is always
+  // copy → global, so the two limiters cannot deadlock.
+  const copyLimit = pLimit(deps.copyConcurrency ?? COPY_CONCURRENCY);
+  const limit = <T>(activityType: string, run: () => Promise<T>): Promise<T> =>
+    activityType === COPY_ACTIVITY_TYPE || activityType === COPY_FILES_ACTIVITY_TYPE
+      ? copyLimit(() => globalLimit(run))
+      : globalLimit(run);
   const catalog = deps.catalog ?? sharedCatalog;
 
   /**
@@ -2374,7 +2385,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     // Aborted while suspended at `yield node.dispatched` above: the event fired
     // before anyone listened, so apply it now.
     if (controller.signal.aborted) onQueuedAbort();
-    const adapterDone = limit(() => {
+    const adapterDone = limit(ctx.activityType, () => {
       if (skipped) return Promise.resolve();
       started = true;
       return runAdapter(
