@@ -1002,8 +1002,25 @@ list (a Copy mapping, HTTP headers, LLM messages, an output schema) render throu
 - **Column help lives in the section's `?`.** The wrapper's `overflow-x` clips vertically too, so a
   header `?` would cut off its own note. A row list's hint sits behind a `?` beside its label.
 
-Axe now gates every audited view: see "Accessibility gate" below. OR24 (#1415) keeps wiring errors
-to their fields and the single announcer.
+- **A row's note is wired to the box it is about (#1415 OR24).** Each note has an id. The box it
+  is about lists that id in `aria-describedby`, errors first, and is `aria-invalid` while an error
+  is about it. An advisory describes the box but does not mark it invalid. This covers:
+  - a parameter's or variable's default and name (`ContractEditor`);
+  - a bound value's name or value (`BindValueRow`, through `PickableInput`'s `invalid` and
+    `describedBy`);
+  - a parameter override (`ParamOverridesEditor`).
+
+**One announcer per state (#1249, #1415 OR24).** A field's error is its control's description,
+not a live region of its own. A page announces a state through one region:
+- a drawer form's footer `FormErrors`;
+- the editor dock header's `role="status"` for a blocked save.
+
+So a row's save-gate error (a stored default or name the doc refuses) has no live role. With one,
+the same sentence was announced twice. Only a refusal that nothing else announces is
+`role="alert"`: a parse error on a blur that stored nothing (a parameter or variable default,
+`DraftNumberField`).
+
+Axe gates every audited view: see "Accessibility gate" below.
 
 ## Headings and regions (#1594 OR40 S5)
 
