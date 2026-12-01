@@ -20,6 +20,11 @@ import { zoneLabel, type DisplayTimeZone } from '../../lib/displayTime';
 import { useDisplayTimeZone } from '../../lib/useDisplayTimeZone';
 import { useTickingNow } from '../../hooks/useTickingNow';
 import { DURATION_TICK_MS } from './format';
+import { useVirtualRows, type VirtualRows } from '../../lib/useVirtualRows';
+import { VirtualPad } from '../../lib/VirtualPad';
+
+/** One line per run; the estimate for rows not yet measured. */
+const RUN_ROW_HEIGHT = 36;
 
 /**
  * A runs grid column header (`GridColumnHeader`). The order is the SERVER's
@@ -87,12 +92,14 @@ function RunRow({
   loadedAt,
   zone,
   nest,
+  rowProps,
 }: {
   run: RunSummary;
   columns: readonly RunGridColumnId[];
   loadedAt: number;
   zone: DisplayTimeZone;
   nest?: RunNest;
+  rowProps: ReturnType<VirtualRows['rowProps']>;
 }) {
   const { search } = useLocation();
   const path = runDetailPath(r.id);
@@ -100,6 +107,7 @@ function RunRow({
   const ctx: CellContext = { loadedAt, path, search, zone, ...(nest ? { nest } : {}) };
   return (
     <tr
+      {...rowProps}
       className={
         nest !== undefined && nest.depth > 0
           ? 'runs-grid__row runs-grid__row--child'
@@ -195,10 +203,27 @@ export function RunsGrid({
     widths,
     columns,
   );
+  // #1411 OR20 — a page of runs, with child runs drawn under each, can run to
+  // hundreds of rows; past a hundred only the rows in view are drawn.
+  const {
+    attachBody: runAttachBody,
+    indexes: runIndexes,
+    padTop: runPadTop,
+    padBottom: runPadBottom,
+    rowCount: runRowCount,
+    rowProps: runRowProps,
+  } = useVirtualRows({ count: rows.length, rowHeight: RUN_ROW_HEIGHT });
+  // The chosen columns plus the trailing filler.
+  const span = columns.length + 1;
 
   return (
     <div className="runs-grid-scroll">
-      <table ref={tableRef} className="runs-grid" style={{ minWidth: `${total}px` }}>
+      <table
+        ref={tableRef}
+        className="runs-grid"
+        style={{ minWidth: `${total}px` }}
+        aria-rowcount={runRowCount}
+      >
         <colgroup>
           {columns.map((column) => (
             <col
@@ -227,27 +252,32 @@ export function RunsGrid({
             <th className="runs-grid__filler" aria-hidden="true" />
           </tr>
         </thead>
-        <tbody>
-          {rows.map(({ run: r, depth, shown, expanded }) => (
-            <RunRow
-              key={r.id}
-              run={r}
-              columns={columns}
-              loadedAt={clock}
-              zone={zone}
-              {...(nested
-                ? {
-                    nest: {
-                      depth,
-                      shown,
-                      total: r.childRunCount,
-                      expanded,
-                      onToggle: () => toggle(r.id),
-                    },
-                  }
-                : {})}
-            />
-          ))}
+        <tbody ref={runAttachBody}>
+          <VirtualPad height={runPadTop} columns={span} />
+          {runIndexes
+            .map((i) => [i, rows[i]!] as const)
+            .map(([i, { run: r, depth, shown, expanded }]) => (
+              <RunRow
+                key={r.id}
+                rowProps={runRowProps(i)}
+                run={r}
+                columns={columns}
+                loadedAt={clock}
+                zone={zone}
+                {...(nested
+                  ? {
+                      nest: {
+                        depth,
+                        shown,
+                        total: r.childRunCount,
+                        expanded,
+                        onToggle: () => toggle(r.id),
+                      },
+                    }
+                  : {})}
+              />
+            ))}
+          <VirtualPad height={runPadBottom} columns={span} />
         </tbody>
       </table>
     </div>

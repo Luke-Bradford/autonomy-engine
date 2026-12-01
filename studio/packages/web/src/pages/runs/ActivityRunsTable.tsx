@@ -61,6 +61,11 @@ import { RUN_DRAWER_ID } from './RunDrawer';
 import { activityRunEntries } from './activityRunsTree';
 import { skipReasonText } from './skipReasonText';
 import { OneLine } from '../../lib/OneLine';
+import { useVirtualRows } from '../../lib/useVirtualRows';
+import { VirtualPad } from '../../lib/VirtualPad';
+
+/** One line per row; the estimate for rows not yet measured. */
+const ACTIVITY_ROW_HEIGHT = 36;
 import { RunStatusPill } from './RunStatusPill';
 
 /**
@@ -400,6 +405,20 @@ export function ActivityRunsTable({
      and hands it back to that button. A filter the viewer sets afterwards
      stands, even one that hides that row. */
   const askedShown = askedFor !== null && shown.some((e) => e.key === askedFor.key);
+  /* #1411 OR20 — the rows a collapse leaves on screen, windowed past a hundred:
+     a big run's activity table is thousands of rows. */
+  const visible = shown.filter((entry) => !entry.parents.some((k) => collapsed.has(k)));
+  const {
+    attachBody: activityAttachBody,
+    indexes: activityIndexes,
+    padTop: activityPadTop,
+    padBottom: activityPadBottom,
+    rowCount: activityRowCount,
+    rowProps: activityRowProps,
+    scrollToIndex: activityScrollToIndex,
+  } = useVirtualRows({ count: visible.length, rowHeight: ACTIVITY_ROW_HEIGHT });
+  const rowsSpan = ACTIVITY_RUN_COLUMNS.length + propColumns.length;
+  const scrollToRow = activityScrollToIndex;
   const answeredAsk = useRef<{ key: string } | null>(null);
   /* The reset happens at most once per ask, so an ask whose row a later read
      no longer has can never keep wiping the viewer's view. */
@@ -414,9 +433,14 @@ export function ActivityRunsTable({
       return;
     }
     answeredAsk.current = askedFor;
+    // Windowed, the row may not be drawn yet: the list scrolls to its index.
+    const at = visible.findIndex((e) => e.key === askedFor.key);
+    if (at >= 0 && scrollToRow(at)) return;
     // jsdom has no `scrollIntoView`.
     selectedRow.current?.scrollIntoView?.({ block: 'center' });
-  }, [askedFor, askedShown, setSearchParams]);
+    // `visible` is a fresh array each render; the ask is answered once
+    // (`answeredAsk`), so re-running for it costs a comparison.
+  }, [askedFor, askedShown, setSearchParams, scrollToRow, visible]);
   return (
     <section className="activity-runs" aria-labelledby="activity-runs-heading">
       <div className="activity-runs__bar">
@@ -484,7 +508,7 @@ export function ActivityRunsTable({
         <p>No matches.</p>
       ) : (
         <div className="activity-runs__scroll">
-          <table className="activity-runs__table">
+          <table className="activity-runs__table" aria-rowcount={activityRowCount}>
             <thead>
               <tr>
                 {ACTIVITY_RUN_COLUMNS.map((c) => {
@@ -519,14 +543,17 @@ export function ActivityRunsTable({
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {shown.map((entry) => {
-                if (entry.parents.some((k) => collapsed.has(k))) return null;
+            <tbody ref={activityAttachBody}>
+              <VirtualPad height={activityPadTop} columns={rowsSpan} />
+              {activityIndexes.map((i) => {
+                const entry = visible[i]!;
+                const rowProps = activityRowProps(i);
                 if (entry.kind === 'group') {
                   const { group } = entry;
                   const open = !collapsed.has(entry.key);
                   return (
                     <tr
+                      {...rowProps}
                       key={entry.key}
                       className="activity-runs__group"
                       data-container-id={group.containerId}
@@ -588,6 +615,7 @@ export function ActivityRunsTable({
                   const open = !collapsed.has(entry.key);
                   return (
                     <tr
+                      {...rowProps}
                       key={entry.key}
                       className="activity-runs__iteration"
                       data-container-id={group.containerId}
@@ -629,13 +657,17 @@ export function ActivityRunsTable({
                     : failureClass(row.error.kind ?? undefined, row.error.code ?? undefined);
                 return (
                   <tr
+                    {...rowProps}
                     key={row.key}
                     data-activity-id={row.activityId}
                     data-depth={entry.depth}
                     data-open={row.key === openKey ? true : undefined}
                     {...(row.key === selected?.key
                       ? {
-                          ref: selectedRow,
+                          ref: (el: HTMLTableRowElement | null) => {
+                            selectedRow.current = el;
+                            rowProps.ref?.(el);
+                          },
                           'aria-current': true,
                           className: 'activity-runs__selected',
                         }
@@ -732,6 +764,7 @@ export function ActivityRunsTable({
                   </tr>
                 );
               })}
+              <VirtualPad height={activityPadBottom} columns={rowsSpan} />
             </tbody>
           </table>
         </div>

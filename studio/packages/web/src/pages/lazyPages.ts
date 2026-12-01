@@ -84,7 +84,15 @@ const ALL_PAGES = [
  * Load every page's chunk. Tests that mount the real route tree await this at
  * module scope (see `routes.test.tsx` for why not in a hook), so each case
  * renders its page in the first pass instead of racing a cold `import()`.
+ *
+ * ONE AT A TIME, not `Promise.all`. Nineteen imports in flight together share
+ * modules (`api/runs`, the stores), and under a loaded test run vitest
+ * evaluated such a module twice: the run page then held a second instance of
+ * the mocked API, and a case that re-mocked `getRunDetail` was never called
+ * (measured: `routes.test.tsx`'s remount case failed every time beside
+ * `pages/runs`, and passed alone). In sequence each shared module is loaded
+ * once, by the first page that needs it.
  */
-export function preloadAllPages(): Promise<unknown> {
-  return Promise.all(ALL_PAGES.map((page) => page.preload()));
+export async function preloadAllPages(): Promise<void> {
+  for (const page of ALL_PAGES) await page.preload();
 }
