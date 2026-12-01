@@ -132,7 +132,7 @@ export function TriggerForm({
    * #981 — the publish pair for the pipeline currently selected for
    * bind-to-active, read LAZILY: one `/active` + `/workspace/git` pair when a
    * pipeline is chosen, rather than one per pipeline up front (the N+1 shape
-   * `listAllPipelineVersions` already documents on this page's other load).
+   * #1410 took out of this page's other load, `listAllPipelineVersions`).
    *
    * `usePolledResource` with no interval is a one-shot fetch that re-runs when
    * the memoized fetcher's identity changes and applies results latest-wins, so

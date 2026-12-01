@@ -128,7 +128,7 @@ export function TriggersPage() {
   // every bound row reading as a raw version id, the version picker offering
   // nothing, bind-to-active permanently disabled. One fetcher, one counter, one
   // group of state that moves together. The cost is that each mutation re-pays
-  // `listAllPipelineVersions` (N+1 by design, at MVP scale); the gain beyond
+  // `listAllPipelineVersions` (one summaries read since #1410); the gain beyond
   // correctness is that a version minted elsewhere since mount now shows up.
   //
   // Failures are caught here rather than by the caller (as they were before) so

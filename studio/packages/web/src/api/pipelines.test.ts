@@ -172,40 +172,33 @@ describe('pipelines API', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/pipelines/pl%2F1/versions?after=3');
   });
 
-  it('flattens EVERY pipeline’s versions, one versions request per pipeline (#425)', async () => {
+  it('#1410 — reads every pipeline’s version summaries in ONE request, not one per pipeline', async () => {
     // Covered here rather than through a caller: both callers (the Triggers
-    // page's binding dropdown and the canvas's call-node picker) now mock this
-    // function wholesale, so nothing else exercises the fan-out and flatten.
-    const other = { ...pipeline, id: 'pl_2', name: 'Other' };
-    const v2 = { ...version, id: 'pv_2', pipelineId: 'pl_2', version: 3 };
-    const fetchMock = stubFetchSequence([
-      { status: 200, body: { items: [pipeline, other], nextCursor: null } },
-      { status: 200, body: [version] },
-      { status: 200, body: [v2] },
-    ]);
+    // page's binding dropdown and the canvas's call-node picker) mock this
+    // function wholesale.
+    const summary = (pipelineId: string, id: string, n: number) => ({
+      id,
+      pipelineId,
+      version: n,
+      params: [],
+      createdAt: 1,
+    });
+    const items = [
+      { pipeline: { id: 'pl_1', name: 'My pipeline' }, version: summary('pl_1', 'plv_1', 3) },
+      { pipeline: { id: 'pl_2', name: 'Other' }, version: summary('pl_2', 'pv_2', 1) },
+    ];
+    const fetchMock = stubFetch(200, { items });
 
-    const out = await listAllPipelineVersions();
-
-    expect(out).toEqual([
-      { pipeline, version },
-      { pipeline: other, version: v2 },
-    ]);
-    expect(urls(fetchMock)).toEqual([
-      '/api/pipelines?limit=100',
-      '/api/pipelines/pl_1/versions',
-      '/api/pipelines/pl_2/versions',
-    ]);
+    await expect(listAllPipelineVersions()).resolves.toEqual(items);
+    expect(urls(fetchMock)).toEqual(['/api/pipelines/version-summaries']);
   });
 
-  it('rejects if ANY pipeline’s versions fail to load — never a partial list (#425)', async () => {
+  it('rejects when the summaries fail to load — never a partial list (#425)', async () => {
     // A partial answer is the dangerous one: the call-node picker uses "is this
     // stored id a known version?" to decide whether a target is a literal or an
     // expression, so a silently short list would flip a good target into the
     // expression field.
-    stubFetchSequence([
-      { status: 200, body: { items: [pipeline], nextCursor: null } },
-      { status: 500, body: { error: 'boom' } },
-    ]);
+    stubFetch(500, { error: 'boom' });
     await expect(listAllPipelineVersions()).rejects.toThrow();
   });
 

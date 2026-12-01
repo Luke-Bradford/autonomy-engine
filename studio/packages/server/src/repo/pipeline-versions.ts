@@ -468,6 +468,30 @@ export function listPipelineVersions(
 }
 
 /**
+ * #1410 OR19 — one SAVED version of a pipeline by its number, or `null`. A Debug
+ * numbers in its own sequence (#1395), so it is never what a number names here,
+ * as it is never in `listPipelineVersions`.
+ */
+export function getSavedPipelineVersion(
+  db: Db,
+  pipelineId: string,
+  version: number,
+): PipelineVersion | null {
+  const row = db
+    .select()
+    .from(pipelineVersions)
+    .where(
+      and(
+        eq(pipelineVersions.pipelineId, pipelineId),
+        eq(pipelineVersions.debug, false),
+        eq(pipelineVersions.version, version),
+      ),
+    )
+    .get();
+  return row ? PipelineVersionSchema.parse(row) : null;
+}
+
+/**
  * #3 G7 — every version `resourceId` owned by `ownerId`, across ALL pipelines
  * (INCLUDING archived) and ALL versions (not just latest). This is the EXACT
  * domain `applyWorkspace` resolves a trigger binding against (its `versionById`

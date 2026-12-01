@@ -1596,3 +1596,36 @@ export const PipelineVersionStatesResponseSchema = z.object({
   items: z.array(PipelineVersionStateSchema),
 });
 export type PipelineVersionStatesResponse = z.infer<typeof PipelineVersionStatesResponseSchema>;
+
+/**
+ * #1410 OR19 — one saved version WITHOUT its doc: what a binding picker or a
+ * call-node target needs (its id, number and declared params), not the nodes
+ * and edges an editor needs. The doc is `GET /api/pipelines/:id/versions/:v`.
+ */
+export const PipelineVersionSummarySchema = PipelineVersionSchema.pick({
+  id: true,
+  pipelineId: true,
+  version: true,
+  params: true,
+  createdAt: true,
+});
+export type PipelineVersionSummary = z.infer<typeof PipelineVersionSummarySchema>;
+
+/** One summarised version and the pipeline it belongs to. */
+export const PipelineVersionSummaryItemSchema = z.object({
+  pipeline: z.object({ id: z.string().min(1), name: z.string() }),
+  version: PipelineVersionSummarySchema,
+});
+export type PipelineVersionSummaryItem = z.infer<typeof PipelineVersionSummaryItemSchema>;
+
+/**
+ * `GET /api/pipelines/version-summaries` — every saved version of every live
+ * (unarchived) pipeline the owner has, in the pipelines list's order and then by
+ * version number. One read in place of the web's former per-pipeline N+1.
+ */
+export const PipelineVersionSummariesResponseSchema = z.object({
+  items: z.array(PipelineVersionSummaryItemSchema),
+});
+export type PipelineVersionSummariesResponse = z.infer<
+  typeof PipelineVersionSummariesResponseSchema
+>;

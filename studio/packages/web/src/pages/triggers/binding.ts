@@ -123,9 +123,9 @@ const SNAPSHOT = 'Resolved once, when the trigger is created — it does not fol
  *
  * The ticket asked whether the option should be DISABLED with a reason or
  * offered with a warning. It cannot be disabled honestly: knowing which
- * pipelines are bindable means one `/active` read per pipeline, up front, which
- * is the N+1 `listAllPipelineVersions` already documents on this page's other
- * load. So the option stays selectable and the SUBMIT carries the refusal —
+ * pipelines are bindable means one `/active` read per pipeline, up front: an
+ * N+1 of the kind #1410 took out of this page's other load
+ * (`listAllPipelineVersions`). So the option stays selectable and the SUBMIT carries the refusal —
  * the same end state as a disabled button whose reason names the act, reached
  * with one read instead of N.
  *
