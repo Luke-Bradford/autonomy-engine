@@ -845,7 +845,11 @@ function StreamedLines({ lines, stem }: { lines: readonly StreamedLine[]; stem: 
  * The panel takes no stream props, and the live park is precisely the moment an
  * operator wants the link, so waiting for replay would withhold it exactly then.
  */
+const MAX_CHILD_RUNS_SHOWN = 50;
+
 function ChildRuns({ node }: { node: NodeActivity }) {
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? node.childRunIds : node.childRunIds.slice(0, MAX_CHILD_RUNS_SHOWN);
   if (node.childRunIds.length === 0) {
     /* The state a bare `length > 0` gate ships silent. The reducer parks the
        node on the `startChild` COMMAND and the announcement is appended only
@@ -888,7 +892,7 @@ function ChildRuns({ node }: { node: NodeActivity }) {
           it is what the event feed, the `${nodes.…}` expressions and the runs
           list are all keyed on, so naming the link must not cost the lookup. */}
       <ul className="plain-list">
-        {node.childRunIds.map((id) => (
+        {shown.map((id) => (
           <li key={id}>
             <Link to={runDetailPath(id)} aria-label={runLinkLabel('Child', id)}>
               <code>{id}</code>
@@ -896,6 +900,13 @@ function ChildRuns({ node }: { node: NodeActivity }) {
           </li>
         ))}
       </ul>
+      {/* Paginate, never truncate: the rest is one click away, so no child
+          becomes unreachable (#1235). The cap only bounds the first render. */}
+      {shown.length < node.childRunIds.length && (
+        <button type="button" className="btn" onClick={() => setShowAll(true)}>
+          Show all {node.childRunIds.length}
+        </button>
+      )}
     </Section>
   );
 }
