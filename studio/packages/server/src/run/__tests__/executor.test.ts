@@ -178,6 +178,7 @@ function deps(
   over: {
     adapters?: ConnectorRegistry;
     concurrency?: number;
+    copyConcurrency?: number;
     masterKey?: Uint8Array;
     catalog?: ActivityCatalog;
     now?: () => number;
@@ -196,6 +197,7 @@ function deps(
       resolveDoc,
       adapters: over.adapters ?? testRegistry(),
       concurrency: over.concurrency,
+      copyConcurrency: over.copyConcurrency,
       catalog: over.catalog,
       now: over.now,
       armDeadline: over.armDeadline,
@@ -4279,9 +4281,7 @@ describe('createExecutor — #1140 copy budget inside the global pool', () => {
     // Global cap 4 and copy budget 2: four long copies would take every global
     // slot without the budget, leaving the other run to wait for them.
     const d = deps(db, { adapters, catalog, concurrency: 4, copyConcurrency: 2 });
-    const copyRuns = Promise.all(
-      [1, 2, 3, 4].map(() => startRun(d, seedRun(db, pvCopy))),
-    );
+    const copyRuns = Promise.all([1, 2, 3, 4].map(() => startRun(d, seedRun(db, pvCopy))));
     await vi.waitFor(() => expect(liveCopies).toBe(2));
     const otherState = await startRun(d, seedRun(db, pvOther));
     expect(otherState.status).toBe('success');
