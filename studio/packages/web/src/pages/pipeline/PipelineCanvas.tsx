@@ -5,6 +5,7 @@ import { EditorMoreMenu } from './EditorMoreMenu';
 import { EditorTriggerMenu } from './EditorTriggerMenu';
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useEffectEvent,
   useId,
@@ -70,18 +71,10 @@ import type { ConnectionColumnRequest } from './connectionColumnRequest';
 import { ActivityToolbox } from './ActivityToolbox';
 import { createCanvasStore, type CanvasState } from './canvasStore';
 import { issuesBySubject, readableIssue, sameAttribution } from './containerRules';
-import { nameIssues, propertyIssues } from './paramRules';
+import { locatedIssues, staleCheckRefusal, unlocatedIssues, type CheckedDoc } from './canvasIssues';
 import { isUnhandledEscape } from '../../lib/escape';
 import { runCanvasCommand, type CanvasCommand } from './canvasCommands';
-import {
-  descriptionIssues,
-  writeAccessWarnings,
-  userPropertiesIssues,
-  policyIssues,
-  saveDisabledReason,
-  toVersionBody,
-  validateCanvas,
-} from './canvasDoc';
+import { writeAccessWarnings, saveDisabledReason, toVersionBody } from './canvasDoc';
 import { SubjectIssuesContext } from './issueContext';
 import { FlowCanvas } from './FlowCanvas';
 import { RunCanvas } from '../runs/RunCanvas';
@@ -885,6 +878,41 @@ export function PipelineCanvas({
   const annotations = useStore(store, (s) => s.annotations);
   const loaded = useStore(store, (s) => s.loaded);
 
+  /**
+   * #1411 OR20 — validation reads a DEFERRED copy of the doc. Every keystroke
+   * used to re-run the whole of it (`validateCanvas` and the rules beside it)
+   * inside the render that paints the keystroke, which on a 200-node pipeline
+   * is the input lag. With `useDeferredValue` React paints the edit first,
+   * against the last check's results, then re-runs the check in a background
+   * render that the next keystroke interrupts rather than queues behind. The
+   * memos below are keyed on this copy's fields, which keep their identity
+   * while unchanged, so a param edit still re-runs only what reads params.
+   *
+   * In the moment the check is behind, Save is gated on the doc before the
+   * edit; `saveWith` re-checks the live doc in exactly that case
+   * (`staleCheckRefusal`). Tests run inside `act()`, which flushes the deferred
+   * render, so they see the check current.
+   */
+  const liveDoc = useMemo<CheckedDoc>(
+    () => ({
+      nodes,
+      edges,
+      containers,
+      params,
+      outputs,
+      variables,
+      description,
+      annotations,
+      globals,
+    }),
+    [nodes, edges, containers, params, outputs, variables, description, annotations, globals],
+  );
+  const checked = useDeferredValue(liveDoc);
+  const checkRef = useRef({ checked, live: liveDoc });
+  useLayoutEffect(() => {
+    checkRef.current = { checked, live: liveDoc };
+  }, [checked, liveDoc]);
+
   const arrangeReason = arrangeDisabledReason({
     ready,
     available: nodes.length > 0,
@@ -1033,42 +1061,53 @@ export function PipelineCanvas({
   // #1669 — the warnings (a doc that saves but fails or skips at run) come out of
   // the same validation pass and are kept apart: they never refuse Save or Debug.
   // Unattributed, so a card and its panel show only the issues that block.
+  const { nodes: vNodes, edges: vEdges, containers: vContainers } = checked;
+  const { params: vParams, variables: vVariables, globals: vGlobals } = checked;
+  const { outputs: vOutputs, description: vDescription, annotations: vAnnotations } = checked;
   const { located, warnings: advisoryWarnings } = useMemo(() => {
     const advisories: string[] = [];
     const rewrite = (raw: string) => ({
       raw,
-      text: readableIssue(raw, nodes, edges, containers),
+      text: readableIssue(raw, vNodes, vEdges, vContainers),
     });
-    return {
-      // #1312 — `policyIssues` mirrors a THIRD gate, the write schema's
-      // `StrictNodeSchema.policy`, and names nodes, so it is rewritten too.
-      located: [
-        ...validateCanvas(nodes, edges, containers, params, variables, globals, advisories),
-        ...policyIssues(nodes),
-        ...descriptionIssues(nodes),
-        ...userPropertiesIssues(nodes, containers),
-      ].map(rewrite),
-      warnings: advisories.map((raw) => readableIssue(raw, nodes, edges, containers)),
+    // #1312 — the list of gates (`policyIssues`, a THIRD one, among them) is in
+    // `locatedIssues`; every one names nodes, so all are rewritten.
+    const graph = {
+      nodes: vNodes,
+      edges: vEdges,
+      containers: vContainers,
+      params: vParams,
+      variables: vVariables,
+      globals: vGlobals,
     };
-  }, [nodes, edges, containers, params, variables, globals]);
+    return {
+      located: locatedIssues(graph, advisories).map(rewrite),
+      warnings: advisories.map((raw) => readableIssue(raw, vNodes, vEdges, vContainers)),
+    };
+  }, [vNodes, vEdges, vContainers, vParams, vVariables, vGlobals]);
   // #1600 C1b — kept out of the memo above, so a connections refresh does not
   // re-run the whole validation for a warning that reads only the connections.
   const warnings = useMemo(
     () => [
       ...advisoryWarnings,
-      ...writeAccessWarnings(nodes, connections).map((raw) =>
-        readableIssue(raw, nodes, edges, containers),
+      ...writeAccessWarnings(vNodes, connections).map((raw) =>
+        readableIssue(raw, vNodes, vEdges, vContainers),
       ),
     ],
-    [advisoryWarnings, nodes, edges, containers, connections],
+    [advisoryWarnings, vNodes, vEdges, vContainers, connections],
   );
   const clientIssues = useMemo(
     () => [
       ...located.map((issue) => issue.text),
-      ...nameIssues(params, outputs, variables),
-      ...propertyIssues(description, annotations),
+      ...unlocatedIssues({
+        params: vParams,
+        outputs: vOutputs,
+        variables: vVariables,
+        description: vDescription,
+        annotations: vAnnotations,
+      }),
     ],
-    [located, params, outputs, variables, description, annotations],
+    [located, vParams, vOutputs, vVariables, vDescription, vAnnotations],
   );
   // #1476 OR28 — what the last Validate found that the badges above cannot see
   // (the server's call-graph and debug-callee reads). Listed, attributed, and
@@ -1289,6 +1328,13 @@ export function PipelineCanvas({
    */
   const saveWith = useCallback(
     async (basedOnVersionId: string | null) => {
+      // #1411 OR20 — the button was gated on the deferred check; if that is
+      // behind the doc on screen, check the doc on screen before writing it.
+      const refusal = staleCheckRefusal(checkRef.current.checked, checkRef.current.live);
+      if (refusal !== null) {
+        setSaveMsg(refusal);
+        return;
+      }
       setSaving(true);
       setSaveMsg(null);
       // Snapshot the exact graph being saved. Store mutations always produce new
