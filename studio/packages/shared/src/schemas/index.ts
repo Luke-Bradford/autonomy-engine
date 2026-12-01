@@ -10,6 +10,7 @@ export * from './dataset.js';
 export * from './dataset-preview.js';
 export * from './pipeline.js';
 export * from './pipeline-summary.js';
+export * from './home.js';
 export * from './recurrence.js';
 export * from './window.js';
 export * from './window-event.js';

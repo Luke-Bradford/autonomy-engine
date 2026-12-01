@@ -80,6 +80,7 @@ import { pipelineDeletePlan, readPipelineDependents } from './pipelineDeleteConf
 import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
+import { useQuickAction } from '../lib/quickAction';
 
 /** The folder picker's options: each folder in the list, then "no folder". */
 function folderOptionsOf(pipelines: readonly Pipeline[]): { value: string; label: string }[] {
@@ -141,6 +142,9 @@ export function PipelinesPage({
   const pipelines = useStore(store, (s) => s.pipelines);
   // #1470 — a removed row hands focus to its neighbour's ⋯, else to this.
   const newButtonRef = useRef<HTMLButtonElement>(null);
+  // #1399 OR8 — Home's "New pipeline" and "Import" land here with `?do=`.
+  const importButtonRef = useRef<HTMLButtonElement>(null);
+  useQuickAction({ new: newButtonRef, import: importButtonRef });
   const { restoreFocus: removalFocus, removing: removingRow } = useFocusAfterRemoval(
     pipelines,
     newButtonRef,
@@ -782,6 +786,7 @@ export function PipelinesPage({
           + New pipeline
         </button>
         <button
+          ref={importButtonRef}
           type="button"
           aria-disabled={drawerBusy}
           onClick={(e) => openFromToolbar(e.currentTarget, { kind: 'import' })}
