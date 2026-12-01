@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Paginated } from '@autonomy-studio/shared';
 import { FIELD } from '../testing/fieldQuery';
 import { SecretsPage } from './SecretsPage';
 import * as api from '../api/secrets';
@@ -15,14 +16,14 @@ vi.mock('../api/secrets', async (importActual) => {
   const actual = await importActual<typeof import('../api/secrets')>();
   return {
     ...actual,
-    listSecrets: vi.fn(),
+    fetchSecretsPage: vi.fn(),
     createSecret: vi.fn(),
     rotateSecret: vi.fn(),
     deleteSecret: vi.fn(),
   };
 });
 
-const listMock = vi.mocked(api.listSecrets);
+const listMock = vi.mocked(api.fetchSecretsPage);
 const createMock = vi.mocked(api.createSecret);
 const rotateMock = vi.mocked(api.rotateSecret);
 const deleteMock = vi.mocked(api.deleteSecret);
@@ -37,6 +38,14 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+/** One page as the server answers it; `nextCursor` null means the last. */
+function page(
+  items: api.NamedSecret[],
+  nextCursor: string | null = null,
+): Paginated<api.NamedSecret> {
+  return { items, nextCursor };
+}
+
 function secret(overrides: Partial<api.NamedSecret> = {}): api.NamedSecret {
   return {
     id: 'sec_1',
@@ -49,7 +58,7 @@ function secret(overrides: Partial<api.NamedSecret> = {}): api.NamedSecret {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listMock.mockResolvedValue([]);
+  listMock.mockResolvedValue(page([]));
 });
 
 afterEach(() => {
@@ -58,11 +67,52 @@ afterEach(() => {
 
 describe('SecretsPage', () => {
   it('lists the owner’s secrets by name', async () => {
-    listMock.mockResolvedValue([secret(), secret({ id: 'sec_2', name: 'openai-key' })]);
+    listMock.mockResolvedValue(page([secret(), secret({ id: 'sec_2', name: 'openai-key' })]));
     renderWithDataRouter(<SecretsPage />);
 
     expect(await screen.findByText('stripe-key')).toBeInTheDocument();
     expect(screen.getByText('openai-key')).toBeInTheDocument();
+  });
+
+  it('renders the first page only, and loads the next one through nextCursor on demand (#542)', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValueOnce(page([secret()], 'cur_1'));
+    renderWithDataRouter(<SecretsPage />);
+
+    expect(await screen.findByText('stripe-key')).toBeInTheDocument();
+    // Mounting did NOT walk: one request, and the cursor was not followed.
+    expect(listMock).toHaveBeenCalledTimes(1);
+    expect(listMock.mock.calls[0]![0]).toBeUndefined();
+
+    listMock.mockResolvedValueOnce(page([secret({ id: 'sec_2', name: 'openai-key' })]));
+    await user.click(screen.getByRole('button', { name: 'Load more secrets' }));
+
+    expect(await screen.findByText('openai-key')).toBeInTheDocument();
+    expect(screen.getByText('stripe-key')).toBeInTheDocument();
+    expect(listMock).toHaveBeenCalledTimes(2);
+    expect(listMock.mock.calls[1]![0]).toBe('cur_1');
+    // The last page: nothing left to ask for.
+    expect(screen.queryByRole('button', { name: 'Load more secrets' })).not.toBeInTheDocument();
+  });
+
+  it('offers no Load more when the server says the list ended', async () => {
+    listMock.mockResolvedValue(page([secret()]));
+    renderWithDataRouter(<SecretsPage />);
+    await screen.findByText('stripe-key');
+    expect(screen.queryByRole('button', { name: 'Load more secrets' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the rows on screen and says so when the next page fails', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValueOnce(page([secret()], 'cur_1'));
+    renderWithDataRouter(<SecretsPage />);
+    await screen.findByText('stripe-key');
+
+    listMock.mockRejectedValueOnce(new Error('boom'));
+    await user.click(screen.getByRole('button', { name: 'Load more secrets' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more secrets: boom');
+    expect(screen.getByText('stripe-key')).toBeInTheDocument();
   });
 
   it('says how a node references a secret — the marker is the whole point of the page', async () => {
@@ -95,7 +145,7 @@ describe('SecretsPage', () => {
     await user.click(screen.getByRole('button', { name: 'New secret' }));
     await user.type(screen.getByLabelText('Name'), 'stripe-key');
     await user.type(screen.getByLabelText('Value', FIELD), 'sk_live_123');
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     await user.click(screen.getByRole('button', { name: 'Create secret' }));
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
@@ -112,7 +162,7 @@ describe('SecretsPage', () => {
     // BEFORE the secret existed — the new row appears, then silently vanishes
     // from the one surface that exists to confirm it was stored.
     const user = userEvent.setup();
-    const mountLoad = deferred<api.NamedSecret[]>();
+    const mountLoad = deferred<Paginated<api.NamedSecret>>();
     listMock.mockReturnValueOnce(mountLoad.promise);
     createMock.mockResolvedValue(secret());
     renderWithDataRouter(<SecretsPage />);
@@ -123,13 +173,13 @@ describe('SecretsPage', () => {
     await user.type(screen.getByLabelText('Value', FIELD), 'sk_live_123');
 
     // The post-create refresh resolves FIRST, with the secret present.
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     await user.click(screen.getByRole('button', { name: 'Create secret' }));
     expect(await screen.findByText('stripe-key')).toBeInTheDocument();
 
     // ...and only now does the stale mount load answer, with the empty list it
     // was always going to return.
-    mountLoad.resolve([]);
+    mountLoad.resolve(page([]));
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
 
     expect(screen.getByText('stripe-key')).toBeInTheDocument();
@@ -221,12 +271,12 @@ describe('SecretsPage', () => {
 
   it('deletes after a confirmation, and refreshes', async () => {
     const user = userEvent.setup();
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     deleteMock.mockResolvedValue(undefined);
     renderWithDataRouter(<SecretsPage />);
     await screen.findByText('stripe-key');
 
-    listMock.mockResolvedValue([]);
+    listMock.mockResolvedValue(page([]));
     await chooseRowAction(user, 'stripe-key', 'Delete');
     await answerConfirm(user, 'accept');
 
@@ -240,7 +290,7 @@ describe('SecretsPage', () => {
   // again must not ask a second time (accepting that would 404 into the banner).
   it("asks once while the row's delete is in flight", async () => {
     const user = userEvent.setup();
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     let release: () => void = () => {};
     deleteMock.mockImplementation(
       () =>
@@ -265,7 +315,7 @@ describe('SecretsPage', () => {
     // but it is still how a name is retired — and that breaks every node
     // referencing it, so the confirmation has to say what it costs.
     const user = userEvent.setup();
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     renderWithDataRouter(<SecretsPage />);
     await screen.findByText('stripe-key');
 
@@ -279,7 +329,7 @@ describe('SecretsPage', () => {
   describe('the drawer (#1396)', () => {
     it('puts focus on the value when replacing — the name is read-only', async () => {
       const user = userEvent.setup();
-      listMock.mockResolvedValue([secret()]);
+      listMock.mockResolvedValue(page([secret()]));
       renderWithDataRouter(<SecretsPage />);
       await user.click(await screen.findByRole('button', { name: 'Replace stripe-key' }));
       expect(screen.getByRole('dialog', { name: 'Replace value for stripe-key' })).toBeVisible();
@@ -314,12 +364,12 @@ describe('SecretsPage', () => {
 
     it('closes the drawer when the secret it is replacing is deleted', async () => {
       const user = userEvent.setup();
-      listMock.mockResolvedValue([secret()]);
+      listMock.mockResolvedValue(page([secret()]));
       deleteMock.mockResolvedValue(undefined);
       renderWithDataRouter(<SecretsPage />);
       await user.click(await screen.findByRole('button', { name: 'Replace stripe-key' }));
       await user.type(screen.getByLabelText('Value', FIELD), 'half-typed');
-      listMock.mockResolvedValue([]);
+      listMock.mockResolvedValue(page([]));
       await chooseRowAction(user, 'stripe-key', 'Delete');
       await answerConfirm(user, 'accept');
       await waitFor(() => expect(screen.queryByRole('form', { name: 'Secret form' })).toBeNull());
@@ -337,7 +387,7 @@ describe('SecretsPage', () => {
    */
   it('says on the page when a save fails after its drawer was discarded', async () => {
     const user = userEvent.setup();
-    listMock.mockResolvedValue([secret(), secret({ id: 'sec_2', name: 'openai-key' })]);
+    listMock.mockResolvedValue(page([secret(), secret({ id: 'sec_2', name: 'openai-key' })]));
     let reject!: (err: unknown) => void;
     rotateMock.mockReturnValue(
       new Promise((_, rej) => {
@@ -375,7 +425,7 @@ describe('SecretsPage', () => {
     it('sends only the new value to rotateSecret, and never deletes', async () => {
       const user = userEvent.setup();
       rotateMock.mockResolvedValue(secret());
-      listMock.mockResolvedValue([secret()]);
+      listMock.mockResolvedValue(page([secret()]));
       renderWithDataRouter(<SecretsPage />);
       await screen.findByText('stripe-key');
 
@@ -398,7 +448,7 @@ describe('SecretsPage', () => {
 
     it('does not let the name be edited — it is the lookup key, not a field', async () => {
       const user = userEvent.setup();
-      listMock.mockResolvedValue([secret()]);
+      listMock.mockResolvedValue(page([secret()]));
       renderWithDataRouter(<SecretsPage />);
       await screen.findByText('stripe-key');
 
@@ -418,7 +468,7 @@ describe('SecretsPage', () => {
       // A rotation cannot 409 — the name is not changing — so the create
       // form's duplicate-name explanation must not leak onto this path.
       rotateMock.mockRejectedValue(new ApiError(500, 'Internal Server Error', undefined));
-      listMock.mockResolvedValue([secret()]);
+      listMock.mockResolvedValue(page([secret()]));
       renderWithDataRouter(<SecretsPage />);
       await screen.findByText('stripe-key');
 
@@ -436,7 +486,7 @@ describe('SecretsPage', () => {
     it('creating is still creating — Replace does not capture the New secret button', async () => {
       const user = userEvent.setup();
       createMock.mockResolvedValue(secret({ id: 'sec_2', name: 'openai-key' }));
-      listMock.mockResolvedValue([secret()]);
+      listMock.mockResolvedValue(page([secret()]));
       renderWithDataRouter(<SecretsPage />);
       await screen.findByText('stripe-key');
 
@@ -457,19 +507,19 @@ describe('SecretsPage', () => {
     // delete has to be too, or navigating away mid-mutation leaves a request
     // running whose settle path still writes state into a dead component.
     const user = userEvent.setup();
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     deleteMock.mockResolvedValue(undefined);
     const { unmount } = renderWithDataRouter(<SecretsPage />);
     await screen.findByText('stripe-key');
 
     // Hold the post-delete refresh open, so it is genuinely in flight at unmount.
-    const refreshLoad = deferred<api.NamedSecret[]>();
+    const refreshLoad = deferred<Paginated<api.NamedSecret>>();
     listMock.mockReturnValueOnce(refreshLoad.promise);
     await chooseRowAction(user, 'stripe-key', 'Delete');
     await answerConfirm(user, 'accept');
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
 
-    const signal = listMock.mock.calls[1]![0];
+    const signal = listMock.mock.calls[1]![1];
     expect(signal?.aborted).toBe(false);
 
     unmount();
@@ -485,7 +535,7 @@ describe('SecretsPage', () => {
     // unguarded load would start an unabortable request on behalf of a component
     // that no longer exists, so the refresh must not be issued at all.
     const user = userEvent.setup();
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     const pendingDelete = deferred<void>();
     deleteMock.mockReturnValue(pendingDelete.promise);
     const { unmount } = renderWithDataRouter(<SecretsPage />);
@@ -506,7 +556,7 @@ describe('SecretsPage', () => {
 
   it('reports a failed delete instead of leaving the row silently in place', async () => {
     const user = userEvent.setup();
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     deleteMock.mockRejectedValue(new Error('nope'));
     renderWithDataRouter(<SecretsPage />);
     await screen.findByText('stripe-key');
@@ -582,7 +632,7 @@ describe('SecretsPage — inline validation (#1396)', () => {
   });
 
   it('Replace checks only the value: the read-only name is not a field to fix', async () => {
-    listMock.mockResolvedValue([secret()]);
+    listMock.mockResolvedValue(page([secret()]));
     const user = userEvent.setup();
     renderWithDataRouter(<SecretsPage />);
     await user.click(await screen.findByRole('button', { name: 'Replace stripe-key' }));

@@ -160,7 +160,7 @@ vi.mock('./api/alerts', async (importActual) => ({
 }));
 vi.mock('./api/secrets', async (importActual) => ({
   ...(await importActual<typeof import('./api/secrets')>()),
-  listSecrets: vi.fn().mockResolvedValue([]),
+  fetchSecretsPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
 }));
 vi.mock('./api/globalParams', async (importActual) => ({
   ...(await importActual<typeof import('./api/globalParams')>()),
