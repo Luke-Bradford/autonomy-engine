@@ -378,7 +378,7 @@ test.describe('#1115 Manage → Datasets', () => {
 
     expect(measured.markerText).toContain('kind mismatch');
     expect(measured.hiddenText).toContain(
-      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL”, but this one names a connection of kind “HTTP”',
+      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL” or “MySQL”, but this one names a connection of kind “HTTP”',
     );
     expect(measured.clipPath).toBe('inset(50%)');
     expect(measured.position).toBe('absolute');
