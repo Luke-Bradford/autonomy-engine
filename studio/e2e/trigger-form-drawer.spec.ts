@@ -4,6 +4,7 @@ import { seedTrigger } from './support/seedDoc';
 import { triggerForm } from './support/panels';
 import { fluentRootReady } from './support/theme';
 import { rowMenuButton } from './support/rowMenu';
+import { revealRow } from './support/windowedRows';
 
 /**
  * #1396 OR5 slice 4 — the Triggers page on the shared form pattern: the form
@@ -32,6 +33,7 @@ test.describe('#1396 the trigger form drawer', () => {
 
     // #1397 — Edit is in the row's ⋯ menu, so the menu button is what must stay
     // reachable beside the open drawer.
+    await revealRow(rowMenuButton(page, seeded));
     await rowMenuButton(page, seeded).scrollIntoViewIfNeeded();
     const geometry = await page.evaluate((name) => {
       const list = document.querySelector('.drawer-layout-open > :first-child')!;
@@ -134,6 +136,7 @@ test.describe('#1396 the trigger form drawer', () => {
     await triggerForm(page).getByRole('button', { name: 'Create trigger' }).click();
     await expect(drawer(page)).toBeHidden();
     await expect(prompt(page)).toBeHidden();
+    await revealRow(page.getByRole('row', { name: new RegExp(name) }));
     await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
     await expectQuiet(page, problems);
   });

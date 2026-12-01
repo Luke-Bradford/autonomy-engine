@@ -1,3 +1,4 @@
+import { useCanvasGraph, usePipelineContract, usePipelineGeneral } from './canvasSelectors';
 import { CANVAS_NOTICE_MS } from './canvasNotice';
 import { PropertyDock } from './PropertyDock';
 import { ArchivedNotice, SaveConflictNotice } from './EditorNotices';
@@ -72,19 +73,11 @@ import { ConnectionColumn } from './ConnectionColumn';
 import type { ConnectionColumnRequest } from './connectionColumnRequest';
 import { ActivityToolbox } from './ActivityToolbox';
 import { createCanvasStore, type CanvasState } from './canvasStore';
-import { issuesBySubject, readableIssue, sameAttribution } from './containerRules';
-import { nameIssues, propertyIssues } from './paramRules';
+import { blockingIssues, locatedIssues, staleCheckRefusal } from './canvasIssues';
+import { useCanvasIssues } from './useCanvasIssues';
 import { isUnhandledEscape } from '../../lib/escape';
 import { runCanvasCommand, type CanvasCommand } from './canvasCommands';
-import {
-  descriptionIssues,
-  writeAccessWarnings,
-  userPropertiesIssues,
-  policyIssues,
-  saveDisabledReason,
-  toVersionBody,
-  validateCanvas,
-} from './canvasDoc';
+import { saveDisabledReason, toVersionBody } from './canvasDoc';
 import { SubjectIssuesContext } from './issueContext';
 import { FlowCanvas } from './FlowCanvas';
 import { RunCanvas } from '../runs/RunCanvas';
@@ -912,16 +905,28 @@ export function PipelineCanvas({
   }, [refreshGlobals, refreshWorkspaceSettings, guardedFocusLoad, pipelineId, versions]);
   useRefreshOnFocus(refreshOnFocus);
 
-  const nodes = useStore(store, (s) => s.nodes);
-  const edges = useStore(store, (s) => s.edges);
-  const containers = useStore(store, (s) => s.containers);
-  const params = useStore(store, (s) => s.params);
-  const variables = useStore(store, (s) => s.variables);
-  const globals = useStore(store, (s) => s.globals);
-  const outputs = useStore(store, (s) => s.outputs);
-  const description = useStore(store, (s) => s.description);
-  const annotations = useStore(store, (s) => s.annotations);
+  const { nodes, edges, containers, params, variables, globals } = useCanvasGraph(store);
+  const { outputs } = usePipelineContract(store);
+  const { description, annotations } = usePipelineGeneral(store);
   const loaded = useStore(store, (s) => s.loaded);
+
+  // #1411 OR20 — the editor's validation, client and server halves, in its own
+  // module (`useCanvasIssues`).
+  const { located, warnings, clientIssues, issues, bySubject, checkRef } = useCanvasIssues({
+    doc: {
+      nodes,
+      edges,
+      containers,
+      params,
+      outputs,
+      variables,
+      description,
+      annotations,
+      globals,
+    },
+    connections,
+    serverCheck,
+  });
 
   const arrangeReason = arrangeDisabledReason({
     ready,
@@ -1056,126 +1061,6 @@ export function PipelineCanvas({
     zone: displayZone,
   });
 
-  // U16 — `loaded` LEAVES the dep list: `params` moved into the store, and it
-  // was the last thing this memo read off the opened version.
-  //
-  // The two sources are concatenated rather than merged into `validateCanvas`,
-  // because they mirror DIFFERENT server gates and only one of them is
-  // `validatePipelineDoc`. `nameIssues` mirrors the write SCHEMA
-  // (`ParamSchema.name.min(1)` + `refuseDuplicateNames`), which
-  // `validatePipelineDoc` never runs — folding it in would break that function's
-  // stated contract of being exactly the gate the server calls.
-  //
-  // #884 — the `validateCanvas` half goes through `readableIssue`, the
-  // `nameIssues` half does NOT, and the asymmetry is checkable rather than a
-  // judgement call: `nameIssues` messages contain no node or container id at all
-  // (`param #1 has no name`, `duplicate param name 'x'`), so there is nothing for
-  // the rewrite to do, while every id it WOULD find in one is a param name the
-  // operator typed and must keep reading verbatim.
-  //
-  // Mapping happens here, at the render site, and not inside `validateCanvas` —
-  // `ContainerPanel` reads those same strings structurally (see `readableIssue`).
-  //
-  // #863 — each id-bearing issue is rewritten ONCE and kept paired with its raw
-  // string, because the raw form is what `issuesBySubject` attributes on (the
-  // rewrite replaces the ids it reads). `nameIssues` names no element, so it is
-  // never attributed and joins the full list only.
-  //
-  // #1669 — the warnings (a doc that saves but fails or skips at run) come out of
-  // the same validation pass and are kept apart: they never refuse Save or Debug.
-  // Unattributed, so a card and its panel show only the issues that block.
-  const { located, warnings: advisoryWarnings } = useMemo(() => {
-    const advisories: string[] = [];
-    const rewrite = (raw: string) => ({
-      raw,
-      text: readableIssue(raw, nodes, edges, containers),
-    });
-    return {
-      // #1312 — `policyIssues` mirrors a THIRD gate, the write schema's
-      // `StrictNodeSchema.policy`, and names nodes, so it is rewritten too.
-      located: [
-        ...validateCanvas(nodes, edges, containers, params, variables, globals, advisories),
-        ...policyIssues(nodes),
-        ...descriptionIssues(nodes),
-        ...userPropertiesIssues(nodes, containers),
-      ].map(rewrite),
-      warnings: advisories.map((raw) => readableIssue(raw, nodes, edges, containers)),
-    };
-  }, [nodes, edges, containers, params, variables, globals]);
-  // #1600 C1b — kept out of the memo above, so a connections refresh does not
-  // re-run the whole validation for a warning that reads only the connections.
-  const warnings = useMemo(
-    () => [
-      ...advisoryWarnings,
-      ...writeAccessWarnings(nodes, connections).map((raw) =>
-        readableIssue(raw, nodes, edges, containers),
-      ),
-    ],
-    [advisoryWarnings, nodes, edges, containers, connections],
-  );
-  const clientIssues = useMemo(
-    () => [
-      ...located.map((issue) => issue.text),
-      ...nameIssues(params, outputs, variables),
-      ...propertyIssues(description, annotations),
-    ],
-    [located, params, outputs, variables, description, annotations],
-  );
-  // #1476 OR28 — what the last Validate found that the badges above cannot see
-  // (the server's call-graph and debug-callee reads). Listed, attributed, and
-  // refusing Save — as the server would — only while the doc is the one it
-  // checked: by identity, as `docUnchanged` judges a save, so any edit (a node
-  // drag included) retires it and the save's own 400 still stands behind that.
-  // `globals` is not part of it: the window-focus refresh replaces that array
-  // with the doc unchanged, and the server-only checks never read it.
-  const serverCheckCurrent =
-    serverCheck !== null &&
-    docUnchanged(serverCheck.doc, {
-      nodes,
-      edges,
-      containers,
-      params,
-      outputs,
-      variables,
-      description,
-      annotations,
-    });
-  const serverLocated = useMemo(
-    () =>
-      serverCheckCurrent
-        ? serverCheck.raw.map((raw) => ({
-            raw,
-            text: readableIssue(raw, nodes, edges, containers),
-          }))
-        : [],
-    [serverCheckCurrent, serverCheck, nodes, edges, containers],
-  );
-  const issues = useMemo(
-    () =>
-      serverLocated.length === 0
-        ? clientIssues
-        : [...clientIssues, ...serverLocated.map((issue) => issue.text)],
-    [clientIssues, serverLocated],
-  );
-  const attribution = useMemo(
-    () =>
-      issuesBySubject(
-        serverLocated.length === 0 ? located : [...located, ...serverLocated],
-        nodes,
-        edges,
-        containers,
-      ),
-    [located, serverLocated, nodes, edges, containers],
-  );
-  // Held at a STABLE identity while its content is unchanged. `located` is
-  // recomputed on every param keystroke, so without this each one would hand
-  // the context a fresh map and re-render every box on the canvas for an edit
-  // that attributed nothing new. State adjusted during render — React's
-  // "information from previous renders" pattern — rather than a ref read.
-  const [bySubject, setBySubject] = useState(attribution);
-  if (bySubject !== attribution && !sameAttribution(bySubject, attribution)) {
-    setBySubject(attribution);
-  }
   // #1694 OR42 — the count the Problems button and column go by: warnings too,
   // so a warnings-only doc is listable. Closed in render, as above, the moment
   // the last one goes (`problemsOpen`).
@@ -1297,7 +1182,14 @@ export function PipelineCanvas({
     const s = store.getState();
     const checked = docOf(s);
     const clientRaw = new Set(located.map((issue) => issue.raw));
-    const clientCount = clientIssues.length;
+    // #1411 OR20 — on a big doc the badges may still describe the doc before
+    // the last edit, while the server answers about the live one. The count is
+    // the live doc's, so an issue the edit raised (or fixed) is counted once;
+    // `useCanvasIssues` drops a server issue the caught-up badges list too.
+    const { checked: deferred, live } = checkRef.current;
+    const behind = deferred !== live;
+    const liveRaw = behind ? new Set(locatedIssues(live)) : clientRaw;
+    const clientCount = behind ? blockingIssues(live).length : clientIssues.length;
     // #1694 OR42 — Validate opens Problems on its answer, and only when the
     // column would list something (warnings included, as the toggle counts
     // them): an open flag with nothing to list would show the column on the
@@ -1316,7 +1208,8 @@ export function PipelineCanvas({
       const found = serverOnlyIssues(result, clientRaw);
       setServerCheck({ doc: checked, raw: found.raw });
       if (listed + found.raw.length > 0) setProblemsOpen(true);
-      showCanvasMsg(validationAnnouncement(clientCount + found.raw.length, found.truncated));
+      const counted = behind ? serverOnlyIssues(result, liveRaw).raw.length : found.raw.length;
+      showCanvasMsg(validationAnnouncement(clientCount + counted, found.truncated));
     } catch (err) {
       setServerCheck(null);
       // The draft's own body refused to parse before any request: that is the
@@ -1345,6 +1238,13 @@ export function PipelineCanvas({
    */
   const saveWith = useCallback(
     async (basedOnVersionId: string | null) => {
+      // #1411 OR20 — the button was gated on the deferred check; if that is
+      // behind the doc on screen, check the doc on screen before writing it.
+      const refusal = staleCheckRefusal(checkRef.current.checked, checkRef.current.live);
+      if (refusal !== null) {
+        setSaveMsg(refusal);
+        return;
+      }
       setSaving(true);
       setSaveMsg(null);
       // Snapshot the exact graph being saved. Store mutations always produce new
@@ -1474,7 +1374,8 @@ export function PipelineCanvas({
         setSaving(false);
       }
     },
-    [pipelineId, store, refreshGlobals, putVersionDoc],
+    // `checkRef` is a ref the hook returns: stable, read when the save runs.
+    [pipelineId, store, refreshGlobals, checkRef, putVersionDoc],
   );
 
   /** An ordinary Save: the basis is the version this canvas is open on. */
@@ -2011,6 +1912,22 @@ export function PipelineCanvas({
             disabled={debugReason !== null}
             title={debugReason ?? DEBUG_TITLE}
             onClick={() => {
+              // #1411 OR20 — the button is gated on the deferred check; if that
+              // is behind the doc on screen, check the doc on screen before
+              // opening, as `saveWith` does before writing.
+              const { checked: deferred, live } = checkRef.current;
+              if (!debugOpen && deferred !== live) {
+                const refusal = debugDisabledReason({
+                  ready,
+                  archived,
+                  previewing: previewing !== null,
+                  issueCount: blockingIssues(live).length,
+                });
+                if (refusal !== null) {
+                  showCanvasMsg(refusal);
+                  return;
+                }
+              }
               setRunStarted(null);
               setRunFor(null);
               setDebugOpen((o) => !o);

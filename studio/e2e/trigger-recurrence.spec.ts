@@ -4,6 +4,7 @@ import { seedTrigger } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
 import { triggerForm } from './support/panels';
 import { chooseRowAction } from './support/rowMenu';
+import { revealRow } from './support/windowedRows';
 import { listAllTriggers } from './support/triggers';
 
 /**
@@ -66,6 +67,7 @@ test.describe('U14b recurrence builder', () => {
 
     // The row exists, and the SERVER derived the cron from the recurrence.
     const row = page.getByRole('row', { name: /Mon and Wed at 09:00 London/ });
+    await revealRow(row);
     await expect(row).toBeVisible();
     const list = await listAllTriggers<{
       name: string;
@@ -121,6 +123,7 @@ test.describe('U14b recurrence builder', () => {
 
     // The save SUCCEEDS: no 400, the form closes, the new name is on the row.
     await expect(form).toBeHidden();
+    await revealRow(page.getByRole('row', { name: /Seeded weekly \(renamed\)/ }));
     await expect(page.getByRole('row', { name: /Seeded weekly \(renamed\)/ })).toBeVisible();
 
     // And the recurrence survived the edit rather than being cleared by it.

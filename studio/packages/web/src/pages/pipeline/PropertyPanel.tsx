@@ -1,6 +1,7 @@
 import { EdgePanel } from './EdgePanel';
 import { MultiSelectionPanel } from './MultiSelectionPanel';
 import { NodePanel } from './NodePanel';
+import { useBigDocDeferred } from './useBigDocDeferred';
 import { PipelinePanel } from './PipelinePanel';
 import { useStore } from 'zustand';
 import {
@@ -13,6 +14,18 @@ import { createCanvasStore, singleSelection } from './canvasStore';
 import { ContainerPanel } from './ContainerPanel';
 import { containerLabels } from './containerRules';
 import { uiStore } from '../../stores/uiStore';
+import { selectGraph, type CanvasGraph } from './canvasSelectors';
+import { useShallow } from 'zustand/react/shallow';
+
+/** The graph as the panel reads it while no edge or container is selected. */
+const NO_GRAPH: CanvasGraph = {
+  nodes: [],
+  edges: [],
+  containers: [],
+  params: [],
+  variables: [],
+  globals: [],
+};
 
 /** Edits the currently-selected node, edge or container; empty when nothing is. */
 export function PropertyPanel({
@@ -30,13 +43,29 @@ export function PropertyPanel({
   onNotice: (message: string) => void;
   onConnectionColumn: (request: ConnectionColumnRequest, opener: HTMLElement) => void;
 }) {
-  const selection = useStore(store, (s) => s.selected);
-  const nodes = useStore(store, (s) => s.nodes);
-  const edges = useStore(store, (s) => s.edges);
-  const containers = useStore(store, (s) => s.containers);
-  const params = useStore(store, (s) => s.params);
-  const variables = useStore(store, (s) => s.variables);
-  const globals = useStore(store, (s) => s.globals);
+  // #1411 OR20 — deferred on a big doc: a click paints its selection first,
+  // and the panel for it (a whole form, mounted fresh) follows in a background
+  // render. Mounted in the click's own render, on a 200-node pipeline that form
+  // was most of the click's latency.
+  const selection = useBigDocDeferred(
+    useStore(store, (s) => s.selected),
+    useStore(store, (s) => s.nodes.length),
+  );
+  // #1411 OR20 — subscribe to what the panel on show reads, and no more. With
+  // nothing selected, or one activity, the panel no longer re-renders on every
+  // edit anywhere in the graph: an activity is read alone (its object keeps its
+  // identity while it is unchanged), and the whole graph is read only for an
+  // edge or a container, whose panels take it.
+  const one = singleSelection(selection);
+  const node = useStore(store, (s) =>
+    one?.kind === 'node' ? s.nodes.find((n) => n.id === one.id) : undefined,
+  );
+  const { nodes, edges, containers, params, variables, globals } = useStore(
+    store,
+    useShallow((s) =>
+      one?.kind === 'edge' || one?.kind === 'container' ? selectGraph(s) : NO_GRAPH,
+    ),
+  );
   // #852 / #844 — the dock's tab choices live HERE, above the panels, because
   // `NodePanel` is keyed per node: selecting another activity remounts it, and
   // the operator should land on the tab they were using, as ADF does. #1475 —
@@ -113,7 +142,6 @@ export function PropertyPanel({
     );
   }
 
-  const node = nodes.find((n) => n.id === selected.id);
   if (!node) return pipelinePanel;
   return (
     <NodePanel

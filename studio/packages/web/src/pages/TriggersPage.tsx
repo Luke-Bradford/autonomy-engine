@@ -35,6 +35,14 @@ import { pageHelpId } from '../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { OneLine } from '../lib/OneLine';
 import { Skeleton } from '../lib/Skeleton';
+import { useVirtualRows } from '../lib/useVirtualRows';
+import { VirtualPad } from '../lib/VirtualPad';
+import { gappedRows } from '../lib/gappedRows';
+
+/** Name, Mode, Bound to, Enabled, Actions. */
+const TRIGGER_COLUMNS = 5;
+/** A row holds a line of text and the row's buttons; the estimate for rows not yet measured. */
+const TRIGGER_ROW_HEIGHT = 40;
 
 /**
  * The outcome of one "Fire now", kept per TRIGGER (#1247).
@@ -320,6 +328,19 @@ export function TriggersPage() {
         : triggersOfPipeline(triggers, filterPipeline),
     [triggers, pipelineFilter, filterPipeline],
   );
+  // #1411 OR20 — past a hundred triggers only the rows in view are drawn.
+  const {
+    attachBody: triggerAttachBody,
+    indexes: triggerIndexes,
+    gapBefore: triggerGapBefore,
+    padTop: triggerPadTop,
+    padBottom: triggerPadBottom,
+    rowCount: triggerRowCount,
+    rowProps: triggerRowProps,
+  } = useVirtualRows({
+    count: shownTriggers?.length ?? 0,
+    rowHeight: TRIGGER_ROW_HEIGHT,
+  });
 
   const visibleOutcomes = useMemo(
     () =>
@@ -444,7 +465,7 @@ export function TriggersPage() {
           )}
 
           {shownTriggers !== null && shownTriggers.length > 0 && (
-            <table>
+            <table aria-rowcount={triggerRowCount}>
               <thead>
                 <tr>
                   <th scope="col">Name</th>
@@ -454,24 +475,32 @@ export function TriggersPage() {
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
-              <tbody>
-                {shownTriggers.map((t) => (
-                  <tr key={t.id}>
-                    <td>
-                      <OneLine title={t.name}>{t.name}</OneLine>
-                    </td>
-                    <td>
-                      <TriggerModeName mode={t.mode} />
-                    </td>
-                    <td>
-                      <OneLine title={labelFor(t.pipelineVersionId)}>
-                        {labelFor(t.pipelineVersionId)}
-                      </OneLine>
-                    </td>
-                    <td>{t.enabled ? 'yes' : 'no'}</td>
-                    <td>
-                      <div className="row-actions">
-                        {/* #1247 — the busy treatment is `disabled` + `aria-busy`, and the
+              <tbody ref={triggerAttachBody}>
+                <VirtualPad height={triggerPadTop} columns={TRIGGER_COLUMNS} />
+                {gappedRows(
+                  triggerIndexes,
+                  triggerGapBefore,
+                  TRIGGER_COLUMNS,
+                  (i) => shownTriggers[i]!.id,
+                  (i) => {
+                    const t = shownTriggers[i]!;
+                    return (
+                      <tr {...triggerRowProps(i)}>
+                        <td>
+                          <OneLine title={t.name}>{t.name}</OneLine>
+                        </td>
+                        <td>
+                          <TriggerModeName mode={t.mode} />
+                        </td>
+                        <td>
+                          <OneLine title={labelFor(t.pipelineVersionId)}>
+                            {labelFor(t.pipelineVersionId)}
+                          </OneLine>
+                        </td>
+                        <td>{t.enabled ? 'yes' : 'no'}</td>
+                        <td>
+                          <div className="row-actions">
+                            {/* #1247 — the busy treatment is `disabled` + `aria-busy`, and the
                         visible label deliberately does NOT flip to "Firing…". This
                         button carries an `aria-label` naming the row, so a visible
                         string absent from that accessible name violates WCAG 2.5.3
@@ -483,50 +512,53 @@ export function TriggersPage() {
                         visible "Fire now" in half. Lead-then-detail is the shape `runLinkLabel`
                         already uses, and it is the only one that survives the check — hence
                         the assertion in the spec. */}
-                        <button
-                          type="button"
-                          onClick={() => void onFire(t)}
-                          disabled={firing.has(t.id)}
-                          aria-busy={firing.has(t.id)}
-                          aria-label={`Fire now: ${t.name}`}
-                        >
-                          Fire now
-                        </button>
-                        {/* #1397 — Fire now is the row's one inline action; the
+                            <button
+                              type="button"
+                              onClick={() => void onFire(t)}
+                              disabled={firing.has(t.id)}
+                              aria-busy={firing.has(t.id)}
+                              aria-label={`Fire now: ${t.name}`}
+                            >
+                              Fire now
+                            </button>
+                            {/* #1397 — Fire now is the row's one inline action; the
                             rest are in its menu, Delete last. */}
-                        <RowMoreMenu
-                          name={t.name}
-                          actions={[
-                            {
-                              label: 'Edit',
-                              onSelect: (origin) =>
-                                drawer.openFrom(origin.element, () =>
-                                  openForm(formForEdit(t, zone)),
-                                ),
-                            },
-                            {
-                              label: 'Export',
-                              onSelect: () => void onExport(t),
-                              disabled: exporting.has(t.id),
-                            },
-                            ...(t.mode === 'webhook'
-                              ? [
-                                  {
-                                    label: 'Provision webhook secret',
-                                    onSelect: () => void onProvisionSecret(t),
-                                  },
-                                ]
-                              : []),
-                          ]}
-                          destructive={{
-                            label: 'Delete',
-                            onSelect: (origin) => void onDelete(t, origin),
-                          }}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                            <RowMoreMenu
+                              name={t.name}
+                              actions={[
+                                {
+                                  label: 'Edit',
+                                  onSelect: (origin) =>
+                                    drawer.openFrom(origin.element, () =>
+                                      openForm(formForEdit(t, zone)),
+                                    ),
+                                },
+                                {
+                                  label: 'Export',
+                                  onSelect: () => void onExport(t),
+                                  disabled: exporting.has(t.id),
+                                },
+                                ...(t.mode === 'webhook'
+                                  ? [
+                                      {
+                                        label: 'Provision webhook secret',
+                                        onSelect: () => void onProvisionSecret(t),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                              destructive={{
+                                label: 'Delete',
+                                onSelect: (origin) => void onDelete(t, origin),
+                              }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  },
+                )}
+                <VirtualPad height={triggerPadBottom} columns={TRIGGER_COLUMNS} />
               </tbody>
             </table>
           )}

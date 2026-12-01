@@ -15,7 +15,7 @@ import { lazy } from 'react';
  * is eagerly imported by `routes.tsx`. Measured on this branch: entry 111.09 →
  * 182.14 kB gzip, and Rollup's 500 kB warning returned.
  *
- * `React.lazy` for the same two reasons `PipelineCanvasRoute.lazy.ts` gives, and
+ * `React.lazy` for the same two reasons `pages/lazyPage.ts` gives, and
  * a boundary in the PAGE rather than at the route: the run's metadata, node
  * table and event feed are all useful without the graph, so they paint first and
  * the canvas fills in. A route-level boundary would hold all of it back for the

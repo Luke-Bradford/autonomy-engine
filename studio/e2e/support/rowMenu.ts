@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { revealRow } from './windowedRows';
 
 /**
  * #1397 — a list row's `⋯` menu button (`lib/RowMoreMenu.tsx`). Named
@@ -18,7 +19,10 @@ export async function chooseRowAction(
   item: string,
   rowName?: string,
 ): Promise<void> {
-  await rowMenuButton(scope, rowName).click();
+  const button = rowMenuButton(scope, rowName);
+  // #1411 OR20 — a long list draws only the rows in view.
+  await revealRow(button);
+  await button.click();
   const page = 'page' in scope ? scope.page() : scope;
   const menuItem = page.getByRole('menuitem', { name: item, exact: true });
   await expect(menuItem).toBeVisible();

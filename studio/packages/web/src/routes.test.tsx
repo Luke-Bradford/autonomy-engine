@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { lazy } from 'react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, Navigate, RouterProvider } from 'react-router';
 import { LEGACY_REDIRECTS, ROUTES } from './routes';
+import { LegacyRunRedirect } from './pages/runs/LegacyRunRedirect';
+import { preloadAllPages } from './pages/lazyPages';
 import { AppShell } from './shell/AppShell';
 import { HUBS } from './shell/hubs';
 import { PANE_ELEMENT_ID } from './shell/SecondaryPane';
@@ -210,11 +212,12 @@ vi.mock('./api/triggers', async (importActual) => ({
 }));
 
 /**
- * #985 / #969 — warm the two `React.lazy` chunks BEFORE any case renders.
+ * #985 / #969 — warm the `React.lazy` chunks BEFORE any case renders. (#1411
+ * OR20 made every page lazy; `preloadAllPages` loads them all, and a preloaded
+ * `lazyPage` renders in the first pass, so no case waits on a skeleton.)
  *
  * The canvas heading assertion below was racing a cold dynamic `import()`.
- * `routes.tsx` pulls `PipelineCanvasRoute` from `PipelineCanvasRoute.lazy.ts`,
- * which is `lazy(() => import('./PipelineCanvasRoute.js'))`, and `AppShell`
+ * `routes.tsx` pulled `PipelineCanvasRoute` from a `React.lazy` wrapper, and `AppShell`
  * rendered the outlet under `<Suspense fallback={null}>`. So until that chunk
  * resolved, `<main class="content">` contained LITERALLY NOTHING. (#1398 OR7
  * made the fallback a page skeleton; the warm-up below still applies.)
@@ -232,7 +235,7 @@ vi.mock('./api/triggers', async (importActual) => ({
  * fork. And the canvas case does not even pay it alone — the run-detail case
  * above it mounts `RunDetailPage`, which starts `RunGraph.lazy`'s import and
  * never awaits it, so the two compete. Both are warmed here for that reason;
- * they are the only two `React.lazy` modules in the app.
+ * they were the only two `React.lazy` modules in the app before #1411.
  *
  * MODULE SCOPE, deliberately NOT `beforeAll`. `packages/web/vitest.config.ts`
  * raises `testTimeout` to 20s but sets no `hookTimeout`, so hooks keep
@@ -241,9 +244,9 @@ vi.mock('./api/triggers', async (importActual) => ({
  * timeout fails every case in it. A top-level await runs during collection,
  * under no hook budget.
  *
- * Both specifiers resolve to the same absolute file as the ones the `.lazy`
- * wrappers use (`src/pages/author/PipelineCanvasRoute.tsx` and
- * `src/pages/runs/RunGraph.tsx`), and Vite keys its module registry by resolved
+ * `preloadAllPages` calls the very loaders `routes.tsx` renders, and the
+ * `RunGraph` specifier resolves to the same absolute file `RunGraph.lazy.ts`
+ * imports, and Vite keys its module registry by resolved
  * id, so this populates the same cache entry rather than a parallel one.
  *
  * WHAT THIS DOES NOT DO, stated because the obvious check misleads: it does not
@@ -261,7 +264,7 @@ vi.mock('./api/triggers', async (importActual) => ({
  * it somewhere no deadline applies, so the assertion can no longer lose the
  * race however long it takes.
  */
-await import('./pages/author/PipelineCanvasRoute.js');
+await preloadAllPages();
 await import('./pages/runs/RunGraph.js');
 
 /** Mount the REAL route tree at a path, exactly as the hash router would. */
@@ -837,6 +840,32 @@ describe('route tree', () => {
       const landed = router.state.location.pathname;
       expect(landed === hub.path || landed.startsWith(`${hub.path}/`)).toBe(true);
     }
+  });
+
+  /**
+   * #1411 OR20 — every page route loads on demand, so the entry chunk carries
+   * the shell and the router, not every page's code. A page element is any
+   * routed element that is not the shell itself or a redirect; each must be a
+   * `lazyPage` (it carries `preload`).
+   */
+  it('loads every page route on demand', () => {
+    const eager: string[] = [];
+    const walk = (routes: typeof ROUTES) => {
+      for (const route of routes) {
+        const type = (route.element as { type?: unknown } | undefined)?.type;
+        const isPage =
+          type !== undefined &&
+          type !== AppShell &&
+          type !== Navigate &&
+          type !== LegacyRunRedirect;
+        if (isPage && typeof (type as { preload?: unknown }).preload !== 'function') {
+          eager.push(route.path ?? '(index)');
+        }
+        if (route.children) walk(route.children);
+      }
+    };
+    walk(ROUTES);
+    expect(eager).toEqual([]);
   });
 });
 

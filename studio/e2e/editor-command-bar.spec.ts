@@ -4,6 +4,7 @@ import { triggerMenuItem } from './support/canvas';
 import { dragNodeBy } from './support/canvasGraph';
 import { openSeededCanvas, seedTrigger, seedVersion, type SeedDoc } from './support/seedDoc';
 import { problemsToggle } from './support/panels';
+import { revealRow } from './support/windowedRows';
 import { listAllTriggers } from './support/triggers';
 
 /**
@@ -115,6 +116,8 @@ test('Trigger ▾ → View triggers lists this pipeline’s triggers, and Show a
 
   await page.getByRole('link', { name: 'Show all triggers' }).click();
   await expect(page).toHaveURL(/#\/manage\/triggers$/);
+  // #1411 OR20 — every trigger now; the list draws only the rows in view.
+  await revealRow(page.getByRole('row', { name: new RegExp(`theirs-${stamp}`) }));
   await expect(page.getByRole('row', { name: new RegExp(`theirs-${stamp}`) })).toBeVisible();
   await expect(page.getByRole('row', { name: new RegExp(`mine-${stamp}`) })).toBeVisible();
 

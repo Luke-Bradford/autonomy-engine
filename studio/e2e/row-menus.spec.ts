@@ -6,6 +6,7 @@ import { arrowToItem, deleteRowAndExpectFocus, rowMenuButton } from './support/r
 import { answerConfirm } from './support/confirmDialog';
 import { seedConnection, seedDataset } from './support/seedResources';
 import { newPipelineButton } from './support/pipelinesPage';
+import { revealRow } from './support/windowedRows';
 
 /**
  * #1397 OR6 — list rows keep ONE action inline (Open, Fire now) and put the
@@ -112,6 +113,7 @@ test.describe('#1397 row ⋯ menus, by keyboard', () => {
 
     const row = page.getByRole('row', { name: new RegExp(TRIGGER) });
     const fire = row.getByRole('button', { name: `Fire now: ${TRIGGER}` });
+    await revealRow(row);
     await expect(fire).toBeVisible();
     // Fire now and the menu button, nothing else.
     await expect(row.getByRole('button')).toHaveCount(2);

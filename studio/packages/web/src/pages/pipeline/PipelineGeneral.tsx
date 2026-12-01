@@ -1,4 +1,4 @@
-import { useStore } from 'zustand';
+import { usePipelineGeneral } from './canvasSelectors';
 import { PIPELINE_DESCRIPTION_MAX_CHARS } from '@autonomy-studio/shared';
 import { LabelledControl } from '../../lib/LabelledControl';
 import type { createCanvasStore } from './canvasStore';
@@ -25,8 +25,7 @@ type Store = ReturnType<typeof createCanvasStore>;
  * scrolls, inside the dock's own scroll, so typing never moves the canvas.
  */
 export function PipelineGeneral({ store }: { store: Store }) {
-  const description = useStore(store, (s) => s.description);
-  const annotations = useStore(store, (s) => s.annotations);
+  const { description, annotations } = usePipelineGeneral(store);
 
   return (
     <>

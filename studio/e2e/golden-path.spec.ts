@@ -14,6 +14,7 @@ import { fluentRootReady } from './support/theme';
 import { properties, triggerForm, pickConnection } from './support/panels';
 import { rowMenuButton } from './support/rowMenu';
 import { openNewConnection } from './support/newConnection';
+import { revealRow } from './support/windowedRows';
 
 /**
  * #1386 — one operator path, end to end, through the UI.
@@ -92,7 +93,8 @@ test('#1386 — create a connection, author and bind, trigger it, and read the r
   await form.getByLabel('Pipeline version').selectOption({ label: `${PIPELINE} v1` });
   await form.getByRole('button', { name: /Create trigger/i }).click();
 
-  // 5. Fire now → Watch live.
+  // 5. Fire now → Watch live. (#1411 OR20 — a long list draws only the rows in view.)
+  await revealRow(page.getByRole('button', { name: `Fire now: ${TRIGGER}`, exact: true }));
   await page.getByRole('button', { name: `Fire now: ${TRIGGER}`, exact: true }).click();
   const fired = page.getByText(new RegExp(`Fired "${TRIGGER}": started \\(run `));
   await expect(fired).toBeVisible();

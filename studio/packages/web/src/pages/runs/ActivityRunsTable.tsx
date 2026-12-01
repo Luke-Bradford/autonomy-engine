@@ -61,6 +61,12 @@ import { RUN_DRAWER_ID } from './RunDrawer';
 import { activityRunEntries } from './activityRunsTree';
 import { skipReasonText } from './skipReasonText';
 import { OneLine } from '../../lib/OneLine';
+import { useVirtualRows } from '../../lib/useVirtualRows';
+import { VirtualPad } from '../../lib/VirtualPad';
+import { gappedRows } from '../../lib/gappedRows';
+
+/** One line per row; the estimate for rows not yet measured. */
+const ACTIVITY_ROW_HEIGHT = 36;
 import { RunStatusPill } from './RunStatusPill';
 
 /**
@@ -400,6 +406,21 @@ export function ActivityRunsTable({
      and hands it back to that button. A filter the viewer sets afterwards
      stands, even one that hides that row. */
   const askedShown = askedFor !== null && shown.some((e) => e.key === askedFor.key);
+  /* #1411 OR20 — the rows a collapse leaves on screen, windowed past a hundred:
+     a big run's activity table is thousands of rows. */
+  const visible = shown.filter((entry) => !entry.parents.some((k) => collapsed.has(k)));
+  const {
+    attachBody: activityAttachBody,
+    indexes: activityIndexes,
+    gapBefore: activityGapBefore,
+    padTop: activityPadTop,
+    padBottom: activityPadBottom,
+    rowCount: activityRowCount,
+    rowProps: activityRowProps,
+    scrollToIndex: activityScrollToIndex,
+  } = useVirtualRows({ count: visible.length, rowHeight: ACTIVITY_ROW_HEIGHT });
+  const rowsSpan = ACTIVITY_RUN_COLUMNS.length + propColumns.length;
+  const scrollToRow = activityScrollToIndex;
   const answeredAsk = useRef<{ key: string } | null>(null);
   /* The reset happens at most once per ask, so an ask whose row a later read
      no longer has can never keep wiping the viewer's view. */
@@ -414,9 +435,14 @@ export function ActivityRunsTable({
       return;
     }
     answeredAsk.current = askedFor;
+    // Windowed, the row may not be drawn yet: the list scrolls to its index.
+    const at = visible.findIndex((e) => e.key === askedFor.key);
+    if (at >= 0 && scrollToRow(at)) return;
     // jsdom has no `scrollIntoView`.
     selectedRow.current?.scrollIntoView?.({ block: 'center' });
-  }, [askedFor, askedShown, setSearchParams]);
+    // `visible` is a fresh array each render; the ask is answered once
+    // (`answeredAsk`), so re-running for it costs a comparison.
+  }, [askedFor, askedShown, setSearchParams, scrollToRow, visible]);
   return (
     <section className="activity-runs" aria-labelledby="activity-runs-heading">
       <div className="activity-runs__bar">
@@ -484,7 +510,7 @@ export function ActivityRunsTable({
         <p>No matches.</p>
       ) : (
         <div className="activity-runs__scroll">
-          <table className="activity-runs__table">
+          <table className="activity-runs__table" aria-rowcount={activityRowCount}>
             <thead>
               <tr>
                 {ACTIVITY_RUN_COLUMNS.map((c) => {
@@ -519,219 +545,238 @@ export function ActivityRunsTable({
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {shown.map((entry) => {
-                if (entry.parents.some((k) => collapsed.has(k))) return null;
-                if (entry.kind === 'group') {
-                  const { group } = entry;
-                  const open = !collapsed.has(entry.key);
+            <tbody ref={activityAttachBody}>
+              <VirtualPad height={activityPadTop} columns={rowsSpan} />
+              {gappedRows(
+                activityIndexes,
+                activityGapBefore,
+                rowsSpan,
+                (i) => visible[i]!.key,
+                (i) => {
+                  const entry = visible[i]!;
+                  const rowProps = activityRowProps(i);
+                  if (entry.kind === 'group') {
+                    const { group } = entry;
+                    const open = !collapsed.has(entry.key);
+                    return (
+                      <tr
+                        {...rowProps}
+                        key={entry.key}
+                        className="activity-runs__group"
+                        data-container-id={group.containerId}
+                        data-depth={entry.depth}
+                      >
+                        <td title={group.containerId}>
+                          <Toggle open={open} onToggle={() => toggle(entry.key)}>
+                            {containerNameOf(group.containerId) ?? group.containerId}
+                          </Toggle>
+                        </td>
+                        <td>{CONTAINER_KIND_LABELS[group.kind]}</td>
+                        <td>
+                          {/* #1600 C0e — inactive outranks reused, as on an activity's row. */}
+                          {group.inactive ? (
+                            <span
+                              className={containerStatusPillClass(INACTIVE_TONE_STATUS, runStatus)}
+                            >
+                              {inactiveStatusLabel(group.status)}
+                            </span>
+                          ) : group.reused ? (
+                            <span className={nodeStatusPillClass('success', runStatus)}>
+                              reused
+                            </span>
+                          ) : (
+                            <span className={containerStatusPillClass(group.status, runStatus)}>
+                              {containerStatusLabel(group.status, runStatus)}
+                            </span>
+                          )}
+                          <SkipWhy
+                            status={group.status}
+                            reason={group.skipReason}
+                            nameOf={anyNameOf}
+                          />
+                        </td>
+                        <Times at={group} />
+                        <td />
+                        <td>{groupIterations(group)}</td>
+                        {BETWEEN_ITERATION_AND_ERROR.map((c) => (
+                          <td key={c} />
+                        ))}
+                        <td>
+                          {group.reason !== null && (
+                            <OneLine as="code" wide title={group.reason}>
+                              {group.reason}
+                            </OneLine>
+                          )}
+                        </td>
+                        {/* #1673 — what the container resolved as it entered. */}
+                        {propColumns.map((name) => (
+                          <td key={`up:${name}`}>
+                            <UserPropertyCell
+                              prop={group.userProperties?.find((p) => p.name === name)}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  }
+                  if (entry.kind === 'iteration') {
+                    const { group, iteration } = entry;
+                    const open = !collapsed.has(entry.key);
+                    return (
+                      <tr
+                        {...rowProps}
+                        key={entry.key}
+                        className="activity-runs__iteration"
+                        data-container-id={group.containerId}
+                        data-iteration={iteration.index}
+                        data-depth={entry.depth}
+                      >
+                        <td>
+                          <Toggle open={open} onToggle={() => toggle(entry.key)}>
+                            {iterationLabel(group.kind, {
+                              ...iteration,
+                              containerId: group.containerId,
+                            })}
+                          </Toggle>
+                        </td>
+                        <td />
+                        <td>
+                          <span className={containerStatusPillClass(iteration.status, runStatus)}>
+                            {containerStatusLabel(iteration.status, runStatus)}
+                          </span>
+                        </td>
+                        <Times at={iteration} />
+                        <td />
+                        <td />
+                        {BETWEEN_ITERATION_AND_ERROR.map((c) => (
+                          <td key={c} />
+                        ))}
+                        <td />
+                        {propPadding}
+                      </tr>
+                    );
+                  }
+                  const { row } = entry;
+                  const name = nameOf(row.activityId);
+                  const errorLine = row.error?.message.split('\n')[0] ?? '';
+                  // The class beside the message, as the drawer's Failure section names it.
+                  const cls =
+                    row.error === null
+                      ? ''
+                      : failureClass(row.error.kind ?? undefined, row.error.code ?? undefined);
                   return (
                     <tr
-                      key={entry.key}
-                      className="activity-runs__group"
-                      data-container-id={group.containerId}
+                      {...rowProps}
+                      key={row.key}
+                      data-activity-id={row.activityId}
                       data-depth={entry.depth}
+                      data-open={row.key === openKey ? true : undefined}
+                      {...(row.key === selected?.key
+                        ? {
+                            ref: (el: HTMLTableRowElement | null) => {
+                              selectedRow.current = el;
+                              rowProps.ref?.(el);
+                            },
+                            'aria-current': true,
+                            className: 'activity-runs__selected',
+                          }
+                        : {})}
                     >
-                      <td title={group.containerId}>
-                        <Toggle open={open} onToggle={() => toggle(entry.key)}>
-                          {containerNameOf(group.containerId) ?? group.containerId}
-                        </Toggle>
-                      </td>
-                      <td>{CONTAINER_KIND_LABELS[group.kind]}</td>
-                      <td>
-                        {/* #1600 C0e — inactive outranks reused, as on an activity's row. */}
-                        {group.inactive ? (
-                          <span
-                            className={containerStatusPillClass(INACTIVE_TONE_STATUS, runStatus)}
-                          >
-                            {inactiveStatusLabel(group.status)}
-                          </span>
-                        ) : group.reused ? (
-                          <span className={nodeStatusPillClass('success', runStatus)}>reused</span>
+                      <td title={row.nodeId}>
+                        {onOpen === undefined ? (
+                          (name ?? <code>{row.nodeId}</code>)
                         ) : (
-                          <span className={containerStatusPillClass(group.status, runStatus)}>
-                            {containerStatusLabel(group.status, runStatus)}
+                          /* A real button: named by its own text and
+                           keyboard-operable for free. */
+                          <button
+                            type="button"
+                            className="activity-runs__open"
+                            aria-expanded={row.key === openKey}
+                            aria-controls={row.key === openKey ? RUN_DRAWER_ID : undefined}
+                            onClick={(event) => onOpen(row.key, event.currentTarget)}
+                          >
+                            {name ?? <code>{row.nodeId}</code>}
+                          </button>
+                        )}
+                        {/* A sorted list has no group lines, so a row says where it ran. */}
+                        {view.sort !== null && row.containerId !== null && (
+                          <span className="activity-runs__why">
+                            {' · in '}
+                            {containerNameOf(row.containerId) ?? row.containerId}
                           </span>
                         )}
-                        <SkipWhy
-                          status={group.status}
-                          reason={group.skipReason}
-                          nameOf={anyNameOf}
-                        />
                       </td>
-                      <Times at={group} />
-                      <td />
-                      <td>{groupIterations(group)}</td>
-                      {BETWEEN_ITERATION_AND_ERROR.map((c) => (
-                        <td key={c} />
-                      ))}
+                      <td>{typeOf(row.activityId) ?? ''}</td>
                       <td>
-                        {group.reason !== null && (
-                          <OneLine as="code" wide title={group.reason}>
-                            {group.reason}
+                        {row.inactive ? (
+                          <span className={nodeStatusPillClass(INACTIVE_TONE_STATUS, runStatus)}>
+                            {inactiveStatusLabel(row.status)}
+                          </span>
+                        ) : row.reused ? (
+                          <span className={nodeStatusPillClass('success', runStatus)}>reused</span>
+                        ) : (
+                          <span className={nodeStatusPillClass(row.status, runStatus)}>
+                            {nodeStatusLabel(row.status, runStatus)}
+                          </span>
+                        )}
+                        <SkipWhy status={row.status} reason={row.skipReason} nameOf={anyNameOf} />
+                        {row.status === 'dispatched' && row.attemptId !== null && (
+                          <StreamedSoFar output={latestOutputs?.get(row.attemptId)} />
+                        )}
+                      </td>
+                      <td>
+                        <When ms={row.startedAt} precision="ms" timeOfDay />
+                      </td>
+                      <td>
+                        <When ms={row.finishedAt} precision="ms" timeOfDay />
+                      </td>
+                      <td className="num">
+                        {row.durationMs !== null ? (
+                          formatElapsed(row.durationMs)
+                        ) : row.startedAt !== null && row.finishedAt === null && live ? (
+                          /* #890 — an open attempt counts up while the page would
+                           hear it settle; otherwise the cell waits for the
+                           read model's figure. */
+                          <LiveElapsed startedAtMs={row.startedAt} />
+                        ) : (
+                          ''
+                        )}
+                      </td>
+                      <td className="num">{row.attempt ?? ''}</td>
+                      <td>{iterationText(row.iteration)}</td>
+                      <td>{row.branch ?? ''}</td>
+                      <td className="num">{count(row.rowsRead)}</td>
+                      <td className="num">{count(row.rowsWritten)}</td>
+                      <td className="num">{bytesText(row)}</td>
+                      <td>
+                        {row.childRun !== null ? (
+                          <ChildRunCell child={row.childRun} live={live} />
+                        ) : row.childRunId !== null ? (
+                          <code>{row.childRunId}</code>
+                        ) : null}
+                      </td>
+                      <td>
+                        {row.error !== null && (
+                          <OneLine
+                            wide
+                            title={cls === '' ? row.error.message : `${row.error.message} (${cls})`}
+                          >
+                            {cls === '' ? errorLine : `${errorLine} (${cls})`}
                           </OneLine>
                         )}
                       </td>
-                      {/* #1673 — what the container resolved as it entered. */}
                       {propColumns.map((name) => (
                         <td key={`up:${name}`}>
                           <UserPropertyCell
-                            prop={group.userProperties?.find((p) => p.name === name)}
+                            prop={row.userProperties?.find((p) => p.name === name)}
                           />
                         </td>
                       ))}
                     </tr>
                   );
-                }
-                if (entry.kind === 'iteration') {
-                  const { group, iteration } = entry;
-                  const open = !collapsed.has(entry.key);
-                  return (
-                    <tr
-                      key={entry.key}
-                      className="activity-runs__iteration"
-                      data-container-id={group.containerId}
-                      data-iteration={iteration.index}
-                      data-depth={entry.depth}
-                    >
-                      <td>
-                        <Toggle open={open} onToggle={() => toggle(entry.key)}>
-                          {iterationLabel(group.kind, {
-                            ...iteration,
-                            containerId: group.containerId,
-                          })}
-                        </Toggle>
-                      </td>
-                      <td />
-                      <td>
-                        <span className={containerStatusPillClass(iteration.status, runStatus)}>
-                          {containerStatusLabel(iteration.status, runStatus)}
-                        </span>
-                      </td>
-                      <Times at={iteration} />
-                      <td />
-                      <td />
-                      {BETWEEN_ITERATION_AND_ERROR.map((c) => (
-                        <td key={c} />
-                      ))}
-                      <td />
-                      {propPadding}
-                    </tr>
-                  );
-                }
-                const { row } = entry;
-                const name = nameOf(row.activityId);
-                const errorLine = row.error?.message.split('\n')[0] ?? '';
-                // The class beside the message, as the drawer's Failure section names it.
-                const cls =
-                  row.error === null
-                    ? ''
-                    : failureClass(row.error.kind ?? undefined, row.error.code ?? undefined);
-                return (
-                  <tr
-                    key={row.key}
-                    data-activity-id={row.activityId}
-                    data-depth={entry.depth}
-                    data-open={row.key === openKey ? true : undefined}
-                    {...(row.key === selected?.key
-                      ? {
-                          ref: selectedRow,
-                          'aria-current': true,
-                          className: 'activity-runs__selected',
-                        }
-                      : {})}
-                  >
-                    <td title={row.nodeId}>
-                      {onOpen === undefined ? (
-                        (name ?? <code>{row.nodeId}</code>)
-                      ) : (
-                        /* A real button: named by its own text and
-                           keyboard-operable for free. */
-                        <button
-                          type="button"
-                          className="activity-runs__open"
-                          aria-expanded={row.key === openKey}
-                          aria-controls={row.key === openKey ? RUN_DRAWER_ID : undefined}
-                          onClick={(event) => onOpen(row.key, event.currentTarget)}
-                        >
-                          {name ?? <code>{row.nodeId}</code>}
-                        </button>
-                      )}
-                      {/* A sorted list has no group lines, so a row says where it ran. */}
-                      {view.sort !== null && row.containerId !== null && (
-                        <span className="activity-runs__why">
-                          {' · in '}
-                          {containerNameOf(row.containerId) ?? row.containerId}
-                        </span>
-                      )}
-                    </td>
-                    <td>{typeOf(row.activityId) ?? ''}</td>
-                    <td>
-                      {row.inactive ? (
-                        <span className={nodeStatusPillClass(INACTIVE_TONE_STATUS, runStatus)}>
-                          {inactiveStatusLabel(row.status)}
-                        </span>
-                      ) : row.reused ? (
-                        <span className={nodeStatusPillClass('success', runStatus)}>reused</span>
-                      ) : (
-                        <span className={nodeStatusPillClass(row.status, runStatus)}>
-                          {nodeStatusLabel(row.status, runStatus)}
-                        </span>
-                      )}
-                      <SkipWhy status={row.status} reason={row.skipReason} nameOf={anyNameOf} />
-                      {row.status === 'dispatched' && row.attemptId !== null && (
-                        <StreamedSoFar output={latestOutputs?.get(row.attemptId)} />
-                      )}
-                    </td>
-                    <td>
-                      <When ms={row.startedAt} precision="ms" timeOfDay />
-                    </td>
-                    <td>
-                      <When ms={row.finishedAt} precision="ms" timeOfDay />
-                    </td>
-                    <td className="num">
-                      {row.durationMs !== null ? (
-                        formatElapsed(row.durationMs)
-                      ) : row.startedAt !== null && row.finishedAt === null && live ? (
-                        /* #890 — an open attempt counts up while the page would
-                           hear it settle; otherwise the cell waits for the
-                           read model's figure. */
-                        <LiveElapsed startedAtMs={row.startedAt} />
-                      ) : (
-                        ''
-                      )}
-                    </td>
-                    <td className="num">{row.attempt ?? ''}</td>
-                    <td>{iterationText(row.iteration)}</td>
-                    <td>{row.branch ?? ''}</td>
-                    <td className="num">{count(row.rowsRead)}</td>
-                    <td className="num">{count(row.rowsWritten)}</td>
-                    <td className="num">{bytesText(row)}</td>
-                    <td>
-                      {row.childRun !== null ? (
-                        <ChildRunCell child={row.childRun} live={live} />
-                      ) : row.childRunId !== null ? (
-                        <code>{row.childRunId}</code>
-                      ) : null}
-                    </td>
-                    <td>
-                      {row.error !== null && (
-                        <OneLine
-                          wide
-                          title={cls === '' ? row.error.message : `${row.error.message} (${cls})`}
-                        >
-                          {cls === '' ? errorLine : `${errorLine} (${cls})`}
-                        </OneLine>
-                      )}
-                    </td>
-                    {propColumns.map((name) => (
-                      <td key={`up:${name}`}>
-                        <UserPropertyCell prop={row.userProperties?.find((p) => p.name === name)} />
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
+                },
+              )}
+              <VirtualPad height={activityPadBottom} columns={rowsSpan} />
             </tbody>
           </table>
         </div>

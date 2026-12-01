@@ -34,6 +34,7 @@ import { ConnectionPicker } from './ConnectionPicker';
 import type { ConnectionColumnRequest } from './connectionColumnRequest';
 import { createCanvasStore } from './canvasStore';
 import { useExpressionPicker } from './useExpressionPicker';
+import { useCanvasGraph } from './canvasSelectors';
 import { ConfigEditor } from './ConfigEditor';
 import { useConfigEditor } from './useConfigEditor';
 import { autoMappableField, describeSkips } from './copyMappingAids';
@@ -84,6 +85,7 @@ import { type NodeTab } from '../../stores/uiStore';
 import { AboutHelp } from '../../lib/HelpDisclosure';
 import { RowMoreMenu } from '../../lib/RowMoreMenu';
 import { LabelledControl } from '../../lib/LabelledControl';
+import { useBigDocDeferred } from './useBigDocDeferred';
 
 /**
  * #996 M5 slice 4c (#1139) — one end of a paired DATASET binding. (The
@@ -261,19 +263,19 @@ export function NodePanel({
   // U8a — the whole doc, read reactively, because which references are legal
   // here is a property of the GRAPH: adding an upstream edge changes the answer
   // while this panel is open.
-  const docNodes = useStore(store, (s) => s.nodes);
-  const docEdges = useStore(store, (s) => s.edges);
-  const docContainers = useStore(store, (s) => s.containers);
-  const docParams = useStore(store, (s) => s.params);
-  const docVariables = useStore(store, (s) => s.variables);
-  const docGlobals = useStore(store, (s) => s.globals);
+  const graph = useCanvasGraph(store);
+  const { nodes: docNodes, containers: docContainers, variables: docVariables } = graph;
+  // #1411 OR20 — the expression picker re-runs the doc validator to judge each
+  // candidate, so on a big doc it reads a DEFERRED copy of the graph, as the
+  // editor's own validation does: a keystroke in this panel paints first.
+  const checked = useBigDocDeferred(graph, graph.nodes.length);
   /**
    * Every activity's identifying name (#878), built ONCE for this panel and read
    * by both surfaces that need one — the heading below and the expression
    * picker's producer list. Two constructions would be two answers that merely
    * happen to agree.
    */
-  const nodeNames = useMemo(() => activityLabels(docNodes), [docNodes]);
+  const nodeNames = useMemo(() => activityLabels(checked.nodes), [checked.nodes]);
   /* #863 — what the validator says is wrong with THIS node. Its own policy
      refusals are left to `PolicyEditor`, which lists them beside the fields
      that cause them; showing them here too would print each one twice. */
@@ -287,12 +289,12 @@ export function NodePanel({
     where: 'Run policy, on the General tab',
   };
   const picker = useExpressionPicker(
-    docNodes,
-    docEdges,
-    docContainers,
-    docParams,
-    docVariables,
-    docGlobals,
+    checked.nodes,
+    checked.edges,
+    checked.containers,
+    checked.params,
+    checked.variables,
+    checked.globals,
     { kind: 'node', nodeId },
     nodeNames,
   );
