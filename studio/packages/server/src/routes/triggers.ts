@@ -32,6 +32,7 @@ import {
   getTrigger,
   getWorkspaceGit,
   listTriggers,
+  listTriggersPage,
   updateSecretCiphertext,
   updateTrigger,
 } from '../repo/index.js';
@@ -39,7 +40,7 @@ import { newId } from '../repo/ids.js';
 import { resolveVersionBinding, workspaceDefaultBinding } from '../repo/version-binding.js';
 import { encrypt } from '../secrets/secrets.js';
 import { BadRequestError, NotFoundError } from '../errors.js';
-import { noStore, requireOwned, requireOwnedConnection } from './util.js';
+import { noStore, pageArgsFromQuery, requireOwned, requireOwnedConnection } from './util.js';
 import { UnboundTriggerError } from '../run/launcher.js';
 import { unreadyConnectionsForVersion } from '../run/connection-readiness.js';
 import { exportTrigger } from '../portability/index.js';
@@ -440,8 +441,11 @@ export const triggersRoutes: FastifyPluginAsync = async (fastify) => {
     reply.status(201).send(toPublic(created));
   });
 
+  // #1410 OR19 — keyset-paginated (`{ items, nextCursor }`), like the other
+  // owner-scoped lists: one request answers a bounded page.
   fastify.get('/api/triggers', async (request) => {
-    return listTriggers(db, { ownerId: request.principal.ownerId }).map(toPublic);
+    const page = listTriggersPage(db, request.principal.ownerId, pageArgsFromQuery(request.query));
+    return { items: page.items.map(toPublic), nextCursor: page.nextCursor };
   });
 
   // #1476 — when each of the caller's triggers is next due (the armed alarm).

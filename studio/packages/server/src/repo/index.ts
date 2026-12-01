@@ -8,6 +8,7 @@ export * from './workspace-settings.js';
 export * from './pipelines.js';
 export * from './pipeline-versions.js';
 export * from './pipeline-version-states.js';
+export * from './pipeline-version-summaries.js';
 export * from './pipeline-summaries.js';
 export * from './triggers.js';
 export * from './archive.js';

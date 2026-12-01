@@ -7,6 +7,9 @@ import * as schema from './schema.js';
 import { MAIN_DB_BUSY_TIMEOUT_MS } from '../limits.js';
 import { runMigrations } from './migrate.js';
 
+/** Where the database lives when `DB_PATH` is unset — relative to the working directory. */
+export const DEFAULT_DB_PATH = 'data/app.sqlite';
+
 export interface DbHandle {
   sqlite: Database.Database;
   db: BetterSQLite3Database<typeof schema>;

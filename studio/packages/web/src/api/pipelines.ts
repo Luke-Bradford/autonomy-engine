@@ -8,6 +8,8 @@ import {
   PipelineVersionSchema,
   PipelineSummariesResponseSchema,
   PipelineVersionStatesResponseSchema,
+  PipelineVersionSummariesResponseSchema,
+  type PipelineVersionSummaryItem,
   PublishPipelineBodySchema,
   PublishPipelineResultSchema,
   paginatedResponseSchema,
@@ -150,29 +152,27 @@ export function listPipelineVersions(
 }
 
 /**
- * One row per (pipeline, version) across the whole workspace, flattened.
+ * One row per (pipeline, version) across the whole workspace, flattened, as
+ * summaries: each version's id, number and params, not its doc.
  *
- * N+1 requests (one per pipeline), which is acceptable at MVP scale. Loading
- * them ALL up front rather than fetching a pipeline's versions when it is
- * chosen is what lets a caller answer "is this stored id a known version?" in
- * one shot, with no second in-flight window in which the answer changes.
+ * #1410 OR19 — one request (`GET /api/pipelines/version-summaries`), where this
+ * used to be N+1: the pipeline list, then one versions read per pipeline. Loading
+ * them ALL up front rather than fetching a pipeline's versions when it is chosen
+ * is what lets a caller answer "is this stored id a known version?" in one shot,
+ * with no second in-flight window in which the answer changes.
  *
  * Lives HERE rather than in either caller because there are two: the Triggers
  * page's binding dropdown and the canvas's call-node target picker (#425) ask
- * the same question of the same two endpoints, and two independent copies of
- * "load every pipeline and every version" would drift.
+ * the same question, and two independent copies of it would drift.
  */
 export async function listAllPipelineVersions(
   signal?: AbortSignal,
-): Promise<{ pipeline: Pipeline; version: PipelineVersion }[]> {
-  const pipelines = await listPipelines(signal);
-  const perPipeline = await Promise.all(
-    pipelines.map(async (pipeline) => {
-      const versions = await listPipelineVersions(pipeline.id, signal);
-      return versions.map((version) => ({ pipeline, version }));
-    }),
-  );
-  return perPipeline.flat();
+): Promise<PipelineVersionSummaryItem[]> {
+  const res = await apiFetch('/api/pipelines/version-summaries', {
+    schema: PipelineVersionSummariesResponseSchema,
+    signal,
+  });
+  return res.items;
 }
 
 /** Create a pipeline (`POST /api/pipelines`). The server assigns the id. */

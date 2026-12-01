@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   OutputTypeSchema,
   ParamTypeSchema,
@@ -124,6 +124,7 @@ export function ContractRow<R extends Declared>({
   columns,
   children,
   notes,
+  nameAttrs,
 }: {
   kind: Kind;
   index: number;
@@ -136,6 +137,8 @@ export function ContractRow<R extends Declared>({
   columns: readonly RowTableColumn[];
   children?: ReactNode;
   notes?: ReactNode;
+  /** The name box's tie to the row notes about it (`noteAttrs`). */
+  nameAttrs?: NoteAttrs;
 }) {
   const rowName = `${KIND_TERM[kind]} ${index + 1}`;
   return (
@@ -144,6 +147,7 @@ export function ContractRow<R extends Declared>({
         <td>
           <input
             aria-label={`${rowName} name`}
+            {...nameAttrs}
             value={row.name}
             onChange={(e) => onChange({ ...row, name: e.target.value })}
           />
@@ -232,6 +236,34 @@ function useDefaultDraft<R>(row: R, format: (row: R) => string) {
   };
 }
 
+/** A control's tie to the row notes about it (`noteAttrs`). */
+type NoteAttrs = { 'aria-invalid'?: true; 'aria-describedby'?: string };
+
+/**
+ * #1415 OR24 — wires a control to the notes in its row's notes line: invalid
+ * while one of them is an error about it, described by each shown note's id,
+ * errors first. A falsy entry is a note not shown now.
+ */
+function noteAttrs(invalid: boolean, ...ids: ReadonlyArray<string | false | null>): NoteAttrs {
+  const shown = ids.filter((id): id is string => typeof id === 'string' && id !== '');
+  return {
+    ...(invalid ? { 'aria-invalid': true as const } : {}),
+    ...(shown.length > 0 ? { 'aria-describedby': shown.join(' ') } : {}),
+  };
+}
+
+/** One id per kind of row note, stable for the row's life. */
+function useNoteIds() {
+  const id = useId();
+  return {
+    satisfied: `${id}-satisfied`,
+    parse: `${id}-parse`,
+    defect: `${id}-defect`,
+    name: `${id}-name`,
+    default: `${id}-default`,
+  };
+}
+
 /** What the default field should look like it wants, per declared type. */
 const DEFAULT_PLACEHOLDER: Record<ParamType, string> = {
   string: 'text',
@@ -283,22 +315,30 @@ export function ParamRow({ store, index, param }: { store: Store; index: number;
   const emptyString = param.type === 'string' && field.draft === '';
   const isEmptyString = 'default' in param && param.default === '';
 
-  // The row's notes, in the order they used to stack under its fields.
+  // The row's notes, in the order they used to stack under its fields. Each
+  // has an id, so the control it is about names it as its description
+  // (#1415 OR24): the name box its note, the default box the rest.
+  const ids = useNoteIds();
+  const satisfied = param.required && 'default' in param;
+  const shownDefect = !field.error ? defect : null;
+  const shownDefaultNote = !field.error ? defaultNote : null;
   const notes = [
-    param.required && 'default' in param ? (
+    satisfied ? (
       // Was the Default field's own hint. It is a note about the doc rather
       // than help with the field, so it moved to the notes row with the rest.
-      <p key="satisfied" className="contract-advisory">
+      <p key="satisfied" id={ids.satisfied} className="contract-advisory">
         Required, but this stored default already satisfies it — a run is never asked for a value.
         Blank the field to make the parameter truly required.
       </p>
     ) : null,
     field.error ? (
-      <p key="parse" className="error" role="alert">
+      // A refused blur: nothing was stored and nothing else announces it, so
+      // this one is the alert, as `DraftNumberField`'s line is.
+      <p key="parse" id={ids.parse} className="error" role="alert">
         {field.error}
       </p>
     ) : null,
-    !field.error && defect ? (
+    shownDefect ? (
       // #843 — a SAVE GATE now, not the advisory this used to be. The server
       // refuses this doc (`paramDefaultDefect`, reached through
       // `validateDoc`), so the badge already bars Save; this row-level copy of
@@ -306,14 +346,12 @@ export function ParamRow({ store, index, param }: { store: Store; index: number;
       // string on purpose: an operator reading the badge can find the field it
       // is about.
       //
-      // `role="alert"` like every other `.error` in this app. It does mean this
-      // sentence is announced twice — the doc-level badge is a `role="status"`
-      // carrying the same string — but the badge only says the DOC has issues,
-      // while this one is attached to the control the operator just changed.
-      // Announcing where the problem is beats staying silent on the field that
-      // caused it.
-      <p key="defect" className="error" role="alert">
-        {defect}
+      // #1415 OR24 — no live role. The dock header's `role="status"` is the
+      // page's one announcer of a blocked save (#1249); an alert here said the
+      // same sentence a second time. It is the default box's description
+      // instead, so the box itself says what is wrong with it.
+      <p key="defect" id={ids.defect} className="error">
+        {shownDefect}
       </p>
     ) : null,
     // #844 — notes, not errors: each describes a doc that saves and runs. The
@@ -321,13 +359,13 @@ export function ParamRow({ store, index, param }: { store: Store; index: number;
     // reads the STORED default the draft is replacing. No live-region role
     // (#1249).
     nameNote ? (
-      <p key="name" className="contract-advisory">
+      <p key="name" id={ids.name} className="contract-advisory">
         {nameNote}
       </p>
     ) : null,
-    !field.error && defaultNote ? (
-      <p key="default" className="contract-advisory">
-        {defaultNote}
+    shownDefaultNote ? (
+      <p key="default" id={ids.default} className="contract-advisory">
+        {shownDefaultNote}
       </p>
     ) : null,
   ].filter((note) => note !== null);
@@ -351,6 +389,7 @@ export function ParamRow({ store, index, param }: { store: Store; index: number;
       }}
       onRemove={() => store.getState().removeParam(index)}
       notes={notes.length > 0 ? notes : null}
+      nameAttrs={noteAttrs(false, nameNote && ids.name)}
     >
       <td data-width="check">
         <input
@@ -378,6 +417,13 @@ export function ParamRow({ store, index, param }: { store: Store; index: number;
           // "Leave blank for no default" is in the section's `?` now (#1477).
           <input
             aria-label={`Parameter ${index + 1} default`}
+            {...noteAttrs(
+              field.error !== null || shownDefect !== null,
+              field.error && ids.parse,
+              shownDefect && ids.defect,
+              satisfied && ids.satisfied,
+              shownDefaultNote && ids.default,
+            )}
             placeholder={DEFAULT_PLACEHOLDER[param.type]}
             value={field.draft}
             onChange={(e) => field.edit(e.target.value)}
@@ -446,13 +492,25 @@ export function VariableRow({
 
   // Keyed by what each note is about, so two notes that happen to read alike
   // cannot collide.
+  // #1415 OR24 — each note has an id its control is described by. Only the
+  // parse error is an alert: it answers a blur that stored nothing. The name
+  // and default defects are the save gate's sentences, which the dock header's
+  // `role="status"` already announces as the page's one announcer (#1249).
+  const id = useId();
+  const shownDefects = field.error ? [] : defaultDefects;
+  const defectId = (i: number) => `${id}-default-${String(i)}`;
   const notes = [
-    ...(field.error ? [['parse', field.error]] : []),
-    ...(nameDefect ? [['name', nameDefect]] : []),
-    ...(field.error ? [] : defaultDefects.map((d, i) => [`default:${i}`, d])),
-  ].map(([key, text]) => (
-    <p key={key} className="error" role="alert">
-      {text}
+    ...(field.error ? [{ key: 'parse', id: `${id}-parse`, text: field.error, alert: true }] : []),
+    ...(nameDefect ? [{ key: 'name', id: `${id}-name`, text: nameDefect, alert: false }] : []),
+    ...shownDefects.map((d, i) => ({
+      key: `default:${i}`,
+      id: defectId(i),
+      text: d,
+      alert: false,
+    })),
+  ].map((note) => (
+    <p key={note.key} id={note.id} className="error" role={note.alert ? 'alert' : undefined}>
+      {note.text}
     </p>
   ));
 
@@ -471,11 +529,17 @@ export function VariableRow({
       }}
       onRemove={() => store.getState().removeVariable(index)}
       notes={notes.length > 0 ? notes : null}
+      nameAttrs={noteAttrs(nameDefect !== null, nameDefect && `${id}-name`)}
     >
       <td>
         {/* "The value every run starts from" is in the section's `?` (#1477). */}
         <input
           aria-label={`Variable ${index + 1} default`}
+          {...noteAttrs(
+            field.error !== null || shownDefects.length > 0,
+            field.error && `${id}-parse`,
+            ...shownDefects.map((_, i) => defectId(i)),
+          )}
           placeholder={VARIABLE_PLACEHOLDER[variable.type]}
           value={field.draft}
           onChange={(e) => field.edit(e.target.value)}

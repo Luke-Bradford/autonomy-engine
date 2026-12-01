@@ -473,9 +473,13 @@ export function benchMysql(): Promise<FakeMysql> {
  * out as MySQL's text protocol carries it, typed by its column: `id` a BIGINT
  * (text for the bad-row fixture), `score` a DOUBLE, `born` a DATE. `active` is
  * text, as sqlite's is: MySQL's BOOLEAN is a TINYINT, and a bare 0/1 is never
- * guessed to be a boolean. Read-only: mysql is not a copy sink yet.
+ * guessed to be a boolean.
+ *
+ * S4c — and a sink: a typed table the writer fills, read back from the fake's
+ * own store (`rows`), not through studio's reader. `active` is text there
+ * too, so a boolean lands as MySQL's `1`/`0`.
  */
-export async function mysqlStore(h: Harness): Promise<EndpointStore> {
+export async function mysqlStore(h: Harness): Promise<SinkStore> {
   const mysql = await benchMysql();
   const connectionId = await h.createConnection({
     kind: 'mysql',
@@ -485,9 +489,18 @@ export async function mysqlStore(h: Harness): Promise<EndpointStore> {
       database: FAKE_MYSQL_DATABASE,
       user: FAKE_MYSQL_USER,
       sslmode: 'disable',
+      writable: true,
     },
     secret: FAKE_MYSQL_PASSWORD,
   });
+  const columns = (idType: 'LONGLONG' | 'VAR_STRING'): FakeMysqlTable['columns'] => [
+    { name: 'id', type: idType },
+    { name: 'name', type: 'VAR_STRING' },
+    { name: 'score', type: 'DOUBLE' },
+    { name: 'active', type: 'VAR_STRING' },
+    { name: 'born', type: 'DATE' },
+    { name: 'note', type: 'VAR_STRING' },
+  ];
   return {
     connectionId,
     async plant(fixture) {
@@ -495,20 +508,25 @@ export async function mysqlStore(h: Harness): Promise<EndpointStore> {
       const text = (v: unknown): string | null =>
         v === null || v === undefined ? null : String(v);
       const planted: FakeMysqlTable = {
-        columns: [
-          { name: 'id', type: fixture === 'badRow' ? 'VAR_STRING' : 'LONGLONG' },
-          { name: 'name', type: 'VAR_STRING' },
-          { name: 'score', type: 'DOUBLE' },
-          { name: 'active', type: 'VAR_STRING' },
-          { name: 'born', type: 'DATE' },
-          { name: 'note', type: 'VAR_STRING' },
-        ],
+        columns: columns(fixture === 'badRow' ? 'VAR_STRING' : 'LONGLONG'),
         rows: fixtureRows(fixture).map((r) =>
           ['id', 'name', 'score', 'active', 'born', 'note'].map((c) => text(r[c])),
         ),
       };
       mysql.put(table, planted);
       return { kind: 'table', config: { table } };
+    },
+    async sinkAddress() {
+      const table = unique('sink');
+      mysql.put(table, { columns: columns('LONGLONG'), rows: [] });
+      return { kind: 'table', config: { table } };
+    },
+    async readBack(address) {
+      const names = columns('LONGLONG').map((c) => c.name);
+      const rows = mysql
+        .rows(String(address.config['table']))
+        .map((row) => Object.fromEntries(names.map((n, i) => [n, row[i]])));
+      return byId(rows.map(canonical));
     },
   };
 }

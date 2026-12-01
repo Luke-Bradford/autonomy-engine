@@ -5,11 +5,13 @@ import {
   TriggerNextFireListSchema,
   TriggerPublicSchema,
   TriggerWriteBodySchema,
+  paginatedResponseSchema,
   type FireResult,
   type TriggerNextFire,
   type TriggerPublic,
 } from '@autonomy-studio/shared';
 import { apiFetch } from './client';
+import { fetchAllPages, pageQuery } from './pagination';
 
 /**
  * The client-facing write body. This is now the SAME OBJECT the route parses
@@ -35,7 +37,7 @@ export type TriggerWrite = z.input<typeof TriggerWriteSchema>;
 export const TriggerCreateSchema = TriggerCreateBodySchema;
 export type TriggerCreateWrite = z.input<typeof TriggerCreateSchema>;
 
-const TriggerListSchema = z.array(TriggerPublicSchema);
+const TriggerPageSchema = paginatedResponseSchema(TriggerPublicSchema);
 
 /**
  * Response of `POST /api/triggers/:id/webhook-secret`: the plaintext secret is
@@ -48,9 +50,15 @@ export const WebhookSecretResultSchema = z.object({
 });
 export type WebhookSecretResult = z.infer<typeof WebhookSecretResultSchema>;
 
-/** Owner-scoped list of triggers (webhook `secretRef` never present — `TriggerPublic`). */
+/**
+ * Owner-scoped list of triggers (webhook `secretRef` never present — `TriggerPublic`).
+ * #1410 OR19 — `GET /api/triggers` is keyset-paginated; this walks every page
+ * and returns the full list, so callers keep the `Promise<T[]>` contract.
+ */
 export function listTriggers(signal?: AbortSignal): Promise<TriggerPublic[]> {
-  return apiFetch('/api/triggers', { schema: TriggerListSchema, signal });
+  return fetchAllPages((cursor) =>
+    apiFetch(`/api/triggers${pageQuery(cursor)}`, { schema: TriggerPageSchema, signal }),
+  );
 }
 
 /** #1476 — when each of the caller's triggers is next due (its armed alarm). */

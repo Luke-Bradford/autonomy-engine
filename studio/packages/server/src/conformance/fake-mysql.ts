@@ -16,6 +16,13 @@ import mysql from 'mysql2';
  * `SHOW COLUMNS FROM`, `COUNT(*)` and the `EXISTS` probe. Anything else is
  * refused as a parse error, so a reader that sends something new fails loudly
  * here; that includes a prepared statement.
+ *
+ * S4c — and the writer's: the session's SQL mode, a transaction (rows written
+ * inside one are seen only after COMMIT, and ROLLBACK drops them), the
+ * `LIMIT 0` touch, the three `information_schema` reads, `DELETE FROM` and a
+ * multi-row `INSERT … VALUES` of the literals `mysql2`'s `format` writes. Each
+ * value is checked against its column as strict mode checks it, so `'x'` into a
+ * BIGINT fails the statement with 1366 and changes nothing.
  */
 
 export const FAKE_MYSQL_USER = 'studio';
@@ -27,6 +34,7 @@ const ER_ACCESS_DENIED_ERROR = 1045;
 const ER_BAD_DB_ERROR = 1049;
 const ER_PARSE_ERROR = 1064;
 const ER_NO_SUCH_TABLE = 1146;
+const ER_TRUNCATED_WRONG_VALUE_FOR_FIELD = 1366;
 
 /** `CLIENT_*` capability bits the fake offers: protocol 4.1 with plugin
  * sign-in and a database in the handshake. Not `CLIENT_SSL` (0x800). */
@@ -63,11 +71,92 @@ export interface FakeMysqlTable {
 }
 
 /** The statements the fake answers with OK and nothing else. */
-const OK_STATEMENTS = [
-  /^SET time_zone = '\+00:00'$/,
-  /^START TRANSACTION READ ONLY$/,
-  /^ROLLBACK$/,
-];
+const OK_STATEMENTS = [/^SET time_zone = '\+00:00'$/, /^SET SESSION sql_mode = '[A-Z_,]+'$/];
+/** The writer's statements. A table is `` `bench`.`t` `` or a bare `` `t` ``. */
+const NAME = '(?:`\\w+`\\.)?`(\\w+)`';
+const TOUCH_TABLE = new RegExp(`^SELECT \\* FROM ${NAME} LIMIT 0$`);
+const DELETE_ALL = new RegExp(`^DELETE FROM ${NAME}$`);
+const INSERT_ROWS = new RegExp(`^INSERT INTO ${NAME} \\(([^)]*)\\) VALUES (.*)$`, 's');
+const CATALOG_TABLE = /FROM information_schema\.tables WHERE .* AND table_name = '(\w+)'$/;
+const CATALOG_COLUMNS =
+  /FROM information_schema\.columns WHERE .* AND table_name = '(\w+)' ORDER BY/;
+const CATALOG_TRIGGERS = /FROM information_schema\.triggers WHERE /;
+
+/** One literal as `mysql2`'s `format` writes it: a quoted string with
+ * backslash escapes, a number, NULL, TRUE/FALSE or `X'…'`. */
+const LITERAL =
+  /\s*('(?:[^'\\]|\\.)*'|X'[0-9a-f]*'|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|NULL|true|false)\s*/iy;
+const UNESCAPE: Readonly<Record<string, string>> = {
+  '0': '\0',
+  b: '\b',
+  t: '\t',
+  n: '\n',
+  r: '\r',
+  Z: '\x1a',
+};
+
+type Literal = { kind: 'string' | 'number' | 'hex'; text: string } | { kind: 'null' };
+
+/** The tuples of a VALUES list, or null if it is not one the fake reads. */
+function parseTuples(text: string): Literal[][] | null {
+  const tuples: Literal[][] = [];
+  let at = 0;
+  for (;;) {
+    while (text[at] === ' ') at += 1;
+    if (text[at] !== '(') return null;
+    at += 1;
+    const tuple: Literal[] = [];
+    for (;;) {
+      LITERAL.lastIndex = at;
+      const m = LITERAL.exec(text);
+      if (m === null) return null;
+      const raw = m[1] as string;
+      at = LITERAL.lastIndex;
+      if (raw.startsWith("'")) {
+        tuple.push({
+          kind: 'string',
+          text: raw.slice(1, -1).replace(/\\(.)/gs, (_, c: string) => UNESCAPE[c] ?? c),
+        });
+      } else if (/^X'/i.test(raw)) tuple.push({ kind: 'hex', text: raw.slice(2, -1) });
+      else if (/^NULL$/i.test(raw)) tuple.push({ kind: 'null' });
+      else if (/^true$/i.test(raw)) tuple.push({ kind: 'number', text: '1' });
+      else if (/^false$/i.test(raw)) tuple.push({ kind: 'number', text: '0' });
+      else tuple.push({ kind: 'number', text: raw });
+      if (text[at] === ',') {
+        at += 1;
+        continue;
+      }
+      if (text[at] !== ')') return null;
+      at += 1;
+      break;
+    }
+    tuples.push(tuple);
+    if (at === text.length) return tuples;
+    if (text[at] !== ',') return null;
+    at += 1;
+  }
+}
+
+/** A literal as the column stores it (MySQL's text form, or SQL NULL), or
+ * `undefined` when strict mode refuses it. */
+function storedAs(value: Literal, type: FakeColumnType): string | null | undefined {
+  if (value.kind === 'null') return null;
+  if (value.kind === 'hex')
+    return type === 'VAR_STRING' ? Buffer.from(value.text, 'hex').toString() : undefined;
+  const text = value.text;
+  switch (type) {
+    case 'LONGLONG':
+      return /^-?\d+$/.test(text.trim()) ? String(BigInt(text.trim())) : undefined;
+    case 'DOUBLE':
+      return text.trim() !== '' && Number.isFinite(Number(text)) ? String(Number(text)) : undefined;
+    case 'DATE':
+      return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : undefined;
+    case 'DATETIME':
+      return /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(text) ? text : undefined;
+    case 'VAR_STRING':
+      return text;
+  }
+}
 /** `SELECT * FROM `t``, and the describe wrap around it. */
 const SELECT_TABLE = /^SELECT \* FROM `(\w+)`$/;
 const DESCRIBE_TABLE = /^SELECT \* FROM \(SELECT \* FROM `(\w+)`\) AS `__studio_src` LIMIT 0$/;
@@ -83,6 +172,8 @@ export interface FakeMysql {
   readonly queries: readonly string[];
   /** Plant (or replace) a table in the fake's one database. */
   put(name: string, table: FakeMysqlTable): void;
+  /** A table's committed rows, each value as the fake stores it. */
+  rows(name: string): readonly (readonly (string | null)[])[];
   close(): Promise<void>;
 }
 
@@ -98,7 +189,7 @@ interface ServerConnection {
   writeColumns(columns: readonly Record<string, unknown>[]): void;
   writeTextRow(values: readonly unknown[]): void;
   writeEof(): void;
-  writeOk(): void;
+  writeOk(args?: { affectedRows?: number }): void;
   writeError(error: { message: string; code: number }): void;
 }
 
@@ -194,13 +285,136 @@ export async function startFakeMysql(
         conn.sequenceId = 0;
       },
     });
+    // This connection's open transaction: the tables it emptied and the rows
+    // it added, applied to `tables` at COMMIT. `null` outside one, where each
+    // statement applies at once.
+    let tx: { cleared: Set<string>; added: Map<string, (string | null)[][]> } | null = null;
+    const ok = (affectedRows = 0): void => {
+      conn.writeOk({ affectedRows });
+      conn.sequenceId = 0;
+    };
+    const fail = (message: string, code: number): void => {
+      conn.writeError({ message, code });
+      conn.sequenceId = 0;
+    };
+    const commit = (): void => {
+      if (tx === null) return;
+      for (const name of new Set([...tx.cleared, ...tx.added.keys()])) {
+        const table = tables.get(name);
+        if (table === undefined) continue;
+        const kept = tx.cleared.has(name) ? [] : table.rows;
+        tables.set(name, { ...table, rows: [...kept, ...(tx.added.get(name) ?? [])] });
+      }
+      tx = null;
+    };
+    /** The writer's statements; true when `sql` was one. */
+    const write = (sql: string): boolean => {
+      if (sql === 'START TRANSACTION' || sql === 'START TRANSACTION READ ONLY') {
+        tx = { cleared: new Set(), added: new Map() };
+        ok();
+        return true;
+      }
+      if (sql === 'COMMIT' || sql === 'ROLLBACK') {
+        if (sql === 'COMMIT') commit();
+        tx = null;
+        ok();
+        return true;
+      }
+      const catalog = CATALOG_TABLE.exec(sql) ?? CATALOG_COLUMNS.exec(sql);
+      if (catalog !== null || CATALOG_TRIGGERS.test(sql)) {
+        const table = catalog === null ? undefined : tables.get(catalog[1] as string);
+        const text = (names: string[], rows: (string | null)[][]) => {
+          conn.writeColumns(names.map((name) => columnDefinition({ name, type: 'VAR_STRING' })));
+          for (const row of rows) conn.writeTextRow(row);
+          conn.writeEof();
+          conn.sequenceId = 0;
+        };
+        if (CATALOG_TRIGGERS.test(sql)) text(['n'], [['0']]);
+        else if (CATALOG_TABLE.test(sql)) {
+          const name = catalog?.[1] as string;
+          text(
+            ['s', 't', 'type', 'engine'],
+            table === undefined ? [] : [[FAKE_MYSQL_DATABASE, name, 'BASE TABLE', 'InnoDB']],
+          );
+        } else {
+          text(
+            ['name', 'nullable', 'extra'],
+            (table?.columns ?? []).map((c) => [c.name, 'YES', '']),
+          );
+        }
+        return true;
+      }
+      const touch = TOUCH_TABLE.exec(sql) ?? DELETE_ALL.exec(sql) ?? INSERT_ROWS.exec(sql);
+      if (touch === null) return false;
+      const name = touch[1] as string;
+      const table = tables.get(name);
+      if (table === undefined) {
+        fail(`Table '${FAKE_MYSQL_DATABASE}.${name}' doesn't exist`, ER_NO_SUCH_TABLE);
+        return true;
+      }
+      if (TOUCH_TABLE.test(sql)) {
+        conn.writeColumns(table.columns.map(columnDefinition));
+        conn.writeEof();
+        conn.sequenceId = 0;
+        return true;
+      }
+      const target = tx ?? { cleared: new Set<string>(), added: new Map() };
+      if (DELETE_ALL.test(sql)) {
+        const had =
+          (target.cleared.has(name) ? 0 : table.rows.length) +
+          (target.added.get(name)?.length ?? 0);
+        target.cleared.add(name);
+        target.added.delete(name);
+        if (tx === null) {
+          tx = target;
+          commit();
+        }
+        ok(had);
+        return true;
+      }
+      const names = (touch[2] as string).split(',').map((n) => n.trim().replace(/^`|`$/g, ''));
+      const tuples = parseTuples(touch[3] as string);
+      if (tuples === null) {
+        fail(`the fake does not read these VALUES: ${sql}`, ER_PARSE_ERROR);
+        return true;
+      }
+      const rows: (string | null)[][] = [];
+      for (const [r, tuple] of tuples.entries()) {
+        const row: (string | null)[] = table.columns.map(() => null);
+        for (const [i, column] of names.entries()) {
+          const at = table.columns.findIndex((c) => c.name.toLowerCase() === column.toLowerCase());
+          const literal = tuple[i];
+          const stored =
+            at < 0 || literal === undefined
+              ? undefined
+              : storedAs(literal, table.columns[at]!.type);
+          if (stored === undefined) {
+            // Strict mode: the whole statement fails, and none of its rows land.
+            fail(
+              `Incorrect ${table.columns[at]?.type ?? 'column'} value for column '${column}' at row ${r + 1}`,
+              ER_TRUNCATED_WRONG_VALUE_FOR_FIELD,
+            );
+            return true;
+          }
+          row[at] = stored;
+        }
+        rows.push(row);
+      }
+      target.added.set(name, [...(target.added.get(name) ?? []), ...rows]);
+      if (tx === null) {
+        tx = target;
+        commit();
+      }
+      ok(rows.length);
+      return true;
+    };
     const answer = (sql: string) => {
       queries.push(sql);
       if (OK_STATEMENTS.some((re) => re.test(sql))) {
-        conn.writeOk();
-        conn.sequenceId = 0;
+        ok();
         return;
       }
+      if (write(sql)) return;
       const result = (columns: FakeMysqlTable['columns'], rows: FakeMysqlTable['rows']): void => {
         conn.writeColumns(columns.map(columnDefinition));
         for (const row of rows) conn.writeTextRow(row);
@@ -289,6 +503,7 @@ export async function startFakeMysql(
     put: (name, table) => {
       tables.set(name, table);
     },
+    rows: (name) => tables.get(name)?.rows ?? [],
     close: () =>
       new Promise<void>((resolve) => {
         net.close(() => resolve());

@@ -143,6 +143,44 @@ generated one, and back it up:
 
 The Compose file has a commented-out `AUTONOMY_MASTER_KEY_FILE` example.
 
+## Backup and restore
+
+The server backs its SQLite database up on a schedule: once a day by default,
+into `backups/` beside the database (`/app/data/backups` in the image, so
+inside the persisted volume). It keeps the newest 7 and deletes older ones.
+`AUTONOMY_BACKUP_DIR`, `AUTONOMY_BACKUP_INTERVAL_HOURS` and
+`AUTONOMY_BACKUP_RETAIN` change that (see Configuration below). Point the
+directory at a different disk if a backup should outlive the one the database
+is on.
+
+Each backup is one SQLite file, `studio-<UTC time>.sqlite`, taken online while
+the server runs. Connection secrets are inside it, still encrypted. **The
+master key is not copied into the backup**, so a stolen backup does not give
+away the secrets. Back the key up separately (see above): a backup without its
+key restores everything except the secrets.
+
+From the API:
+
+- `GET /api/backups`: the settings, the backups (newest first) and any staged
+  restore.
+- `POST /api/backups`: back up now.
+- `POST /api/backups/<name>/restore`: stage that backup. It is checked first:
+  it must be an intact Studio database from this version or an older one. The
+  swap happens at the next start, and the database it replaces is kept beside
+  it as `<db>.pre-restore-<time>`.
+- `DELETE /api/backups/restore`: cancel a staged restore.
+
+From the host, with the server **stopped** (it reads the same `DB_PATH` and
+`AUTONOMY_BACKUP_*` variables):
+
+```sh
+node dist/backup/cli.js list
+node dist/backup/cli.js backup
+node dist/backup/cli.js restore <backup name or file>
+```
+
+In the image: `docker compose run --rm studio node dist/backup/cli.js list`.
+
 ## Configuration
 
 All configuration is via environment variables. The value shown is the default
@@ -167,6 +205,9 @@ description notes the bare-process value.
 | `DEBUG_RETENTION_DAYS`            | `7`                    | Days to keep the editor's **Debug** runs (the unsaved draft, run as a hidden debug version). After that the debug version **and its runs** are deleted; a version with a run still in flight is kept until it settles. `0` keeps them forever.                                                                              |
 | `RUN_RETENTION_DAYS`              | `0` (off)              | Days to keep a finished run and its event log. Off by default: runs are kept forever. When set, older runs are deleted, except each pipeline's newest runs (below) and its most recent failed run. `POST /api/runs/purge` applies the same rules on demand (body `{"olderThanDays": n}` overrides the window).              |
 | `RUN_RETENTION_KEEP_PER_PIPELINE` | `0`                    | How many of each pipeline's newest runs are kept whatever their age. `0` lets age alone decide.                                                                                                                                                                                                                             |
+| `AUTONOMY_BACKUP_DIR`             | `/app/data/backups`    | Where scheduled and on-demand backups are written. Bare-process default is `backups/` beside `DB_PATH`.                                                                                                                                                                                                                     |
+| `AUTONOMY_BACKUP_INTERVAL_HOURS`  | `24`                   | Hours between scheduled backups, the first one interval after start. `0` turns scheduled backups off; at most `596`.                                                                                                                                                                                                        |
+| `AUTONOMY_BACKUP_RETAIN`          | `7`                    | How many of the newest backups are kept; older ones are deleted after each backup. At least `1`.                                                                                                                                                                                                                            |
 | `GIT_FETCH_MAX_AGE_SECONDS`       | `120`                  | With a git repo connected, how old the server's copy of the remote may be before the editor's git badge (uncommitted / behind main) fetches it again. The comparison itself is local and runs whenever the editor opens, regains focus or sees a new saved version; only the fetch waits this long. `0` fetches every time. |
 | `RETENTION_BATCH_ROWS`            | `1000`                 | Rows deleted per bounded batch by the retention sweeps.                                                                                                                                                                                                                                                                     |
 | `RETENTION_SWEEP_MAX_BATCHES`     | `50`                   | Max batches a recurring sweep tick prunes (the boot sweep always fully drains).                                                                                                                                                                                                                                             |

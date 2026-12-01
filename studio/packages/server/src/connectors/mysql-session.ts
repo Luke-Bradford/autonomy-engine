@@ -34,10 +34,16 @@ export interface MysqlClientOptions {
   connectTimeout: number;
 }
 
-/** A statement's rows and its column names, in the server's order. */
+/** A statement's rows and its column names, in the server's order. A
+ * statement that returns no rows (an INSERT, a DELETE) has none of either,
+ * and the server's count of the rows it changed instead (S4c's writer). */
 export interface MysqlQueryResult {
   readonly rows: Record<string, unknown>[];
   readonly fields: readonly string[];
+  readonly affectedRows?: number;
+  /** The server's info text for the statement, where it sent one: for a
+   * multi-row INSERT, `Records: N  Duplicates: D  Warnings: W`. */
+  readonly info?: string;
 }
 
 /** A value bound to a `?` placeholder. */
@@ -165,9 +171,16 @@ export const defaultMysqlClientFactory: MysqlClientFactory = async (options) => 
             reject(err);
             return;
           }
+          const header = Array.isArray(rows)
+            ? null
+            : (rows as { affectedRows?: unknown; info?: unknown } | null);
+          const affected = header?.affectedRows;
+          const info = header?.info;
           resolve({
             rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
             fields: Array.isArray(fields) ? fields.map((f: { name: string }) => f.name) : [],
+            ...(typeof affected === 'number' ? { affectedRows: affected } : {}),
+            ...(typeof info === 'string' && info !== '' ? { info } : {}),
           });
         };
         if (values === undefined || values.length === 0) {

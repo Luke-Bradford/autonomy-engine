@@ -10,6 +10,7 @@ import { disconnectWorkspaceGit, makeBareRepo, SYNC_SETTLES } from './support/wo
 import { seedVersion } from './support/seedDoc';
 import { triggerForm } from './support/panels';
 import { answerConfirm } from './support/confirmDialog';
+import { listAllTriggers } from './support/triggers';
 
 /**
  * #3 G10 / U18 slices 1-2 — Manage → Git (#956, #962).
@@ -630,10 +631,8 @@ test('a workspace connects to a repo, commits itself, imports it back, and disco
   await form.getByRole('button', { name: /Create trigger/i }).click();
   await expect(form).toBeHidden();
 
-  const boundList = await (await page.request.get('/api/triggers')).json();
-  const bound = (boundList as Array<{ name: string; pipelineVersionId: string | null }>).find(
-    (t) => t.name === 'Bound to active',
-  );
+  const boundList = await listAllTriggers<{ name: string; pipelineVersionId: string | null }>(page);
+  const bound = boundList.find((t) => t.name === 'Bound to active');
   /*
    * Resolve-once stored a CONCRETE id — the version that was active at create
    * time, not an "active" indirection the row would follow.

@@ -5,12 +5,14 @@ import {
   TriggerSchema,
   recurrenceToCron,
   type NewTrigger,
+  type Paginated,
   type Recurrence,
   type Trigger,
   type TriggerMode,
 } from '@autonomy-studio/shared';
 import { pipelineVersions, triggers } from '../db/schema.js';
 import { newId } from './ids.js';
+import { afterCursor, pageOrder, toPage, type PageArgs } from './pagination.js';
 import type { CreateResourceOptions } from './pipelines.js';
 import type { Db } from './types.js';
 
@@ -185,6 +187,30 @@ export function listTriggers(db: Db, filter: ListTriggersFilter = {}): Trigger[]
           .all()
       : db.select().from(triggers).all();
   return rows.map((row) => TriggerSchema.parse(row));
+}
+
+/**
+ * #1410 OR19 — one keyset page of an owner's triggers, oldest first: the
+ * `GET /api/triggers` read. Same shape as `listConnectionsPage`, so the list
+ * route answers a bounded page however many triggers the owner holds. The
+ * internal callers that need every trigger (the scheduler, the fan-out, the
+ * next-fires and resolved-versions reads) keep `listTriggers`.
+ */
+export function listTriggersPage(db: Db, ownerId: string, args: PageArgs): Paginated<Trigger> {
+  const rows = db
+    .select()
+    .from(triggers)
+    .where(
+      and(
+        eq(triggers.ownerId, ownerId),
+        args.cursor ? afterCursor(triggers.createdAt, triggers.id, args.cursor) : undefined,
+      ),
+    )
+    .orderBy(...pageOrder(triggers.createdAt, triggers.id))
+    .limit(args.limit + 1)
+    .all()
+    .map((row) => TriggerSchema.parse(row));
+  return toPage(rows, args.limit);
 }
 
 /**

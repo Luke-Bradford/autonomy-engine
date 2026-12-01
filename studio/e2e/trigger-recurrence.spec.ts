@@ -5,6 +5,7 @@ import { fluentRootReady } from './support/theme';
 import { triggerForm } from './support/panels';
 import { chooseRowAction } from './support/rowMenu';
 import { revealRow } from './support/windowedRows';
+import { listAllTriggers } from './support/triggers';
 
 /**
  * #439 U14b — authoring a schedule as a structured RECURRENCE.
@@ -68,12 +69,11 @@ test.describe('U14b recurrence builder', () => {
     const row = page.getByRole('row', { name: /Mon and Wed at 09:00 London/ });
     await revealRow(row);
     await expect(row).toBeVisible();
-    const stored = await page.request.get('/api/triggers');
-    const list = (await stored.json()) as Array<{
+    const list = await listAllTriggers<{
       name: string;
       schedule: string | null;
       recurrence: unknown;
-    }>;
+    }>(page);
     const created = list.find((t) => t.name === 'Mon and Wed at 09:00 London');
     expect(created).toBeDefined();
     expect(created?.recurrence).toEqual({
@@ -127,8 +127,7 @@ test.describe('U14b recurrence builder', () => {
     await expect(page.getByRole('row', { name: /Seeded weekly \(renamed\)/ })).toBeVisible();
 
     // And the recurrence survived the edit rather than being cleared by it.
-    const after = await page.request.get('/api/triggers');
-    const list = (await after.json()) as Array<{ name: string; recurrence: unknown }>;
+    const list = await listAllTriggers<{ name: string; recurrence: unknown }>(page);
     expect(list.find((t) => t.name === 'Seeded weekly (renamed)')?.recurrence).toEqual({
       frequency: 'week',
       interval: 1,
@@ -159,12 +158,11 @@ test.describe('U14b recurrence builder', () => {
     await form.getByRole('button', { name: /Save changes/i }).click();
     await expect(form).toBeHidden();
 
-    const after = await page.request.get('/api/triggers');
-    const list = (await after.json()) as Array<{
+    const list = await listAllTriggers<{
       name: string;
       schedule: string | null;
       recurrence: unknown;
-    }>;
+    }>(page);
     const renamed = list.find((t) => t.name === 'Inert schedule (renamed)');
     expect(renamed).toBeDefined();
     expect(renamed?.schedule).toBeNull();
@@ -191,12 +189,11 @@ test.describe('U14b recurrence builder', () => {
     await form.getByRole('button', { name: /Create trigger/i }).click();
     await expect(triggerForm(page)).toBeHidden();
 
-    const stored = await page.request.get('/api/triggers');
-    const list = (await stored.json()) as Array<{
+    const list = await listAllTriggers<{
       name: string;
       schedule: string | null;
       recurrence: unknown;
-    }>;
+    }>(page);
     const created = list.find((t) => t.name === 'Switched to cron');
     expect(created?.schedule).toBe('0 2 * * *');
     expect(created?.recurrence).toBeNull();

@@ -3,7 +3,7 @@ import {
   ConcurrencyPolicySchema,
   type ConcurrencyPolicy,
   type TriggerMode,
-  type PipelineVersion,
+  type PipelineVersionSummary,
   type TriggerPublic,
 } from '@autonomy-studio/shared';
 import type { DisplayTimeZone } from '../../lib/displayTime';
@@ -81,7 +81,7 @@ export interface PipelineOption {
   pipelineId: string;
   name: string;
   /** Every version of this pipeline this page knows about, for naming the active one. */
-  versions: PipelineVersion[];
+  versions: PipelineVersionSummary[];
 }
 
 /**
