@@ -1149,6 +1149,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
           'watermarkFrom',
           'watermarkOld',
           'partitionOption',
+          'partitionNames',
           'partitionColumnName',
           'partitionLowerBound',
           'partitionUpperBound',
@@ -1209,6 +1210,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
       logMode: [{ field: 'logTo', in: ['folder'] }],
       // C6f-3 — the range and the degree mean something only under Dynamic
       // range, and save refuses them under None (`copyPartitionIssues`).
+      partitionNames: [{ field: 'partitionOption', in: ['physicalPartitions'] }],
       partitionColumnName: [{ field: 'partitionOption', in: ['dynamicRange'] }],
       partitionLowerBound: [{ field: 'partitionOption', in: ['dynamicRange'] }],
       partitionUpperBound: [{ field: 'partitionOption', in: ['dynamicRange'] }],

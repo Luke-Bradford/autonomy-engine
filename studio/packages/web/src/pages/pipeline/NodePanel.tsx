@@ -8,6 +8,7 @@ import {
   checkSourceDrift,
   projectMappingRows,
   splitUnwritten,
+  partitionSourceAdvisory,
   formatZodIssues,
   switchedOffNodeIds,
   isInactive,
@@ -965,6 +966,18 @@ export function NodePanel({
       ? t.key === (currentTab === 'general' ? landing : currentTab)
       : t.fields.length > 0 || t.bindings.length === 0;
     const holdsMapping = mappingField !== null && t.fields.some((f) => f === mappingField);
+    // #1600 OR41 C6f-3b — a Partition option the bound source cannot be read by,
+    // said on the Source tab while the author sets it (the draft's value, so it
+    // answers the choice before Apply). Advice only: the copy refuses at run time.
+    const partitionOptionInput = editor.inputs['partitionOption'];
+    const partitionAdvisory =
+      t.fields.some((f) => f.name === 'partitionOption') && typeof partitionOptionInput === 'string'
+        ? partitionSourceAdvisory(partitionOptionInput, {
+            connectionKind: sourceConnection?.kind,
+            datasetKind: thisNode?.inlineDatasets?.source.kind ?? sourceDataset?.kind,
+            datasetConfig: thisNode?.inlineDatasets?.source.config ?? sourceDataset?.config,
+          })
+        : null;
     const shownFields = applicableFieldNames(
       entry,
       t.fields.map((f) => f.name),
@@ -1073,77 +1086,84 @@ export function NodePanel({
               ) : undefined
             }
             fieldModeExtra={
-              /* #1170 M8 slice 2 — Auto-map (§6.3) and §13's explicit *unmapped*
+              <>
+                {partitionAdvisory !== null && (
+                  <p className="contract-advisory" data-testid="partition-advisory">
+                    {partitionAdvisory}
+                  </p>
+                )}
+                {/* #1170 M8 slice 2 — Auto-map (§6.3) and §13's explicit *unmapped*
                  state, on the tab that holds the mapping. After the derived
                  controls, never inside them: that loop is the generic U7
                  renderer. A field-mode extra because it describes the FORM
-                 draft, which the author is not editing in JSON mode. */
-              holdsMapping && (
-                /* A declared column list is an authoring aid and can be stale, so
+                 draft, which the author is not editing in JSON mode. */}
+                {holdsMapping && (
+                  /* A declared column list is an authoring aid and can be stale, so
                    every line here is a warning and none of them is a refusal. The
                    gate reads the store's ACTUAL columns at dispatch. */
-                <div className="contract-section">
-                  {autoMapBlocked !== null && (
-                    <p id={`${nodeId}-automap-blocked`} className="page-hint">
-                      {autoMapBlocked}
-                    </p>
-                  )}
-                  {autoMapNotice !== null && (
-                    <Status className="contract-advisory">{autoMapNotice}</Status>
-                  )}
-                  {/* NOT a live region, deliberately, though it sits beside one that is.
+                  <div className="contract-section">
+                    {autoMapBlocked !== null && (
+                      <p id={`${nodeId}-automap-blocked`} className="page-hint">
+                        {autoMapBlocked}
+                      </p>
+                    )}
+                    {autoMapNotice !== null && (
+                      <Status className="contract-advisory">{autoMapNotice}</Status>
+                    )}
+                    {/* NOT a live region, deliberately, though it sits beside one that is.
                   This is recomputed STATE rather than the outcome of a gesture, and
                   it changes on every keystroke in a mapping cell — announced, it
                   would talk over the author continuously and collide with the
                   notice above (#960's two-live-regions failure). It is plain
                   visible text, always present, read on demand. */}
-                  {requiredUnwritten.length > 0 && (
-                    <p className="contract-advisory">
-                      The sink requires a value for{' '}
-                      {requiredUnwritten.map((c) => c.name).join(', ')}, and nothing writes{' '}
-                      {requiredUnwritten.length === 1 ? 'it' : 'them'} — the copy cannot succeed
-                      until every one is mapped.
-                    </p>
-                  )}
-                  {optionalUnwritten.length > 0 && (
-                    <p className="contract-advisory">
-                      Not copied: {optionalUnwritten.map((c) => c.name).join(', ')}.
-                    </p>
-                  )}
-                  {sinkAdvisory !== null &&
-                    sinkAdvisory.duplicateWrites.map((pair) => (
-                      <p className="contract-advisory" key={`${pair.first}/${pair.second}`}>
-                        {pair.first} and {pair.second} differ only by case, so both write the same
-                        sink column — the store refuses that when the copy runs.
+                    {requiredUnwritten.length > 0 && (
+                      <p className="contract-advisory">
+                        The sink requires a value for{' '}
+                        {requiredUnwritten.map((c) => c.name).join(', ')}, and nothing writes{' '}
+                        {requiredUnwritten.length === 1 ? 'it' : 'them'} — the copy cannot succeed
+                        until every one is mapped.
                       </p>
-                    ))}
-                  {sinkAdvisory !== null && sinkAdvisory.undeclared.length > 0 && (
-                    <p className="contract-advisory">
-                      {sinkAdvisory.undeclared.join(', ')}{' '}
-                      {sinkAdvisory.undeclared.length === 1 ? 'is' : 'are'} not declared by the sink
-                      dataset.
-                    </p>
-                  )}
-                  {sourceAdvisory !== null && sourceAdvisory.unmapped.length > 0 && (
-                    <p className="contract-advisory">
-                      Not read from the source: {sourceAdvisory.unmapped.join(', ')}.
-                    </p>
-                  )}
-                  {sourceAdvisory !== null && sourceAdvisory.missing.length > 0 && (
-                    <p className="contract-advisory">
-                      {sourceAdvisory.missing.join(', ')}{' '}
-                      {sourceAdvisory.missing.length === 1 ? 'is' : 'are'} not declared by the
-                      source dataset.
-                    </p>
-                  )}
-                  {sourceAdvisory !== null && sourceAdvisory.ambiguous.length > 0 && (
-                    <p className="contract-advisory">
-                      {sourceAdvisory.ambiguous.join(', ')} match more than one source column
-                      case-insensitively — name the column exactly.
-                    </p>
-                  )}
-                </div>
-              )
+                    )}
+                    {optionalUnwritten.length > 0 && (
+                      <p className="contract-advisory">
+                        Not copied: {optionalUnwritten.map((c) => c.name).join(', ')}.
+                      </p>
+                    )}
+                    {sinkAdvisory !== null &&
+                      sinkAdvisory.duplicateWrites.map((pair) => (
+                        <p className="contract-advisory" key={`${pair.first}/${pair.second}`}>
+                          {pair.first} and {pair.second} differ only by case, so both write the same
+                          sink column — the store refuses that when the copy runs.
+                        </p>
+                      ))}
+                    {sinkAdvisory !== null && sinkAdvisory.undeclared.length > 0 && (
+                      <p className="contract-advisory">
+                        {sinkAdvisory.undeclared.join(', ')}{' '}
+                        {sinkAdvisory.undeclared.length === 1 ? 'is' : 'are'} not declared by the
+                        sink dataset.
+                      </p>
+                    )}
+                    {sourceAdvisory !== null && sourceAdvisory.unmapped.length > 0 && (
+                      <p className="contract-advisory">
+                        Not read from the source: {sourceAdvisory.unmapped.join(', ')}.
+                      </p>
+                    )}
+                    {sourceAdvisory !== null && sourceAdvisory.missing.length > 0 && (
+                      <p className="contract-advisory">
+                        {sourceAdvisory.missing.join(', ')}{' '}
+                        {sourceAdvisory.missing.length === 1 ? 'is' : 'are'} not declared by the
+                        source dataset.
+                      </p>
+                    )}
+                    {sourceAdvisory !== null && sourceAdvisory.ambiguous.length > 0 && (
+                      <p className="contract-advisory">
+                        {sourceAdvisory.ambiguous.join(', ')} match more than one source column
+                        case-insensitively — name the column exactly.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </>
             }
           />
         )}

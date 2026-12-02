@@ -108,14 +108,28 @@ export interface SourceIo {
   readonly sourceCoercion: (dataset: ResolvedDataset) => CoercionOptions;
 }
 
-/** #1600 OR41 C6f-3 — what a rows Copy asks a partitioned read for. */
-export interface PartitionedRead {
-  /** The partition column, as authored; the store quotes it. */
-  readonly column: string;
-  readonly lower?: number;
-  readonly upper?: number;
+/**
+ * #1600 OR41 C6f-3 — what a rows Copy asks a partitioned read for: ranges of a
+ * column (Dynamic range), or one reader per partition of a partitioned table
+ * (C6f-3b, Physical partitions).
+ */
+export type PartitionedRead = DynamicRangeRead | PhysicalPartitionsRead;
+
+export interface DynamicRangeRead {
+  readonly kind: 'dynamicRange';
+  /** The partition column, as authored; the store quotes it. Omitted: the table's primary key. */
+  readonly column?: string;
+  /** A bound is a whole number, or a date or time as text (C6f-3b). */
+  readonly lower?: number | string;
+  readonly upper?: number | string;
   /** Degree of copy parallelism: the most ranges read at once. */
   readonly degree: number;
+}
+
+export interface PhysicalPartitionsRead {
+  readonly kind: 'physicalPartitions';
+  /** The partitions to read, each one of the table's; empty reads them all. */
+  readonly names: readonly string[];
 }
 
 /**

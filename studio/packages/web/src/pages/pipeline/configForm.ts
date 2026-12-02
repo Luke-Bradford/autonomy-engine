@@ -17,6 +17,7 @@ import {
   llmMessagesSchema,
   llmOutputPropertyTypeSchema,
   llmOutputSchemaSchema,
+  partitionBoundSchema,
 } from '@autonomy-studio/shared';
 
 /**
@@ -470,6 +471,12 @@ export interface ConfigField {
   readonly kind: ConfigFieldKind;
   /** Whether the key may be ABSENT (optional / defaulted), not whether it may be empty. */
   readonly optional: boolean;
+  /**
+   * A `number` field whose schema also takes text (a partition bound: a whole
+   * number, or a date as text, #1788). A number-looking entry is saved as a
+   * number, anything else as the text typed.
+   */
+  readonly orText?: true;
   /** The permitted values, for `kind: 'enum'` only. */
   readonly enumOptions?: readonly string[];
   /** A defaulted key's default, offered as a placeholder — never written in. */
@@ -821,13 +828,25 @@ export function numberKeypad(rule: NumberRule | undefined): 'numeric' | 'decimal
 function classify(
   schema: unknown,
   nestable: boolean,
-): Pick<ConfigField, 'kind' | 'enumOptions' | 'elementFields' | 'recordValue' | 'numberRule'> {
+): Pick<
+  ConfigField,
+  'kind' | 'enumOptions' | 'elementFields' | 'recordValue' | 'numberRule' | 'orText'
+> {
   // IDENTITY, as with `llmMessagesSchema` below: a structured-output schema is an
   // object with rules of its own (#852 item 3), not a record or a list. A tool's
   // `parameters` is built from the same factory but is its own instance, and sits
   // inside a row, so it stays JSON.
   if (nestable && schema === llmOutputSchemaSchema) {
     return { kind: 'outputSchema', elementFields: OUTPUT_SCHEMA_CELLS };
+  }
+  // IDENTITY again: a partition bound is a whole number or a date as text, a number
+  // box that keeps text. Any other number-or-text union stays JSON.
+  if (schema === partitionBoundSchema) {
+    return {
+      kind: 'number',
+      numberRule: numberRuleOf(partitionBoundSchema.options[0]),
+      orText: true,
+    };
   }
   switch (defOf(schema)?.type) {
     case 'record': {
@@ -912,11 +931,15 @@ export function deriveConfigFields(schema: z.ZodType): ConfigField[] | null {
         ...(label !== undefined && { label }),
       };
     }
-    const { kind, enumOptions, elementFields, recordValue, numberRule } = classify(inner, true);
+    const { kind, enumOptions, elementFields, recordValue, numberRule, orText } = classify(
+      inner,
+      true,
+    );
     return {
       name,
       kind,
       optional,
+      ...(orText && { orText }),
       ...(enumOptions && { enumOptions }),
       ...(numberRule && { numberRule }),
       ...(defaultText !== undefined && { defaultText }),
@@ -1061,6 +1084,9 @@ export function formatFieldValue(field: ConfigField, value: unknown): FieldRende
         ? { ok: true, value }
         : { ok: false, reason: 'not a string' };
     case 'number':
+      if (field.orText === true && typeof value === 'string' && value !== '') {
+        return { ok: true, value };
+      }
       return typeof value === 'number' && Number.isFinite(value)
         ? { ok: true, value: String(value) }
         : { ok: false, reason: 'not a number' };
@@ -1296,6 +1322,9 @@ export function parseFieldInput(field: ConfigField, raw: FieldInput): FieldParse
       // value that is interpolated into a larger string.
       return { ok: true, omit: false, value: raw };
     case 'number':
+      if (field.orText === true && !NUMERIC_INPUT.test(raw.trim())) {
+        return { ok: true, omit: false, value: raw.trim() };
+      }
       return NUMERIC_INPUT.test(raw.trim())
         ? { ok: true, omit: false, value: Number(raw.trim()) }
         : { ok: false, message: 'must be a number' };

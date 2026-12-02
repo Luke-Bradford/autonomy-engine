@@ -2487,3 +2487,86 @@ describe('NodePanel — tab-label status (#1477)', () => {
     expect(panel.storedConfig()).toMatchObject({ url: 'https://old' });
   });
 });
+
+describe('NodePanel (a Partition option the source cannot read, #1600 OR41 C6f-3b)', () => {
+  type Datasets = Parameters<typeof NodePanel>[0]['datasets'];
+  type Connections = Parameters<typeof NodePanel>[0]['connections'];
+
+  const connection = (id: string, kind: string) =>
+    ({ id, name: id, kind, config: {} }) as unknown as Connections[number];
+  const dataset = (kind: string, config: Record<string, unknown> = {}) =>
+    ({
+      id: 'd_src',
+      name: 'src',
+      kind,
+      connectionId: 'c_src',
+      config,
+      columns: [],
+      parameters: [],
+      ownerId: null,
+      resourceId: 'r_src',
+      createdAt: 0,
+      updatedAt: 0,
+    }) as unknown as Datasets[number];
+
+  const mountCopy = (
+    connectionKind: string,
+    source: Datasets[number],
+    config: Record<string, unknown>,
+  ) =>
+    mountOver(
+      {
+        id: 'n_copy',
+        type: 'copy',
+        position: { x: 0, y: 0 },
+        config: { mapping: [], ...config },
+        connectionIds: { source: 'c_src', sink: 'c_sink' },
+        datasetIds: { source: 'd_src', sink: 'd_sink' },
+      } as unknown as Node,
+      [connection('c_src', connectionKind), connection('c_sink', 'postgres')],
+      [source],
+    );
+
+  const advisory = () => screen.queryByTestId('partition-advisory');
+
+  it('warns on the Source tab when Dynamic range is set on a SQLite source', () => {
+    mountCopy('sqlite', dataset('table'), { partitionOption: 'dynamicRange' });
+    expect(advisory()?.textContent).toMatch(
+      /Partition option Dynamic range reads a PostgreSQL table or query; this SQLite is read with one reader/,
+    );
+  });
+
+  it('warns on a file format and on a Query without the condition hook', () => {
+    mountCopy('fs', dataset('delimited'), { partitionOption: 'dynamicRange' });
+    expect(advisory()?.textContent).toMatch(/is read with one reader/);
+    cleanup();
+    mountCopy('postgres', dataset('query', { sql: 'select 1' }), {
+      partitionOption: 'dynamicRange',
+    });
+    expect(advisory()?.textContent).toMatch(/needs \?AdfDynamicRangePartitionCondition/);
+  });
+
+  it('says nothing for a PostgreSQL table, a Query with the hook, or Partition option None', () => {
+    mountCopy('postgres', dataset('table'), { partitionOption: 'dynamicRange' });
+    expect(advisory()).toBeNull();
+    cleanup();
+    mountCopy(
+      'postgres',
+      dataset('query', { sql: 'select * from t where ?AdfDynamicRangePartitionCondition' }),
+      { partitionOption: 'dynamicRange' },
+    );
+    expect(advisory()).toBeNull();
+    cleanup();
+    mountCopy('sqlite', dataset('table'), {});
+    expect(advisory()).toBeNull();
+  });
+
+  it('answers the draft: choosing Dynamic range shows it before Apply', () => {
+    mountCopy('sqlite', dataset('table'), {});
+    expect(advisory()).toBeNull();
+    fireEvent.change(screen.getByLabelText('Partition option'), {
+      target: { value: 'dynamicRange' },
+    });
+    expect(advisory()).not.toBeNull();
+  });
+});

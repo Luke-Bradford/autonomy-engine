@@ -1,6 +1,7 @@
 import pg from 'pg';
 import {
   COPY_ACTIVITY_TYPE,
+  COPY_MAX_PARALLEL_COPIES,
   GET_METADATA_ACTIVITY_TYPE,
   SCRIPT_ACTIVITY_TYPE,
   LOOKUP_ACTIVITY_TYPE,
@@ -27,12 +28,21 @@ import {
   type IncrementalPlan,
   type IncrementalRead,
   type PartitionPlan,
+  type DynamicRangeRead,
   type PartitionedRead,
   type SourceIo,
 } from './source-io.js';
-import { dynamicRanges, rangePredicate, type PartitionRange } from './partition-ranges.js';
+import {
+  dynamicRanges,
+  fillPartitionHooks,
+  hasPartitionCondition,
+  planningHooks,
+  rangePredicate,
+  rangesFromCuts,
+  type PartitionRange,
+} from './partition-ranges.js';
 import { mergeBatches } from './merge-batches.js';
-import { quoteIdentifier } from './sql-identifier.js';
+import { doubleQuoted, quoteIdentifier } from './sql-identifier.js';
 import {
   rewriteNamedParametersToPositional,
   type PostgresStatement,
@@ -457,7 +467,9 @@ export async function describePostgresDatasetColumns(read: PostgresDatasetRead):
     readerTypes(),
   );
   try {
-    const result = await runBound(client, describeStatementFor(statement.sql), statement);
+    // A Query carrying C6f-3b's partition hooks is described as one read whole.
+    const sql = planningHooks(statement.sql, null);
+    const result = await runBound(client, describeStatementFor(sql), statement);
     return result.fields.map((f) => f.name);
   } catch (err) {
     throw readFailure(err, 'the source statement could not be described', read.secret);
@@ -639,47 +651,92 @@ async function* readCursorBatches(
 }
 
 /**
- * #1600 OR41 C6f-3 — why Dynamic range cannot read this source. A Query has no
- * partition hook yet (ADF's `?AdfDynamicRangePartitionCondition`), so only a
- * Table is split.
+ * #1600 OR41 C6f-3 — why Physical partitions cannot read this source: only a
+ * Table has partitions (a Query is split by Dynamic range's hook instead).
  */
 export const PARTITION_NEEDS_TABLE =
-  'Partition option Dynamic range reads a PostgreSQL table; a Query source is read with one reader (set Partition option to None)';
+  'Partition option Physical partitions of table reads a PostgreSQL table; a Query source is read with one reader (set Partition option to None)';
 
-/** The integer types Dynamic range splits; dates and timestamps are not built. */
-const PARTITION_COLUMN_TYPES: readonly string[] = ['smallint', 'integer', 'bigint'];
+/**
+ * #1600 OR41 C6f-3b — a Query is split where its text says so, as ADF's is: no
+ * condition hook, nowhere to put a range.
+ */
+export const PARTITION_NEEDS_HOOK =
+  'Partition option Dynamic range on a Query needs ?AdfDynamicRangePartitionCondition in its SQL, where each range is applied (for example WHERE ?AdfDynamicRangePartitionCondition)';
+
+/**
+ * The column types Dynamic range splits, as `pg_typeof` names them, with the
+ * type each range edge is bound as. A fixed table, never authored text: the
+ * cast is spelled into the SQL.
+ */
+const PARTITION_COLUMN_TYPES: Readonly<
+  Record<string, { readonly cast: string; readonly temporal: boolean }>
+> = {
+  smallint: { cast: 'bigint', temporal: false },
+  integer: { cast: 'bigint', temporal: false },
+  bigint: { cast: 'bigint', temporal: false },
+  date: { cast: 'date', temporal: true },
+  'time without time zone': { cast: 'time', temporal: true },
+  'timestamp without time zone': { cast: 'timestamp', temporal: true },
+  'timestamp with time zone': { cast: 'timestamptz', temporal: true },
+};
 
 /** What `pg_export_snapshot()` returns (hex groups joined by `-`), checked before it is spelled into SQL. */
 const SNAPSHOT_ID = /^[0-9A-F]+(-[0-9A-F]+)*$/;
 
 /**
- * #1600 OR41 C6f-3 — ADF's Dynamic range on a PostgreSQL table.
+ * The cut points of a date, time or timestamp column: `n - 1` values evenly
+ * spaced from `$1` to `$2`, computed by the server in the column's own type
+ * (`$3` is the number of ranges), ascending, distinct and above `$1`. A
+ * date's span is whole days, so a short span has fewer cuts than asked for.
+ * `%CAST%` is one of the cast names in `PARTITION_COLUMN_TYPES`.
+ */
+const TEMPORAL_CUTS_SQL = `
+  SELECT c::text AS cut FROM (
+    SELECT DISTINCT cut AS c FROM (
+      SELECT ($1::%CAST% + (($2::%CAST% - $1::%CAST%) * g / $3::int)) AS cut
+        FROM generate_series(1, $3::int - 1) g
+    ) x WHERE cut > $1::%CAST%
+  ) y ORDER BY c`;
+
+/**
+ * #1600 OR41 C6f-3 / C6f-3b — a partitioned read of a PostgreSQL source.
  *
  * A COORDINATOR session opens a repeatable-read, read-only transaction and
- * exports its snapshot. Each range is then read by a session of its own that
- * imports that snapshot (`SET TRANSACTION SNAPSHOT`), so the N readers see ONE
+ * exports its snapshot. Each reader is then a session of its own that imports
+ * that snapshot (`SET TRANSACTION SNAPSHOT`), so the N readers see ONE
  * consistent table, as the single reader they replace did; a row committed
  * while they run is in none of them. The coordinator's transaction must stay
  * open while any reader may still import, so it is held until `batches` ends,
  * or until `close`.
  *
- * Planning reads, before any row: the column's type (`pg_typeof` over a
- * `LIMIT 0` subquery, which scans nothing), and the column's lowest and
- * highest values only for a bound left empty (a scan, under the connection's
- * statement timeout). Every refusal is here, so it lands before the sink
- * writes. Each reader is one more session on the server: a read of N ranges
- * holds N + 1 source sessions.
+ * Dynamic range reads ranges of a column of a Table, or of a Query that says
+ * where (its condition hook). Planning reads, before any row: the column's
+ * type (`pg_typeof` over a `LIMIT 0` subquery, which scans nothing), the
+ * primary key when no column is named, and the column's lowest and highest
+ * values only for a bound left empty (a scan, under the connection's statement
+ * timeout). Physical partitions reads one declared (or every) partition of a
+ * partitioned table per reader. Every refusal is here, so it lands before the
+ * sink writes. Each reader is one more session on the server: a read of N
+ * readers holds N + 1 source sessions.
  */
 export async function planPostgresPartitions(
   read: PostgresDatasetRead,
   partition: PartitionedRead,
 ): Promise<PartitionPlan> {
-  if (read.datasetKind !== 'table') throw new DatasetIoError('permanent', PARTITION_NEEDS_TABLE);
+  if (partition.kind === 'physicalPartitions' && read.datasetKind !== 'table') {
+    throw new DatasetIoError('permanent', PARTITION_NEEDS_TABLE);
+  }
   // The one-reader path's statement, with every refusal it carries; each range
-  // narrows it with a WHERE.
-  const whole = sourceStatementFor(read.datasetKind, read.datasetConfig).sql;
-  const table = qualifiedTable(tableDatasetConfigSchema.parse(read.datasetConfig));
-  const column = quoteIdentifier(partition.column, 'partition column');
+  // narrows it with a WHERE, or fills the hooks of it.
+  const whole = sourceStatementFor(read.datasetKind, read.datasetConfig);
+  const table =
+    read.datasetKind === 'table'
+      ? qualifiedTable(tableDatasetConfigSchema.parse(read.datasetConfig))
+      : null;
+  if (partition.kind === 'dynamicRange' && table === null && !hasPartitionCondition(whole.sql)) {
+    throw new DatasetIoError('permanent', PARTITION_NEEDS_HOOK);
+  }
   const aborted = () => new DatasetIoError('cancelled', 'dataset read aborted');
   if (read.signal?.aborted) throw aborted();
 
@@ -709,7 +766,7 @@ export async function planPostgresPartitions(
     })());
 
   let snapshot: string;
-  let ranges: readonly PartitionRange[];
+  let statements: readonly PostgresStatement[];
   try {
     await coordinator.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const exported = await coordinator.query('SELECT pg_export_snapshot() AS id');
@@ -717,35 +774,10 @@ export async function planPostgresPartitions(
     if (!SNAPSHOT_ID.test(snapshot)) {
       throw new DatasetIoError('permanent', 'the server exported an unexpected snapshot id');
     }
-    // A scalar subquery over `LIMIT 0` is a typed NULL: the column's type with
-    // no row read. A domain over an integer type reads as the domain's name.
-    const typed = await coordinator.query(
-      `SELECT pg_typeof((SELECT ${column} FROM ${table} LIMIT 0))::text AS type`,
-    );
-    const type = String(typed.rows[0]?.['type']);
-    if (!PARTITION_COLUMN_TYPES.includes(type)) {
-      throw new DatasetIoError(
-        'permanent',
-        `the partition column '${partition.column}' is ${type}; Dynamic range splits a smallint, integer or bigint column`,
-      );
-    }
-    let lower = partition.lower === undefined ? null : BigInt(partition.lower);
-    let upper = partition.upper === undefined ? null : BigInt(partition.upper);
-    if (lower === null || upper === null) {
-      const found = await coordinator.query(
-        `SELECT min(${column})::text AS lo, max(${column})::text AS hi FROM ${table}`,
-      );
-      const lo = found.rows[0]?.['lo'];
-      const hi = found.rows[0]?.['hi'];
-      lower ??= typeof lo === 'string' ? BigInt(lo) : null;
-      upper ??= typeof hi === 'string' ? BigInt(hi) : null;
-    }
-    if (read.signal?.aborted) throw aborted();
-    // No value to stride over (an empty table, or a column of NULLs): one range.
-    ranges =
-      lower === null || upper === null
-        ? dynamicRanges(0n, 0n, 1)
-        : dynamicRanges(lower, upper, partition.degree);
+    statements =
+      partition.kind === 'physicalPartitions'
+        ? await physicalStatements(coordinator, table!, partition.names)
+        : await rangeStatements(coordinator, read, whole, table, partition, aborted);
   } catch (err) {
     await close();
     throw readFailure(err, 'the source could not be partitioned', read.secret);
@@ -762,17 +794,9 @@ export async function planPostgresPartitions(
     'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
     `SET TRANSACTION SNAPSHOT '${snapshot}'`,
   ];
-  const readers = ranges.map((range) => {
-    const where = rangePredicate(column, range);
-    return readCursorBatches(
-      { ...read, signal },
-      () =>
-        where === null
-          ? { sql: whole, values: [] }
-          : { sql: `${whole} WHERE ${where.sql}`, values: where.values },
-      begin,
-    );
-  });
+  const readers = statements.map((statement) =>
+    readCursorBatches({ ...read, signal }, () => statement, begin),
+  );
   async function* batches(): AsyncIterable<readonly Record<string, unknown>[]> {
     try {
       yield* mergeBatches(readers, () => stopReaders.abort());
@@ -780,7 +804,210 @@ export async function planPostgresPartitions(
       await close();
     }
   }
-  return { partitions: ranges.length, batches: batches(), close };
+  return { partitions: statements.length, batches: batches(), close };
+}
+
+/** More partitions than readers a copy may hold at once (`COPY_MAX_PARALLEL_COPIES`). */
+const maxPartitionReaders = COPY_MAX_PARALLEL_COPIES;
+
+/**
+ * #1600 OR41 C6f-3b — one statement per partition of a partitioned table. A
+ * partitioned table holds no rows of its own, so its direct partitions (each
+ * read with ITS sub-partitions) hold every row exactly once. The names spelled
+ * into the SQL come from the catalog and are quoted; a declared name is only
+ * looked up in that list.
+ */
+async function physicalStatements(
+  coordinator: PostgresClient,
+  table: string,
+  declared: readonly string[],
+): Promise<readonly PostgresStatement[]> {
+  const kind = await coordinator.query(
+    'SELECT relkind::text AS kind FROM pg_class WHERE oid = to_regclass($1)',
+    [table],
+  );
+  if (kind.rows[0] === undefined) {
+    throw new DatasetIoError('permanent', `the table ${table} does not exist`);
+  }
+  if (kind.rows[0]['kind'] !== 'p') {
+    throw new DatasetIoError(
+      'permanent',
+      `the table ${table} is not a partitioned table, so it has no physical partitions to read (set Partition option to None)`,
+    );
+  }
+  const found = await coordinator.query(
+    `SELECT n.nspname::text AS schema, c.relname::text AS name
+       FROM pg_inherits i
+       JOIN pg_class c ON c.oid = i.inhrelid
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE i.inhparent = to_regclass($1)
+      ORDER BY n.nspname, c.relname`,
+    [table],
+  );
+  const all = found.rows.map((r) => ({ schema: String(r['schema']), name: String(r['name']) }));
+  const label = (p: { schema: string; name: string }) => `${p.schema}.${p.name}`;
+  const chosen =
+    declared.length === 0
+      ? all
+      : declared.map((want) => {
+          const hit = all.find((p) => p.name === want || label(p) === want);
+          if (hit === undefined) {
+            throw new DatasetIoError(
+              'permanent',
+              `'${want}' is not a partition of ${table}; its partitions are ${all.map(label).join(', ') || 'none'}`,
+            );
+          }
+          return hit;
+        });
+  const unique = [...new Map(chosen.map((p) => [label(p), p])).values()];
+  if (unique.length === 0) {
+    throw new DatasetIoError('permanent', `the partitioned table ${table} has no partitions`);
+  }
+  if (unique.length > maxPartitionReaders) {
+    throw new DatasetIoError(
+      'permanent',
+      `${String(unique.length)} partitions would be read at once, more than the ${String(maxPartitionReaders)} a copy reads; name the partitions to read`,
+    );
+  }
+  return unique.map((p) => ({
+    sql: `SELECT * FROM ${doubleQuoted(p.schema)}.${doubleQuoted(p.name)}`,
+    values: [],
+  }));
+}
+
+/**
+ * #1600 OR41 C6f-3 / C6f-3b — one statement per range of Dynamic range. The
+ * column is the one named, or a Table's primary key. Bounds, and every range
+ * edge, are bound values; the column is a quoted identifier.
+ */
+async function rangeStatements(
+  coordinator: PostgresClient,
+  read: PostgresDatasetRead,
+  whole: PostgresStatement,
+  table: string | null,
+  partition: DynamicRangeRead,
+  aborted: () => DatasetIoError,
+): Promise<readonly PostgresStatement[]> {
+  let columnName = partition.column;
+  if (columnName === undefined) {
+    if (table === null) {
+      throw new DatasetIoError(
+        'permanent',
+        'Dynamic range on a Query needs a partition column, which the query cannot name for itself',
+      );
+    }
+    columnName = await primaryKeyColumn(coordinator, table);
+  }
+  const column = quoteIdentifier(columnName, 'partition column');
+  // The rows the column is read from, where the planning reads look: the table,
+  // or the Query with its hooks made inert (no range yet).
+  const source =
+    table !== null
+      ? { from: table, values: [] as readonly unknown[] }
+      : {
+          from: `(${planningHooks(whole.sql, column)}) AS q`,
+          values: whole.values as readonly unknown[],
+        };
+  const run = (sql: string, extra: readonly unknown[] = []) => {
+    const values = [...source.values, ...extra];
+    return values.length === 0 ? coordinator.query(sql) : coordinator.query(sql, values);
+  };
+  // A scalar subquery over `LIMIT 0` is a typed NULL: the column's type with no
+  // row read. A domain over an integer type reads as the domain's name.
+  const typed = await run(
+    `SELECT pg_typeof((SELECT ${column} FROM ${source.from} LIMIT 0))::text AS type`,
+  );
+  const type = String(typed.rows[0]?.['type']);
+  const kind = PARTITION_COLUMN_TYPES[type];
+  if (kind === undefined) {
+    throw new DatasetIoError(
+      'permanent',
+      `the partition column '${columnName}' is ${type}; Dynamic range splits a smallint, integer, bigint, date, time, timestamp or timestamptz column`,
+    );
+  }
+  const bound = (v: number | string | undefined, which: string): string | null => {
+    if (v === undefined) return null;
+    const text = String(v);
+    if (!kind.temporal && !/^-?\d+$/.test(text)) {
+      throw new DatasetIoError(
+        'permanent',
+        `the partition ${which} bound '${text}' is not a whole number, and the column '${columnName}' is ${type}`,
+      );
+    }
+    if (kind.temporal && typeof v !== 'string') {
+      throw new DatasetIoError(
+        'permanent',
+        `the partition ${which} bound is a number, and the column '${columnName}' is ${type}; give it as a date or time, such as 2024-01-31`,
+      );
+    }
+    return text;
+  };
+  let lower = bound(partition.lower, 'lower');
+  let upper = bound(partition.upper, 'upper');
+  if (lower === null || upper === null) {
+    const found = await run(
+      `SELECT min(${column})::text AS lo, max(${column})::text AS hi FROM ${source.from}`,
+    );
+    const lo = found.rows[0]?.['lo'];
+    const hi = found.rows[0]?.['hi'];
+    lower ??= typeof lo === 'string' ? lo : null;
+    upper ??= typeof hi === 'string' ? hi : null;
+  }
+  if (read.signal?.aborted) throw aborted();
+
+  let ranges: readonly PartitionRange<bigint | string>[];
+  if (lower === null || upper === null) {
+    // No value to stride over (an empty table, or a column of NULLs): one range.
+    ranges = dynamicRanges(0n, 0n, 1);
+  } else if (!kind.temporal) {
+    ranges = dynamicRanges(BigInt(lower), BigInt(upper), partition.degree);
+  } else if (partition.degree <= 1) {
+    ranges = rangesFromCuts([]);
+  } else {
+    const cuts = await coordinator.query(TEMPORAL_CUTS_SQL.replaceAll('%CAST%', kind.cast), [
+      lower,
+      upper,
+      partition.degree,
+    ]);
+    ranges = rangesFromCuts(cuts.rows.map((r) => String(r['cut'])));
+  }
+
+  return ranges.map((range) => {
+    if (table === null) {
+      const filled = fillPartitionHooks(whole, column, range, kind.cast, {
+        lo: lower,
+        hi: upper,
+      });
+      return { sql: filled.sql, values: filled.values as PostgresStatement['values'] };
+    }
+    const where = rangePredicate(column, range, { cast: kind.cast });
+    return where === null
+      ? whole
+      : { sql: `${whole.sql} WHERE ${where.sql}`, values: where.values };
+  });
+}
+
+/**
+ * The primary key a Dynamic range with no column splits on (ADF's default). One
+ * column only: a composite key has no single order to cut.
+ */
+async function primaryKeyColumn(coordinator: PostgresClient, table: string): Promise<string> {
+  const found = await coordinator.query(
+    `SELECT a.attname::text AS name
+       FROM pg_index i
+       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+      WHERE i.indrelid = to_regclass($1) AND i.indisprimary
+      ORDER BY a.attnum`,
+    [table],
+  );
+  const names = found.rows.map((r) => String(r['name']));
+  if (names.length === 1) return names[0]!;
+  throw new DatasetIoError(
+    'permanent',
+    names.length === 0
+      ? `the table ${table} has no primary key, so Dynamic range needs a partition column`
+      : `the primary key of ${table} has ${String(names.length)} columns (${names.join(', ')}), so Dynamic range needs a partition column`,
+  );
 }
 
 /**

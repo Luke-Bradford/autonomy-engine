@@ -784,7 +784,12 @@
 // so a Copy writes into a table on it. A pre-S4c build refuses a Copy whose sink
 // is a mysql connection at the catalog's sink-kind check, so such a pipeline is
 // refused at import rather than half-loaded.
-export const CATALOG_VERSION = 94;
+// BUMP 94→95 for #1788 OR41 C6f-3b: a rows Copy's `partitionOption` gains
+// Physical partitions of table, with `partitionNames`; a Dynamic range's column
+// may be left empty (the primary key) and its bounds may be dates. A pre-C6f-3b
+// build refuses the new option at the config schema, so such a pipeline is
+// refused at import rather than read with one reader.
+export const CATALOG_VERSION = 95;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

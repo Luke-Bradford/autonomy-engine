@@ -10,6 +10,7 @@ import {
   llmMessageSchema,
   llmOutputSchemaSchema,
   literalText,
+  partitionBoundSchema,
   presented,
   singleLine,
 } from '@autonomy-studio/shared';
@@ -241,6 +242,19 @@ describe('parseFieldInput', () => {
   const list: ConfigField = { name: 'cases', kind: 'stringList', optional: false };
   const json: ConfigField = { name: 'headers', kind: 'json', optional: true };
   const en: ConfigField = { name: 'mode', kind: 'enum', optional: true, enumOptions: ['a', 'b'] };
+
+  it('a number-or-text bound saves a whole number as a number and a date as text (#1788)', () => {
+    const [bound] = deriveConfigFields(z.object({ lower: partitionBoundSchema.optional() }))!;
+    expect(bound).toMatchObject({ kind: 'number', orText: true });
+    expect(parseFieldInput(bound!, '7')).toEqual({ ok: true, omit: false, value: 7 });
+    expect(parseFieldInput(bound!, '2024-01-31')).toEqual({
+      ok: true,
+      omit: false,
+      value: '2024-01-31',
+    });
+    expect(formatFieldValue(bound!, '2024-01-31')).toEqual({ ok: true, value: '2024-01-31' });
+    expect(formatFieldValue(bound!, 7)).toEqual({ ok: true, value: '7' });
+  });
 
   it('omits an OPTIONAL key left empty rather than writing an empty value', () => {
     // For a key that may be absent, empty means "not set". Writing `''` or `null`

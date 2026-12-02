@@ -40,6 +40,7 @@ describe('nodeTypeTabs (#1477)', () => {
           'watermarkFrom',
           'watermarkOld',
           'partitionOption',
+          'partitionNames',
           'partitionColumnName',
           'partitionLowerBound',
           'partitionUpperBound',
