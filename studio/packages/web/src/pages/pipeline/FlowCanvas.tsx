@@ -130,7 +130,7 @@ import { namedList } from '../../lib/namedList';
 import { uiStore } from '../../stores/uiStore';
 import { issueCountLabel, SubjectIssuesContext, useSubjectIssues } from './issueContext';
 import { useEditorRunNode } from './editorRunContext';
-import type { RunOverlayEntry } from '../runs/runFlow';
+import { toneClass, type RunOverlayEntry } from '../runs/runFlow';
 import { subjectKey, type SubjectIssue } from './containerRules';
 import type { CanvasCommand } from './canvasCommands';
 import {
@@ -447,7 +447,7 @@ const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps) {
   return (
     <div
       ref={boxRef}
-      className={`flow-container${d.selected ? ' flow-container--selected' : ''}${issues.length > 0 ? ' flow-container--invalid' : ''}${d.inactive !== null ? ' flow-container--inactive' : ''}`}
+      className={`flow-container${toneClass('run-container', run?.tone ?? null)}${d.selected ? ' flow-container--selected' : ''}${issues.length > 0 ? ' flow-container--invalid' : ''}${d.inactive !== null ? ' flow-container--inactive' : ''}`}
       data-ports-expanded={expanded ? 'true' : 'false'}
       data-ports-named={named ? 'true' : 'false'}
       data-run-status={run?.status}

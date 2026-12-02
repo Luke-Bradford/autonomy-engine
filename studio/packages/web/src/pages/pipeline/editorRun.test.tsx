@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactFlowProvider } from '@xyflow/react';
 import { PipelineVersionSchema } from '@autonomy-studio/shared';
@@ -7,8 +9,12 @@ import { renderWithRouter } from '../../testing/renderWithRouter';
 import { emptyNodeCost, type NodeActivity } from '../runs/runSummary';
 import { FlowCanvas } from './FlowCanvas';
 import { createCanvasStore } from './canvasStore';
-import { EditorRunDrawer } from './editorRun';
-import { EditorRunContext, type EditorRunView } from './editorRunContext';
+import { EditorRunDrawer, EditorRunProvider } from './editorRun';
+import { EditorRunContext, useEditorRunNode, type EditorRunView } from './editorRunContext';
+import type { RunStreamState } from '../runs/useRunStream';
+
+const streamNow = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock('../runs/useRunStream', () => ({ useRunStream: () => streamNow.value }));
 
 /**
  * #1395 OR4 slice 2 — the run the editor started, drawn over the AUTHORING
@@ -234,5 +240,116 @@ describe('EditorRunDrawer', () => {
     const { container } = mountDrawer(run, 'n_a');
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(container.innerHTML).toBe('');
+  });
+});
+
+/* #1431 — the provider's two edges: a stream that fails says so, and a box the
+   draft has changed since the run wears none of that run's status. */
+describe('EditorRunProvider', () => {
+  const version = PipelineVersionSchema.parse({
+    id: 'plv_1',
+    resourceId: 'res_plv1',
+    pipelineId: 'pl_1',
+    version: 1,
+    params: [],
+    outputs: [],
+    nodes: [{ id: 'n_a', type: 'http_request', config: {}, position: { x: 0, y: 0 } }],
+    edges: [],
+    containers: [],
+    catalogVersion: 1,
+    createdAt: 1,
+  });
+  const run = { runId: 'run_1', version };
+
+  function storeOf() {
+    const store = createCanvasStore();
+    store.getState().loadVersion(version);
+    return store;
+  }
+
+  function Probe() {
+    return <p data-testid="probe">{useEditorRunNode('n_a')?.status ?? 'none'}</p>;
+  }
+
+  function stream(over: Partial<RunStreamState>): RunStreamState {
+    return { events: [], phase: 'live', error: undefined, replayComplete: true, ...over };
+  }
+
+  it('reports a stream that failed, and clears it when the run goes', () => {
+    streamNow.value = stream({ phase: 'error', error: 'run not found' });
+    const seen: (string | null)[] = [];
+    const onStreamError = (m: string | null) => seen.push(m);
+    const { rerender } = render(
+      <EditorRunProvider run={run} store={storeOf()} onStreamError={onStreamError}>
+        <Probe />
+      </EditorRunProvider>,
+    );
+    expect(seen.at(-1)).toBe('Could not stream the run: run not found');
+    rerender(
+      <EditorRunProvider run={null} store={storeOf()} onStreamError={onStreamError}>
+        <Probe />
+      </EditorRunProvider>,
+    );
+    expect(seen.at(-1)).toBeNull();
+  });
+
+  it('says nothing while the stream is healthy', () => {
+    streamNow.value = stream({});
+    const seen: (string | null)[] = [];
+    render(
+      <EditorRunProvider run={run} store={storeOf()} onStreamError={(m) => seen.push(m)}>
+        <Probe />
+      </EditorRunProvider>,
+    );
+    expect(seen.every((m) => m === null)).toBe(true);
+  });
+
+  it('drops a node’s status once its config is edited since the run', () => {
+    streamNow.value = stream({
+      events: [
+        {
+          id: 'e0',
+          runId: 'run_1',
+          seq: 0,
+          ts: 1,
+          type: 'run.started',
+          payload: { type: 'run.started', runId: 'run_1', pipelineVersionId: 'plv_1', params: {} },
+        },
+      ] as never,
+    });
+    const store = storeOf();
+    render(
+      <EditorRunProvider run={run} store={store} onStreamError={() => {}}>
+        <Probe />
+      </EditorRunProvider>,
+    );
+    expect(screen.getByTestId('probe').textContent).not.toBe('none');
+    act(() => {
+      store.setState({
+        nodes: store.getState().nodes.map((n) => ({ ...n, config: { url: 'https://other' } })),
+      });
+    });
+    expect(screen.getByTestId('probe').textContent).toBe('none');
+  });
+});
+
+describe('a container box under an editor run (#1431)', () => {
+  it('takes the monitor’s tone class for its status', () => {
+    const { container } = mountCanvas(
+      view({
+        overlay: new Map([
+          ['c_1', { type: 'stage', status: 'failure', tone: 'failure', facts: null }],
+        ]),
+      }),
+    );
+    expect(
+      container.querySelector('.flow-container')?.classList.contains('run-container-failure'),
+    ).toBe(true);
+  });
+
+  it('keeps its label on one line, over the child cards', () => {
+    const css = readFileSync(resolve(__dirname, '../../styles/canvas.css'), 'utf8');
+    const rule = /\.flow-container-label \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toContain('white-space: nowrap');
   });
 });
