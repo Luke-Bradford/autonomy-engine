@@ -662,6 +662,12 @@
   left: var(--space-3);
   color: var(--muted);
   font: var(--type-caption);
+  /* #1431 — one line: a long `LOOP 1 · RUNNING · 3 of 10 ITEMS` must not wrap
+     down over the child cards. It stops short of the box's buttons instead. */
+  white-space: nowrap;
+  max-width: calc(100% - var(--space-6) * 2);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* #1600 C0e — a described box's label takes the pointer so its tooltip shows;
