@@ -86,6 +86,7 @@ import { AboutHelp } from '../../lib/HelpDisclosure';
 import { RowMoreMenu } from '../../lib/RowMoreMenu';
 import { LabelledControl } from '../../lib/LabelledControl';
 import { useBigDocDeferred } from './useBigDocDeferred';
+import { Status } from '../../shell/announcer';
 
 /**
  * #996 M5 slice 4c (#1139) — one end of a paired DATASET binding. (The
@@ -989,9 +990,9 @@ export function NodePanel({
           <>
             {/* On every tab holding a binding: a pair is half-picked from either end. */}
             {halfBound && (
-              <p className="contract-advisory" role="status">
+              <Status className="contract-advisory">
                 Both ends of a binding are needed — a half-bound pair is not saved.
-              </p>
+              </Status>
             )}
             {/* A `copy` node that arrived by import or an API seed can carry a
                 stray singular `connectionId`. The paired pickers cannot clear it,
@@ -1088,9 +1089,7 @@ export function NodePanel({
                     </p>
                   )}
                   {autoMapNotice !== null && (
-                    <p className="contract-advisory" role="status">
-                      {autoMapNotice}
-                    </p>
+                    <Status className="contract-advisory">{autoMapNotice}</Status>
                   )}
                   {/* NOT a live region, deliberately, though it sits beside one that is.
                   This is recomputed STATE rather than the outcome of a gesture, and

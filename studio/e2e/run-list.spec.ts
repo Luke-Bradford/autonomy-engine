@@ -800,7 +800,7 @@ test('#1484 — Live shows a new run without Refresh and counts its duration; pa
   const live = page.getByRole('button', { name: 'Live', exact: true });
   await live.click();
   await expect(live).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('status').filter({ hasText: 'Updating' })).toBeVisible();
+  await expect(page.locator('[data-status]:visible').filter({ hasText: 'Updating' })).toBeVisible();
 
   const runId = await fireManualTrigger(page, pipelineVersionId, 'e2e live');
   try {
@@ -859,7 +859,7 @@ test('#1529 — a stalled runs list says so, lets Refresh retry it, and Live pol
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
   await expect.poll(() => served).toBe(1);
   await expect(refresh).toBeDisabled();
-  const stalled = page.getByRole('status').filter({ hasText: 'No answer in 15s' });
+  const stalled = page.locator('[data-status]:visible').filter({ hasText: 'No answer in 15s' });
   await expect(stalled).toHaveCount(0);
   const live = page.getByRole('button', { name: 'Live', exact: true });
   await live.click();
@@ -874,7 +874,9 @@ test('#1529 — a stalled runs list says so, lets Refresh retry it, and Live pol
   await expect(stalled).toHaveCount(0);
   await expect(page.getByText('Loading runs', { exact: false })).toHaveCount(0);
   await expect(refresh).toBeEnabled();
-  await expect(page.getByRole('status').filter({ hasText: 'Updating every 5s' })).toBeVisible();
+  await expect(
+    page.locator('[data-status]:visible').filter({ hasText: 'Updating every 5s' }),
+  ).toBeVisible();
   // The next tick polls: the replaced request no longer counts as in flight.
   await page.clock.fastForward(5_000);
   await expect.poll(() => served).toBe(3);

@@ -151,7 +151,7 @@ function readTab(page: Page): Promise<TabRead> {
       .map((head) => (head.querySelector('.section__title')?.textContent ?? '').trim());
 
     const quiet =
-      '[role="status"], [role="alert"], [role="note"], .contract-advisory, .error, .form-error, .field-error-slot';
+      '[data-status], [role="status"], [role="alert"], [role="note"], .contract-advisory, .error, .form-error, .field-error-slot';
     const prose = [...panel.querySelectorAll('p, .page-hint, .field-hint')].filter(
       (el) =>
         visible(el) &&

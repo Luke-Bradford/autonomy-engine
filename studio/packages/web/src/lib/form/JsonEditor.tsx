@@ -1,4 +1,5 @@
 import { useCallback, useId, useRef, useState } from 'react';
+import { Status } from '../../shell/announcer';
 import type { ChangeEvent, Ref, TextareaHTMLAttributes } from 'react';
 import { MAX_LAYOUT_DEPTH, formatJsonText, positionOf, scanJson } from '../json/jsonText';
 import { AutoGrowTextarea } from './AutoGrowTextarea';
@@ -189,14 +190,15 @@ export function JsonEditor({
             role: an empty one would be found by every page-wide role query. One
             line, so a message cannot grow the row and move the form (#1393); the
             whole of it is in the title and in the box's description. */}
-        <span
+        <Status
+          as="span"
+          quietWhenEmpty
           id={problemId}
           className="json-editor-problem"
-          aria-live="polite"
           title={shown ?? undefined}
         >
           {shown}
-        </span>
+        </Status>
       </div>
     </div>
   );

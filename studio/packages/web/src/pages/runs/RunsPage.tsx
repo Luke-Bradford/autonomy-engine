@@ -88,6 +88,7 @@ import { pageHelpId } from '../../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../../lib/form/sectionHints';
 import { Skeleton } from '../../lib/Skeleton';
 import { NoRunsYet } from './NoRunsYet';
+import { Status } from '../../shell/announcer';
 
 /**
  * U29 (#1015) — which rendering of the SAME filtered rows is on screen. A view,
@@ -777,7 +778,7 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
         {/* A stalled load is said whether or not Live is on, and ahead of
             Live's own state: while the reader's page hangs no poll runs, so
             "Updating every 5s" would be untrue (#1529). */}
-        <span role="status" className="runs-live-status">
+        <Status as="span" className="runs-live-status">
           {stalled
             ? PAGE_STALLED_LABEL
             : !live
@@ -787,7 +788,7 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
                 : liveFailing
                   ? RUNS_LIVE_FAILING_LABEL
                   : RUNS_LIVE_UPDATING_LABEL}
-        </span>
+        </Status>
         <ToolbarDivider />
         {/* #1484 — how many runs a page reads. Keyset "load more" stays the
             paging model (#1083); this sizes each step of it. Per viewer, and on

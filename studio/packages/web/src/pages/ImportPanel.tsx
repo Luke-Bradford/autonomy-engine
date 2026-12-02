@@ -20,6 +20,7 @@ import { Section } from '../lib/Section';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { connectionOptionLabel } from '../lib/resourceOptionLabel';
 import { pipelinePath } from './author/pipelinePath';
+import { Status } from '../shell/announcer';
 
 /**
  * Bring a resource into this workspace from an export file (#959).
@@ -311,16 +312,16 @@ function ImportOutcomes({ outcomes }: { outcomes: Outcome[] }) {
   const [only] = outcomes;
   if (outcomes.length === 1 && only !== undefined) {
     return (
-      <div className="notice" role="status">
+      <Status as="div" className="notice">
         <ImportOutcome outcome={only} />
-      </div>
+      </Status>
     );
   }
   // A bundle carries pipelines only (`importBundle`); anything else is named
   // generically rather than pluralised by string-gluing a kind.
   const noun = outcomes.every((o) => o.resource.kind === 'pipeline') ? 'pipelines' : 'resources';
   return (
-    <div className="notice" role="status">
+    <Status as="div" className="notice">
       <p>
         Imported {outcomes.length} {noun} from one file.
       </p>
@@ -331,7 +332,7 @@ function ImportOutcomes({ outcomes }: { outcomes: Outcome[] }) {
           </li>
         ))}
       </ul>
-    </div>
+    </Status>
   );
 }
 

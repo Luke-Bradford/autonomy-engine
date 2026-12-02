@@ -431,7 +431,7 @@ for (const density of ['compact', 'comfortable'] as const) {
       const strip = await page.locator('.property-dock__header').evaluate((header) => {
         const items = [...header.children]
           .filter(
-            (el) => getComputedStyle(el).display !== 'none' && el.getAttribute('role') !== 'status',
+            (el) => getComputedStyle(el).display !== 'none' && !el.hasAttribute('data-status'),
           )
           .flatMap((el) => (el.classList.contains('property-dock__acts') ? [...el.children] : [el]))
           .map((el) => {

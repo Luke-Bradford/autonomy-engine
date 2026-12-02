@@ -83,6 +83,15 @@
   border: 0;
 }
 
+/* #1249 — the shell's one live region. Fixed, so its 1px box is placed against
+   the viewport and never at the end of the scrolling page, where it would add
+   to the document's height. */
+.announcer {
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
 /* #1398 OR7 — the loading skeleton (`lib/Skeleton.tsx`). Hidden for
    `--skeleton-delay`, so a load that ends at once flashes nothing, then grey
    bars in the shape of what is loading, pulsing until it arrives. */
@@ -956,14 +965,14 @@
    groups controls (`.run-now-anchor`, the List/Timeline group, a
    `LabelledControl`, a `HelpDisclosure`'s summary), and a panel's contents,
    deeper than that, are untouched. */
-.toolbar > :where(button, a, select, [role='status']),
+.toolbar > :where(button, a, select, [role='status'], [data-status]),
 .toolbar > * > :where(button, a, label, select, summary) {
   white-space: nowrap;
 }
 
 /* An empty status (a live region, mounted before it has news) is still a flex
    item: give back the gap it would otherwise add. */
-.toolbar > [role='status']:empty {
+.toolbar > :is([role='status'], [data-status]):empty {
   margin-left: calc(-1 * var(--space-2));
 }
 

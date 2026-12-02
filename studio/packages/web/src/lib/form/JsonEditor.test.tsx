@@ -78,7 +78,7 @@ describe('JsonEditor (#1396)', () => {
     expect(box).toHaveFocus();
     expect([box.selectionStart, box.selectionEnd]).toEqual([8, 9]);
     const message = screen.getByText("Not JSON at line 2, column 7: expected ':'");
-    expect(message).toHaveAttribute('aria-live', 'polite');
+    expect(message).toHaveAttribute('role', 'status');
     expect(box.getAttribute('aria-describedby')?.split(' ')).toContain(message.id);
 
     // The next edit clears it.

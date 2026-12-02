@@ -68,7 +68,9 @@ test.describe('duplicate a container (U21)', () => {
 
     await page.getByRole('button', { name: 'Configure Until 1' }).click();
     await page.getByRole('button', { name: 'Duplicate container' }).click();
-    await expect(page.getByText('Duplicated Until 1.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Duplicated Until 1.'),
+    ).toBeVisible();
     // The copy lands clear of its row, often past the pane's edge, and is
     // panned into view: it is the panel's subject.
     await expect(page.getByRole('group', { name: /^Until 2 container/ })).toBeInViewport();
@@ -92,7 +94,9 @@ test.describe('duplicate a container (U21)', () => {
     // (`onlyRenderVisibleElements`) because a container that appears is panned
     // into view — the canvas's current subject is never left culled.
     await page.keyboard.press('Meta+d');
-    await expect(page.getByText('Duplicated Until 2.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Duplicated Until 2.'),
+    ).toBeVisible();
     await expect(page.getByRole('group', { name: /^Until 3 container/ })).toBeInViewport();
 
     await page.getByRole('button', { name: 'Save version' }).click();

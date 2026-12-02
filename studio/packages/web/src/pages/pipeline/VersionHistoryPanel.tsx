@@ -23,6 +23,7 @@ import { When } from '../../lib/When';
 import { RowMoreMenu, type RowMenuOrigin } from '../../lib/RowMoreMenu';
 import { InlineNameForm } from '../../lib/form/InlineNameForm';
 import { pipelinePath } from '../author/pipelinePath';
+import { Status } from '../../shell/announcer';
 
 interface VersionHistoryProps {
   entries: VersionEntry[];
@@ -300,10 +301,10 @@ function VersionList({
           )}
           {outcome?.version === e.version &&
             (outcome.ok ? (
-              <p role="status" className="version-history-clone-status">
+              <Status className="version-history-clone-status">
                 Cloned as{' '}
                 <Link to={pipelinePath(outcome.pipeline.id)}>{outcome.pipeline.name}</Link>
-              </p>
+              </Status>
             ) : (
               <p role="alert" className="version-history-clone-status error">
                 {outcome.message}
@@ -416,7 +417,7 @@ export function VersionPreviewBar({
   // `restoring` alone (publishing moves a pointer and touches no editor state).
   const busy = restoring || publishing;
   return (
-    <div className="version-preview-bar" data-testid="version-preview-bar" role="status">
+    <div className="version-preview-bar" data-testid="version-preview-bar">
       <strong>Viewing v{version} — read-only</strong>
       {refusal !== null && <span className="version-preview-refusal">{refusal}</span>}
       <div className="form-actions">

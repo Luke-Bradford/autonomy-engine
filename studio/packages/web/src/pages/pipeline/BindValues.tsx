@@ -17,6 +17,7 @@ import {
   isDynamicBindText,
   type BindType,
 } from './inlineSource';
+import { Status } from '../../shell/announcer';
 
 /**
  * #1600 OR41 C10c — the pieces a literal SQL statement and its `:name` bind
@@ -119,13 +120,13 @@ export function ImportFromStatement({
       >
         Import from statement
       </button>
-      <span className="page-hint" role="status">
+      <Status as="span" className="page-hint">
         {unbound.length > 0
           ? `Not bound: ${unbound.map((n) => `:${n}`).join(', ')}`
           : used.length > 0
             ? 'Every :name is bound'
             : 'No :name in the statement'}
-      </span>
+      </Status>
     </>
   );
 }

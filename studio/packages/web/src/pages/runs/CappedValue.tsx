@@ -3,6 +3,7 @@ import { useBusyAction } from '../../hooks/useBusyAction';
 import { surrogateSafeCut } from '@autonomy-studio/shared';
 import { downloadTextFile } from '../../api/download';
 import { jsonText, MAX_INLINE_OUTPUT_CHARS } from './format';
+import { Status } from '../../shell/announcer';
 
 /**
  * #869 — the cap on serialized output characters kept in the DOM.
@@ -178,13 +179,13 @@ export function CappedValue({
         </div>
       )}
       {copyFailed !== null && (
-        <p className="page-hint" role="status">
+        <Status className="page-hint">
           {copyFailed
             ? truncated
               ? 'Could not copy — show all, then select and copy.'
               : 'Could not copy — select the value and copy it.'
             : 'Copied the full value.'}
-        </p>
+        </Status>
       )}
     </>
   );

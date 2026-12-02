@@ -107,7 +107,7 @@ test.describe('#1600 C10a — Script on SQLite', () => {
         pane.getByRole('textbox', { name: 'Script blocks row 1 parameter 1 name', exact: true }),
       ).toHaveValue('inc');
       await expect(
-        pane.getByRole('status').filter({ hasText: 'Every :name is bound' }),
+        pane.locator('[data-status]:visible').filter({ hasText: 'Every :name is bound' }),
       ).toHaveCount(1);
       // Authored, not only seeded: the bind value becomes an expression.
       await pane
@@ -222,7 +222,9 @@ test.describe('#1600 C10b-1 — Script on PostgreSQL', () => {
     // C10b-2a, C10c — Out is authored in the block's parameter table: Import
     // adds the CALL's unbound :total, and its Direction is set to Out.
     await pane.getByRole('tab', { name: 'Script', exact: true }).click();
-    await expect(pane.getByRole('status').filter({ hasText: 'Not bound: :total' })).toHaveCount(1);
+    await expect(
+      pane.locator('[data-status]:visible').filter({ hasText: 'Not bound: :total' }),
+    ).toHaveCount(1);
     await pane.getByRole('button', { name: 'Import from statement' }).click();
     await expect(
       pane.getByRole('textbox', { name: 'Script blocks row 1 parameter 2 name', exact: true }),

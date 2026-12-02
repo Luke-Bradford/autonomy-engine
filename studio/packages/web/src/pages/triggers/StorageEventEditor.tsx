@@ -7,6 +7,7 @@ import { FieldError } from '../../lib/form/FieldError';
 import { RequiredMark } from '../../lib/form/RequiredMark';
 import { editorFields, type FieldSlots } from './editorFields';
 import { isWatchable, type StorageEventFormState } from './storageEventForm';
+import { Status } from '../../shell/announcer';
 
 /**
  * #1408 OR17 — the storage-event watch: the connection and folder to watch,
@@ -73,15 +74,13 @@ export function StorageEventEditor({
       </LabelledControl>
       <FieldError {...f.errorProps('connectionId')} />
       {connections.error !== null && (
-        <p className="page-hint" role="status">
-          Could not load connections: {connections.error}
-        </p>
+        <Status className="page-hint">Could not load connections: {connections.error}</Status>
       )}
       {connections.data !== null && watchable.length === 0 && (
-        <p className="page-hint" role="status">
+        <Status className="page-hint">
           There is no file system, S3 or Azure Blob connection yet. Add one on the Connections page
           first.
-        </p>
+        </Status>
       )}
 
       <LabelledControl

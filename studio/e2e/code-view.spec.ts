@@ -115,7 +115,7 @@ test.describe('#1573 the Code view', () => {
     expectOpenedAs(shown, stored);
     // And applying it unchanged is no edit.
     await column.getByRole('button', { name: 'Apply' }).click();
-    await expect(column.getByRole('status')).toHaveText(
+    await expect(column.locator('[data-status]:visible')).toHaveText(
       'Nothing to apply: the JSON matches the canvas.',
     );
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
@@ -125,7 +125,9 @@ test.describe('#1573 the Code view', () => {
     await expect(ifCard).toContainText(CONDITION.slice(2, -1));
     await codeArea(page).fill((await codeArea(page).inputValue()).replace(CONDITION, EDITED));
     await column.getByRole('button', { name: 'Apply' }).click();
-    await expect(column.getByRole('status')).toHaveText('Applied to the canvas. Undo reverts it.');
+    await expect(column.locator('[data-status]:visible')).toHaveText(
+      'Applied to the canvas. Undo reverts it.',
+    );
     await expect(ifCard).toContainText(EDITED.slice(2, -1));
     // One Undo puts it back, on the canvas and in the JSON that follows it.
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -188,7 +190,7 @@ test.describe('#1573 the Code view', () => {
     const apply = column.getByRole('button', { name: 'Apply' });
     await expect(apply).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(column.getByRole('status')).toHaveText(
+    await expect(column.locator('[data-status]:visible')).toHaveText(
       'Nothing to apply: the JSON matches the canvas.',
     );
 

@@ -59,7 +59,9 @@ test.describe('U5 activities toolbox', () => {
     await expect(toolbox(page).getByRole('button', { name: 'Write file' })).toHaveCount(0);
 
     await toolbox(page).getByRole('searchbox', { name: 'Filter activities' }).fill('zzzz');
-    await expect(toolbox(page).getByRole('status')).toContainText('No activities match');
+    await expect(toolbox(page).locator('[data-status]:visible')).toContainText(
+      'No activities match',
+    );
 
     await expectQuiet(page, problems);
   });

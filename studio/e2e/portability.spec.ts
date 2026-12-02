@@ -78,7 +78,7 @@ test.describe('#959 portability', () => {
     // …and now back in through the picker.
     await (await openImportDrawer(page)).getByLabel('Export file').setInputFiles(file as string);
 
-    const outcome = page.getByRole('status');
+    const outcome = page.locator('[data-status]:visible');
     await expect(outcome).toContainText(`Imported pipeline “${name}”`);
 
     // The import minted a NEW id — the same name now names two pipelines, which
@@ -136,7 +136,7 @@ test.describe('#959 portability', () => {
 
     await (await openImportDrawer(page)).getByLabel('Export file').setInputFiles(file as string);
 
-    const outcome = page.getByRole('status');
+    const outcome = page.locator('[data-status]:visible');
     await expect(outcome).toContainText('Imported 2 pipelines from one file.');
     await expect(outcome).toContainText(`Imported pipeline “${bound}”`);
     await expect(outcome).toContainText(`Imported pipeline “${plain}”`);
@@ -187,7 +187,7 @@ test.describe('#959 portability', () => {
       buffer: Buffer.from(JSON.stringify(envelope)),
     });
 
-    const outcome = page.getByRole('status');
+    const outcome = page.locator('[data-status]:visible');
     await expect(outcome).toContainText(`Imported pipeline “${name}”`);
     await expect(outcome).toContainText('Version 1 cannot run');
     await expect(outcome).toContainText("node 'load': config.mode");
@@ -261,7 +261,7 @@ test.describe('#959 portability', () => {
 
     await page.getByLabel('Export file').setInputFiles(file as string);
 
-    const outcome = page.getByRole('status');
+    const outcome = page.locator('[data-status]:visible');
     await expect(outcome).toContainText(`Imported connection “${name}”`);
     // The honesty surface: not "created", but "created and it cannot run yet".
     await expect(outcome).toContainText('needs its secret');
@@ -326,7 +326,7 @@ test.describe('#959 portability', () => {
       .getByLabel('Store it in', { exact: true })
       .selectOption({ label: `${destStore} (File system)` });
     await page.getByLabel('Export file').setInputFiles(file as string);
-    await expect(page.getByRole('status')).toContainText(`Imported dataset “${name}”`);
+    await expect(page.locator('[data-status]:visible')).toContainText(`Imported dataset “${name}”`);
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: destStore })).toHaveCount(1);
 

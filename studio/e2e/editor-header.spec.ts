@@ -107,7 +107,9 @@ test.describe('#1397 the editor header', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitem', { name: /^Arrange/ })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.getByText(/^Arranged \d+ activit/)).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText(/^Arranged \d+ activit/),
+    ).toBeVisible();
     await expect(page.getByRole('menu')).toHaveCount(0);
 
     // Arranging made the draft dirty, and Export says what it will leave out.

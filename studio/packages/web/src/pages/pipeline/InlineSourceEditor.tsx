@@ -42,6 +42,7 @@ import {
   statementBindNames,
   withImportedBindNames,
 } from './inlineSource';
+import { Status } from '../../shell/announcer';
 
 type Use = 'saved' | InlineDatasetKind;
 
@@ -190,9 +191,7 @@ export function InlineSourceEditor({
         <InlineRowsFields inline={inline} write={write} picker={picker} />
       )}
       {mismatch !== null && (
-        <p className="contract-advisory" role="status">
-          The inline source’s {mismatch}.
-        </p>
+        <Status className="contract-advisory">The inline source’s {mismatch}.</Status>
       )}
       {inline !== undefined && (
         <SourcePreview
