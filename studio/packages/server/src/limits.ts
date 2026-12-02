@@ -42,6 +42,21 @@ import { COPY_DEFAULT_BATCH_ROWS } from '@autonomy-studio/shared';
 export const COPY_BATCH_ROWS = COPY_DEFAULT_BATCH_ROWS;
 
 /**
+ * #1237 — the bytes of raw cell data a sqlite read gathers into ONE batch before
+ * it hands the batch on.
+ *
+ * `COPY_BATCH_ROWS` bounds a batch by rows, which says nothing about cells: the
+ * driver materialises every cell as it steps, so 100 rows of large `BLOB`s were
+ * 100 large buffers resident together. Once a batch holds this many bytes it
+ * ends, so a run of big cells is pulled one batch at a time instead. A SINGLE
+ * cell is still materialised whole by the driver — there is no bounded-cell read
+ * short of rewriting the operator's query (see `lookup-bounds.ts`) — so this
+ * caps the sum across a batch, not one cell. A row that alone exceeds it is
+ * still yielded, never dropped.
+ */
+export const SQLITE_BATCH_BYTES = 8 * 1024 * 1024;
+
+/**
  * #1140 — §9's copy budget: at most this many `copy` / `copy_files` activities
  * hold the executor's global adapter slots at once, so a few long copies cannot
  * starve every other activity. Further copies wait in their own queue and take
