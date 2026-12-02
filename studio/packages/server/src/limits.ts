@@ -81,6 +81,20 @@ export const COPY_CONCURRENCY = 2;
 export const SQLITE_BUSY_TIMEOUT_MS = 250;
 
 /**
+ * #1489 — how long the sqlite sink keeps retrying a `COMMIT` that meets a
+ * reader's shared lock, in milliseconds, and how long it sleeps between tries.
+ *
+ * The commit's own busy wait is synchronous (`SQLITE_BUSY_TIMEOUT_MS`), so a
+ * reader in this process, parked at an `await`, could never drain while it ran.
+ * The sink therefore tries once with no busy wait, and retries ASYNC, sleeping
+ * between tries so that reader gets its turns. A long read delays the commit
+ * rather than failing it; past this budget the commit fails `transient`, as a
+ * store held by another process does.
+ */
+export const SQLITE_COMMIT_RETRY_MS = 15_000;
+export const SQLITE_COMMIT_RETRY_PAUSE_MS = 5;
+
+/**
  * #1410 OR19 — how long the MAIN database (`db/client.ts`) waits on a lock held
  * by another connection before reporting `SQLITE_BUSY`, in milliseconds.
  *

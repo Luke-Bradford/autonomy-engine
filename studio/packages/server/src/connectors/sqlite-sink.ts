@@ -9,7 +9,11 @@ import {
   type CopyWriteMode,
   type DatasetKind,
 } from '@autonomy-studio/shared';
-import { SQLITE_BUSY_TIMEOUT_MS } from '../limits.js';
+import {
+  SQLITE_BUSY_TIMEOUT_MS,
+  SQLITE_COMMIT_RETRY_MS,
+  SQLITE_COMMIT_RETRY_PAUSE_MS,
+} from '../limits.js';
 import { KeyedQueue } from '../util/keyed-queue.js';
 import { DatasetIoError } from './dataset-io-error.js';
 import {
@@ -282,7 +286,7 @@ function certainlyNotNull(
  * store collide exactly the same way. Another PROCESS writing the store is still
  * met by the busy timeout and reported `transient`, unchanged. So is a streaming
  * READER of the store in this process: it holds a shared lock across its awaits,
- * and a commit that meets it can still fail the same way — #1489.
+ * and a commit that meets it waits for it to drain — #1489, `commitWhenReadersDrain`.
  */
 const storeWriteQueue = new KeyedQueue();
 
@@ -302,6 +306,37 @@ async function storeLockKey(dbPath: string): Promise<string> {
     return `${s.dev}:${s.ino}`;
   } catch {
     return dbPath;
+  }
+}
+
+/**
+ * #1489 — `COMMIT`, retried asynchronously while a reader holds the store.
+ *
+ * In rollback-journal mode the commit needs EXCLUSIVE, which a reader's SHARED
+ * lock blocks. A streaming reader in THIS process holds that lock across its
+ * between-batch awaits, and a synchronous busy wait here would freeze the event
+ * loop it needs to finish: the commit could only ever time out. So the busy wait
+ * is dropped to 0 for the commit, and a `SQLITE_BUSY` is retried with a sleep
+ * between tries, until `SQLITE_COMMIT_RETRY_MS`. A failed `COMMIT` leaves the
+ * transaction open, so a retry is sound (measured). Any other error, a cancel,
+ * or the budget running out throws; the caller rolls back.
+ */
+async function commitWhenReadersDrain(
+  db: Database.Database,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  db.pragma('busy_timeout = 0');
+  const deadline = Date.now() + SQLITE_COMMIT_RETRY_MS;
+  for (;;) {
+    try {
+      db.exec('commit');
+      return;
+    } catch (err) {
+      const busy = (err as { code?: unknown } | null)?.code === 'SQLITE_BUSY';
+      if (!busy || Date.now() >= deadline) throw err;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, SQLITE_COMMIT_RETRY_PAUSE_MS));
+    if (signal?.aborted) throw new DatasetIoError('cancelled', 'dataset write aborted');
   }
 }
 
@@ -524,8 +559,9 @@ function incompatibleRowReason(err: unknown): string | null {
  * `run/executor.ts`) — and can be cancelled while queued. A writer in ANOTHER process
  * still makes the loser get `SQLITE_BUSY` → `transient` → a retry from row 0.
  * `BEGIN IMMEDIATE` front-loads that contention so it is reported before any
- * work is done; it does NOT make the copy immune to a busy `COMMIT`, which is
- * measurable in rollback-journal mode (the default for an operator's database —
+ * work is done. A `COMMIT` blocked by a reader in this process is retried until
+ * the reader drains (#1489); the copy is still not immune to a busy `COMMIT`
+ * from another process's reader, which is measurable in rollback-journal mode (the default for an operator's database —
  * this sink deliberately does not mutate their `journal_mode`, which would be a
  * persistent side effect on someone else's file).
  *
@@ -750,7 +786,7 @@ export async function writeSqliteDatasetRows(
       // Permanent: a retry reads the same rows into the same store.
       const unverified = write.verifyBeforeCommit?.(rowsWritten) ?? null;
       if (unverified !== null) throw new DatasetIoError('permanent', unverified);
-      db.exec('commit');
+      await commitWhenReadersDrain(db, write.signal);
     } catch (err) {
       const failure = storeFailure(err, `the copy into '${target.table}' failed`);
       // Only NOW can the honest answer to "did anything land?" be given. A
