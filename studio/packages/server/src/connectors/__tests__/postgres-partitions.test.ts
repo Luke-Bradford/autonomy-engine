@@ -395,7 +395,8 @@ describe.skipIf(LIVE_HOST === undefined)('Dynamic range against a live postgres'
       {
         datasetKind: 'query',
         datasetConfig: {
-          sql: 'select ?AdfRangePartitionColumnName as k, name from c6f3_quoted where ?AdfDynamicRangePartitionCondition',
+          // The query exposes the partition column itself: planning reads min/max from it.
+          sql: 'select "OrderId", ?AdfRangePartitionColumnName as k, name from c6f3_quoted where ?AdfDynamicRangePartitionCondition',
         },
       },
     );
