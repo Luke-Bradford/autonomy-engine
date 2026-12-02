@@ -96,10 +96,17 @@ test('a pull over a version whose connection was deleted proceeds, and says what
   // ── the preview says it ────────────────────────────────────────────────────
   await page.goto('/#/manage/git');
   const incoming = page.getByRole('region', { name: 'Incoming', exact: true });
-  await incoming.getByRole('button', { name: 'Check for incoming' }).click();
+  const check = incoming.getByRole('button', { name: 'Check for incoming' });
+  await check.click();
+
+  /* The pull's completion signal: the button reads "Working…" (disabled) for the
+     whole check, and the readings — rows and their notes together — publish only
+     when it ends. Wait on that, not on the note's own timeout (#1809). */
+  await expect(check).toBeEnabled(SYNC_SETTLES);
+  await expect(incoming.getByLabel('Incoming changes')).toBeVisible();
 
   const row = incoming.getByRole('table').getByRole('row').filter({ hasText: pipelineName });
-  await expect(row).toContainText(CAVEAT, SYNC_SETTLES);
+  await expect(row).toContainText(CAVEAT);
 
   /* The same gate `workspace-git.spec.ts` holds, for the same reason: the
      database is shared, `withConfirm`-style acceptance below is blind, and a
@@ -111,7 +118,8 @@ test('a pull over a version whose connection was deleted proceeds, and says what
   await answerConfirm(page, 'accept');
 
   const outcome = incoming.locator('[data-status]:visible');
-  await expect(outcome).toContainText(CAVEAT, SYNC_SETTLES);
+  await expect(outcome).toBeVisible(SYNC_SETTLES);
+  await expect(outcome).toContainText(CAVEAT);
   await expect(incoming.getByRole('alert')).toHaveCount(0);
 
   await expectQuiet(page, problems);
