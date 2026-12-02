@@ -250,7 +250,7 @@ test.describe('#1600 C10b-1 — Script on PostgreSQL', () => {
       await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as { version: number; catalogVersion: number; nodes: Record<string, unknown>[] }[];
     const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-    expect(latest.catalogVersion).toBe(94); // #1406 OR15 S4c — mysql writes
+    expect(latest.catalogVersion).toBe(95); // #1788 OR41 C6f-3b — partitioned reads
     expect(latest.nodes.find((n) => n['id'] === 'script1')).toMatchObject({
       type: 'script',
       connectionId: pg,

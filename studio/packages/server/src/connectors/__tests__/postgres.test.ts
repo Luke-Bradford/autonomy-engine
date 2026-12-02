@@ -456,6 +456,19 @@ describe('describePostgresDatasetColumns (#1190 M10)', () => {
     expect(rec.ended).toBe(1);
   });
 
+  it('describes a Query carrying the partition hooks as one read whole (C6f-3b)', async () => {
+    const { rec, factory } = readerFactory({ fields: ['a'] });
+    await describePostgresDatasetColumns({
+      ...READ_BASE,
+      datasetKind: 'query',
+      datasetConfig: { sql: 'select a from t where ?AdfDynamicRangePartitionCondition' },
+      createClient: factory,
+    });
+    expect(rec.queries.find((q) => q.startsWith('SELECT * FROM ('))).toBe(
+      'SELECT * FROM (select a from t where (TRUE)) "__studio_src" LIMIT 0',
+    );
+  });
+
   it('returns duplicate result columns UNCOLLAPSED, as sqlite does', async () => {
     // Measured: postgres reports `select a, a` as ['a','a'] while the row object
     // carries `a` once. The collapse is `indexSourceColumns` in

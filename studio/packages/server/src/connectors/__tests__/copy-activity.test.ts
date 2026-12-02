@@ -2336,7 +2336,11 @@ describe('partitioned reads (#1600 OR41 C6f-3)', () => {
         yield [{ id: 0, name: 'z' }];
       },
       planPartitions: ({ partition }) => {
-        log.push(`plan ${partition.column} x${partition.degree}`);
+        log.push(
+          partition.kind === 'dynamicRange'
+            ? `plan ${partition.column ?? ''} x${partition.degree}`
+            : `plan ${partition.names.join(',')}`,
+        );
         if (over.fail !== undefined) return Promise.reject(over.fail);
         return Promise.resolve({
           partitions: 2,

@@ -10,6 +10,7 @@ import {
   copyInputSchema,
   copySkipIncompatibleIssue,
   copyVerifyConsistencyIssue,
+  partitionSourceAdvisory,
 } from './copy-config.js';
 import { formatZodIssues } from '../schemas/zod-issues.js';
 import { getActivity } from './registry.js';
@@ -646,9 +647,64 @@ describe('partitioned reads (C6f-3)', () => {
     expect(issues({ partitionOption: 'dynamicRange', partitionColumnName: 'id' })).toEqual([]);
   });
 
-  it('needs a partition column under Dynamic range', () => {
-    expect(issues({ partitionOption: 'dynamicRange' })).toEqual([
-      'partitionColumnName: Dynamic range needs a partition column',
+  it("reads the table's primary key when Dynamic range has no partition column (C6f-3b)", () => {
+    expect(issues({ partitionOption: 'dynamicRange' })).toEqual([]);
+  });
+
+  it('takes a date or timestamp bound as text, and refuses a bound that is neither (C6f-3b)', () => {
+    expect(
+      issues({
+        partitionOption: 'dynamicRange',
+        partitionColumnName: 'created',
+        partitionLowerBound: '2024-01-01',
+        partitionUpperBound: '2024-12-31 23:59:59',
+      }),
+    ).toEqual([]);
+    expect(
+      issues({
+        partitionOption: 'dynamicRange',
+        partitionLowerBound: true,
+      }).length,
+    ).toBe(1);
+  });
+
+  it('takes Physical partitions with or without declared names (C6f-3b)', () => {
+    expect(issues({ partitionOption: 'physicalPartitions' })).toEqual([]);
+    expect(
+      issues({
+        partitionOption: 'physicalPartitions',
+        partitionNames: ['orders_2023', 'orders_2024'],
+      }),
+    ).toEqual([]);
+    // Each partition is read at once, so a degree is Dynamic range's alone.
+    expect(issues({ partitionOption: 'physicalPartitions', parallelCopies: 2 })).toEqual([
+      'parallelCopies: a rows Copy reads with one reader unless Partition option is Dynamic range',
+    ]);
+  });
+
+  it('refuses names under another option, and a column or bound under Physical partitions (C6f-3b)', () => {
+    expect(issues({ partitionNames: ['a'] })).toEqual([
+      'partitionNames: partition names need Partition option Physical partitions',
+    ]);
+    expect(issues({ partitionOption: 'dynamicRange', partitionNames: ['a'] })).toEqual([
+      'partitionNames: partition names need Partition option Physical partitions',
+    ]);
+    expect(issues({ partitionOption: 'physicalPartitions', partitionColumnName: 'id' })).toEqual([
+      'partitionColumnName: a partition column needs Partition option Dynamic range',
+    ]);
+    expect(issues({ partitionOption: 'physicalPartitions', partitionUpperBound: 5 })).toEqual([
+      'partitionUpperBound: a partition bound needs Partition option Dynamic range',
+    ]);
+  });
+
+  it('keeps a partition name literal (C6f-3b)', () => {
+    expect(
+      issues({
+        partitionOption: 'physicalPartitions',
+        partitionNames: ['${pipeline().parameters.p}'],
+      }),
+    ).toEqual([
+      'partitionNames: a partition name stays literal, so a table name never comes from an expression',
     ]);
   });
 
@@ -699,6 +755,7 @@ describe('partitioned reads (C6f-3)', () => {
     const tab = (key: string) => entry.tabs?.find((t) => t.key === key)?.fields;
     expect(tab('source')?.slice(4)).toEqual([
       'partitionOption',
+      'partitionNames',
       'partitionColumnName',
       'partitionLowerBound',
       'partitionUpperBound',
@@ -714,6 +771,85 @@ describe('partitioned reads (C6f-3)', () => {
         { field: 'partitionOption', in: ['dynamicRange'] },
       ]);
     }
+    expect(entry.appliesWhen?.['partitionNames']).toEqual([
+      { field: 'partitionOption', in: ['physicalPartitions'] },
+    ]);
+    expect(entry.appliesWhen?.['parallelCopies']).toEqual([
+      { field: 'partitionOption', in: ['dynamicRange'] },
+    ]);
+  });
+});
+
+describe('partitionSourceAdvisory (C6f-3b)', () => {
+  const pg = (datasetKind: string, datasetConfig: Record<string, unknown> = {}) => ({
+    connectionKind: 'postgres',
+    datasetKind,
+    datasetConfig,
+  });
+
+  it('says nothing under None, or for a source not bound yet', () => {
+    expect(
+      partitionSourceAdvisory('none', {
+        connectionKind: 'sqlite',
+        datasetKind: 'table',
+        datasetConfig: {},
+      }),
+    ).toBeNull();
+    expect(
+      partitionSourceAdvisory('dynamicRange', {
+        connectionKind: undefined,
+        datasetKind: undefined,
+        datasetConfig: undefined,
+      }),
+    ).toBeNull();
+    expect(
+      partitionSourceAdvisory('dynamicRange', {
+        connectionKind: 'postgres',
+        datasetKind: undefined,
+        datasetConfig: undefined,
+      }),
+    ).toBeNull();
+  });
+
+  it('says nothing for a PostgreSQL table, whichever option', () => {
+    expect(partitionSourceAdvisory('dynamicRange', pg('table'))).toBeNull();
+    expect(partitionSourceAdvisory('physicalPartitions', pg('table'))).toBeNull();
+  });
+
+  it('warns on SQLite, a file format and another database', () => {
+    for (const connectionKind of ['sqlite', 'fs', 's3', 'mysql']) {
+      expect(
+        partitionSourceAdvisory('dynamicRange', {
+          connectionKind,
+          datasetKind: 'table',
+          datasetConfig: {},
+        }),
+      ).toMatch(/Dynamic range reads a PostgreSQL table or query; .* is read with one reader/);
+    }
+    expect(
+      partitionSourceAdvisory('physicalPartitions', {
+        connectionKind: 'sqlite',
+        datasetKind: 'table',
+        datasetConfig: {},
+      }),
+    ).toMatch(
+      /Physical partitions of table reads a PostgreSQL table; this SQLite is read with one reader/,
+    );
+  });
+
+  it('warns on a Query without the condition hook, and on Physical partitions of any Query', () => {
+    expect(
+      partitionSourceAdvisory('dynamicRange', pg('query', { sql: 'select * from t' })),
+    ).toMatch(/needs \?AdfDynamicRangePartitionCondition/);
+    expect(
+      partitionSourceAdvisory(
+        'dynamicRange',
+        pg('query', { sql: 'select * from t where ?AdfDynamicRangePartitionCondition' }),
+      ),
+    ).toBeNull();
+    expect(partitionSourceAdvisory('physicalPartitions', pg('query', { sql: 'select 1' }))).toMatch(
+      /a Query source is read with one reader/,
+    );
   });
 });
 

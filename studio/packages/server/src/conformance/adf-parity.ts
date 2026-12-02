@@ -158,7 +158,8 @@ export const ADF_PARITY: readonly ParityActivity[] = [
       {
         property: 'parallelCopies, source partitionOption',
         status: 'supported',
-        studio: 'Degree of copy parallelism, Partition option: Dynamic range',
+        studio:
+          'Degree of copy parallelism, Partition option: Dynamic range (integer, date and time columns, the primary key by default, a Query hook) and Physical partitions of table',
         tests: [`${SERVER}/connectors/__tests__/postgres-partitions.test.ts`],
       },
       {
