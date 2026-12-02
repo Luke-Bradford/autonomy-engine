@@ -348,9 +348,11 @@ test.describe('copy/paste on the canvas (U21)', () => {
     await openInApp(page, targetId, ['z', 'a']);
     await dockPaste(page).click();
     await expect(
-      page.getByText(
-        'Not pasted: the copied activities read from a, which was not copied. Copy it too.',
-      ),
+      page
+        .getByTestId('editor-status-strip')
+        .getByText(
+          'Not pasted: the copied activities read from a, which was not copied. Copy it too.',
+        ),
     ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(2);
 
@@ -369,7 +371,9 @@ test.describe('copy/paste on the canvas (U21)', () => {
     // #1477 OR29 — Paste lives in the dock's header, where an operator
     // discovers the gesture exists at all whatever is selected.
     await dockPaste(page).click();
-    await expect(page.getByText('Nothing has been copied yet.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Nothing has been copied yet.'),
+    ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(1);
 
     await expectQuiet(page, problems);
