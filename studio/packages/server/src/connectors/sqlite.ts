@@ -15,6 +15,7 @@ import {
   type DatasetKind,
   type SqlParameterValue,
 } from '@autonomy-studio/shared';
+import { rawCellBytes } from './lookup-bounds.js';
 import { COPY_BATCH_ROWS, SQLITE_BATCH_BYTES, SQLITE_BUSY_TIMEOUT_MS } from '../limits.js';
 // #1196 — the store leaf and the sink, lifted out so `copy-sink.ts` can reach
 // the writer without importing this adapter back. Re-exported below, so every
@@ -416,20 +417,6 @@ function sqliteTableMetadata(cfg: z.infer<typeof sqliteConnectionConfigSchema>):
       }
     },
   };
-}
-
-/**
- * #1237 — a lower bound on the bytes a row's cells hold, read from fields
- * (`byteLength`, `.length`) without copying. Only the two unbounded kinds count.
- */
-function rawCellBytes(row: Record<string, unknown>): number {
-  let bytes = 0;
-  for (const key of Object.keys(row)) {
-    const v = row[key];
-    if (typeof v === 'string') bytes += v.length;
-    else if (v instanceof Uint8Array) bytes += v.byteLength;
-  }
-  return bytes;
 }
 
 /**

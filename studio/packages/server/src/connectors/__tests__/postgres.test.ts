@@ -661,6 +661,29 @@ describe('readPostgresDatasetBatches (#1190 M10)', () => {
     expect(rec.queries.filter((q) => q.startsWith('FETCH'))).toHaveLength(1);
   });
 
+  it('fetches fewer rows once a batch holds more than batchBytes, then recovers (#1237)', async () => {
+    const big = (a: number) => ({ a, b: Buffer.alloc(600) });
+    const { rec, factory } = readerFactory({
+      fetches: [[big(1), big(2), big(3), big(4)], [big(5), big(6)], [big(7)], [{ a: 8 }]],
+    });
+    await drain(
+      readPostgresDatasetBatches({
+        ...READ_BASE,
+        createClient: factory,
+        batchRows: 4,
+        batchBytes: 1000,
+      }),
+    );
+    // 4 rows of 600 B overshoot 1000 B, so the next FETCH halves; 2 rows still
+    // overshoot, so it halves again; a 1-row batch of 600 B fits, so it doubles back.
+    expect(rec.queries.filter((q) => q.startsWith('FETCH'))).toEqual([
+      'FETCH FORWARD 4 FROM "__studio_copy"',
+      'FETCH FORWARD 2 FROM "__studio_copy"',
+      'FETCH FORWARD 1 FROM "__studio_copy"',
+      'FETCH FORWARD 2 FROM "__studio_copy"',
+    ]);
+  });
+
   it('yields nothing for an empty source, and still closes cleanly', async () => {
     const { rec, factory } = readerFactory({ fetches: [[]] });
     expect(

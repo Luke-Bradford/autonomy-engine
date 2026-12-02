@@ -48,7 +48,9 @@ export const COPY_BATCH_ROWS = COPY_DEFAULT_BATCH_ROWS;
  * `COPY_BATCH_ROWS` bounds a batch by rows, which says nothing about cells: the
  * driver materialises every cell as it steps, so 100 rows of large `BLOB`s were
  * 100 large buffers resident together. Once a batch holds this many bytes it
- * ends, so a run of big cells is pulled one batch at a time instead. A SINGLE
+ * ends, so a run of big cells is pulled one batch at a time instead. Postgres
+ * cannot end a FETCH early, so its reader halves the next FETCH's row count after
+ * a batch over this budget and doubles it back once under. A SINGLE
  * cell is still materialised whole by the driver — there is no bounded-cell read
  * short of rewriting the operator's query (see `lookup-bounds.ts`) — so this
  * caps the sum across a batch, not one cell. A row that alone exceeds it is

@@ -15,7 +15,8 @@ import {
 } from '@autonomy-studio/shared';
 import type { ActivityContext, ActivityEvent, ConnectorAdapter, ResolvedDataset } from './types.js';
 import { failed } from './activity-events.js';
-import { COPY_BATCH_ROWS } from '../limits.js';
+import { rawCellBytes } from './lookup-bounds.js';
+import { COPY_BATCH_ROWS, SQLITE_BATCH_BYTES } from '../limits.js';
 import { DatasetIoError } from './dataset-io-error.js';
 import { runCopyActivity } from './copy.js';
 import { runLookupActivity } from './lookup.js';
@@ -527,6 +528,11 @@ async function* readCursorBatches(
 ): AsyncIterable<readonly Record<string, unknown>[]> {
   const statement = statementOf();
   const batchRows = read.batchRows ?? COPY_BATCH_ROWS;
+  const batchBytes = read.batchBytes ?? SQLITE_BATCH_BYTES;
+  // #1237 — pg buffers every row of a FETCH, so the one lever on a run of large
+  // cells is how many a FETCH asks for: halved after a batch over budget,
+  // doubled back (up to batchRows) after one under it.
+  let fetchRows = batchRows;
   if (read.signal?.aborted) throw new DatasetIoError('cancelled', 'dataset read aborted');
 
   // The bound one FETCH has without a query timeout. Read before the session
@@ -606,7 +612,7 @@ async function* readCursorBatches(
       let rows: Record<string, unknown>[];
       try {
         const fetched = await inFlight(() =>
-          client.query(`FETCH FORWARD ${String(batchRows)} FROM ${CURSOR_NAME}`),
+          client.query(`FETCH FORWARD ${String(fetchRows)} FROM ${CURSOR_NAME}`),
         );
         rows = fetched.rows;
       } catch (err) {
@@ -617,7 +623,13 @@ async function* readCursorBatches(
       }
       if (rows.length === 0) return;
       yield rows;
-      if (rows.length < batchRows) return;
+      if (rows.length < fetchRows) return;
+      let bytes = 0;
+      for (const row of rows) bytes += rawCellBytes(row);
+      fetchRows =
+        bytes > batchBytes
+          ? Math.max(1, Math.floor(fetchRows / 2))
+          : Math.min(batchRows, fetchRows * 2);
     }
   } finally {
     // ROLLBACK, never COMMIT: the transaction is read-only, so there is nothing
@@ -1030,6 +1042,8 @@ export interface PostgresDatasetRead {
   readonly datasetConfig: Record<string, unknown>;
   readonly createClient: PostgresClientFactory;
   readonly batchRows?: number;
+  /** #1237 — raw cell bytes a batch should stay under; the next FETCH shrinks past it. Defaults to `SQLITE_BATCH_BYTES`. */
+  readonly batchBytes?: number;
   readonly signal?: AbortSignal;
   /** #1800 — how a CancelRequest is sent; the real one unless a test supplies it. */
   readonly sendCancel?: PostgresCancelSender;
