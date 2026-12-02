@@ -298,6 +298,8 @@ export function PipelineCanvas({
      next run actually STARTS, so a finished run's outcome is still on the cards
      while the next one's params are being typed. */
   const [editorRun, setEditorRun] = useState<EditorRun | null>(null);
+  // #1431 — why the editor run's stream failed, for the status strip.
+  const [runStreamError, setRunStreamError] = useState<string | null>(null);
   /* U21 — the clipboard's own line, not `saveMsg`: a copy is not a save
      outcome, and folding them would let a paste erase the sentence that
      says whether the last save landed.
@@ -1789,6 +1791,7 @@ export function PipelineCanvas({
                 // `status`, so a failed Export or Archive — chosen from a menu that
                 // has closed by the time it fails — is still announced.
                 { key: 'action', text: actionMsg, role: 'status' },
+                { key: 'run-stream', text: runStreamError },
                 {
                   key: 'run',
                   text: runStarted?.text ?? null,
@@ -2106,7 +2109,7 @@ export function PipelineCanvas({
            badge and the panel's list read the same attribution. */
           <SubjectIssuesContext.Provider value={bySubject}>
             {/* #1395 OR4 — the editor's run, over the canvas and in the dock. */}
-            <EditorRunProvider run={editorRun}>
+            <EditorRunProvider run={editorRun} store={store} onStreamError={setRunStreamError}>
               <div
                 ref={canvasGridRef}
                 className={dockRight ? 'canvas-grid canvas-grid--dock-right' : 'canvas-grid'}

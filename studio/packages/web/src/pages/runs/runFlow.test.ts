@@ -16,6 +16,8 @@ import {
   runFlowNodes,
   runNodeFacts,
   runNodeOverlay,
+  boxesChangedSince,
+  boxFingerprints,
   type RunDoc,
   type RunNodeData,
   type RunNodeMeasure,
@@ -1084,5 +1086,58 @@ describe('#1600 C0e — an inactive container on the run graph', () => {
       tone: containerStatusTone('skipped', projectedRun.state.status),
       description: 'Loads the files',
     });
+  });
+});
+
+/* #1431 — the overlay is keyed by id, but an id is not an identity: the editor
+   mints `http_request_1` again after a delete, and an edited box is no longer
+   what the run measured. */
+describe('boxesChangedSince', () => {
+  it('names nothing while the draft is the run’s doc', () => {
+    expect(boxesChangedSince(boxFingerprints(DOC), { ...DOC, nodes: [...DOC.nodes] }).size).toBe(0);
+  });
+
+  it('names a box deleted since, and one re-minted under the same id with another config', () => {
+    const draft: RunDoc = {
+      ...DOC,
+      nodes: [
+        { id: 'a', type: 'http_request', position: { x: 0, y: 0 }, config: { url: 'https://x' } },
+        DOC.nodes[1]!,
+      ],
+    };
+    expect([...boxesChangedSince(boxFingerprints(DOC), draft)].sort()).toEqual(['a', 'c']);
+  });
+
+  it('ignores a move and an equal config in another key order', () => {
+    const run: RunDoc = {
+      ...DOC,
+      nodes: [
+        { id: 'a', type: 'copy', position: { x: 0, y: 0 }, config: { p: 1, q: { y: 1, z: 2 } } },
+      ],
+    };
+    const draft: RunDoc = {
+      ...DOC,
+      nodes: [
+        { id: 'a', type: 'copy', position: { x: 90, y: 9 }, config: { q: { z: 2, y: 1 }, p: 1 } },
+      ],
+    };
+    expect(boxesChangedSince(boxFingerprints(run), draft).size).toBe(0);
+  });
+
+  it('names a container whose settings changed, not one whose children did', () => {
+    const run: RunDoc = {
+      ...CONTAINER_DOC,
+      containers: [{ id: 'stg', kind: 'foreach', children: ['a'], items: '${params.l}' }],
+    };
+    const moreChildren: RunDoc = {
+      ...run,
+      containers: [{ id: 'stg', kind: 'foreach', children: ['a', 'b'], items: '${params.l}' }],
+    };
+    const edited: RunDoc = {
+      ...run,
+      containers: [{ id: 'stg', kind: 'foreach', children: ['a'], items: '${params.m}' }],
+    };
+    expect(boxesChangedSince(boxFingerprints(run), moreChildren).size).toBe(0);
+    expect([...boxesChangedSince(boxFingerprints(run), edited)]).toEqual(['stg']);
   });
 });
