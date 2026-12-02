@@ -53,7 +53,6 @@ export function EditorRunProvider({
   const runId = run?.runId ?? null;
   const baseline = useMemo(
     () => (runId === null ? null : boxFingerprints(store.getState())),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per run, never per edit
     [runId, store],
   );
   const value = useMemo(
