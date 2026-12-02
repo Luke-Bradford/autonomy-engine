@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../../db/client.js';
-import { SecretDecryptionError, decrypt, encrypt, resolveMasterKey } from '../../secrets/secrets.js';
+import {
+  SecretDecryptionError,
+  decrypt,
+  encrypt,
+  resolveMasterKey,
+} from '../../secrets/secrets.js';
 import { createBackup, restoreNow } from '../backup.js';
 
 /**
@@ -14,9 +19,11 @@ import { createBackup, restoreNow } from '../backup.js';
 function readCiphertext(dbPath: string): string {
   const db = new Database(dbPath, { readonly: true });
   try {
-    return (db.prepare('SELECT ciphertext FROM secrets WHERE id = ?').get('s1') as {
-      ciphertext: string;
-    }).ciphertext;
+    return (
+      db.prepare('SELECT ciphertext FROM secrets WHERE id = ?').get('s1') as {
+        ciphertext: string;
+      }
+    ).ciphertext;
   } finally {
     db.close();
   }

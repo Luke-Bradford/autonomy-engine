@@ -183,12 +183,12 @@ In the image: `docker compose run --rm studio node dist/backup/cli.js list`.
 
 ### What a backup holds, and what it leaves out
 
-| Item                                                       | In the backup?          | Why                                                                              |
-| ---------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------- |
-| Pipelines, connections, triggers, run history, settings    | Yes                     | They are all in the SQLite database.                                             |
-| Connection secrets                                         | Yes, as ciphertext      | They are rows in the database.                                                   |
-| `master.key` (or `AUTONOMY_MASTER_KEY`)                    | **No**                  | Kept apart on purpose: one stolen file must not give both secrets and their key. |
-| Workspace git clones (under the data dir)                  | No                      | They are clones of a remote, so they can be cloned again.                        |
+| Item                                                    | In the backup?     | Why                                                                              |
+| ------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------- |
+| Pipelines, connections, triggers, run history, settings | Yes                | They are all in the SQLite database.                                             |
+| Connection secrets                                      | Yes, as ciphertext | They are rows in the database.                                                   |
+| `master.key` (or `AUTONOMY_MASTER_KEY`)                 | **No**             | Kept apart on purpose: one stolen file must not give both secrets and their key. |
+| Workspace git clones (under the data dir)               | No                 | They are clones of a remote, so they can be cloned again.                        |
 
 Anything in a clone that was never pushed to its remote is lost with the
 clone, so push before you rely on it. After a restore, reconnect the
