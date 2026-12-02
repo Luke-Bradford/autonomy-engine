@@ -1,7 +1,6 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { StoreApi } from 'zustand';
-import { useStore } from 'zustand';
 import type { RunStatus } from '@autonomy-studio/shared';
 import { NodeActivityPanel } from '../runs/NodeActivityPanel';
 import { boxesChangedSince, boxFingerprints, runNodeOverlay, type RunDoc } from '../runs/runFlow';
@@ -16,6 +15,7 @@ import {
 import { useRunProjection } from '../runs/useRunProjection';
 import { useRunStream } from '../runs/useRunStream';
 import { activityLabels } from './activityLabel';
+import { useCanvasGraph } from './canvasSelectors';
 import type { CanvasState } from './canvasStore';
 import { EditorRunContext, type EditorRun, type EditorRunView } from './editorRunContext';
 
@@ -47,8 +47,7 @@ export function EditorRunProvider({
   children: ReactNode;
 }) {
   const [view, setView] = useState<EditorRunView | null>(null);
-  const nodes = useStore(store, (s) => s.nodes);
-  const containers = useStore(store, (s) => s.containers);
+  const { nodes, containers } = useCanvasGraph(store);
   /* The draft as it stood when THIS run began — what the run's boxes are. */
   const runId = run?.runId ?? null;
   const baseline = useMemo(
