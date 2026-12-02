@@ -44,11 +44,13 @@ import { queryTimeoutSecondsOf, startQueryClock } from './query-timeout.js';
 // about reaching a server lives one module down, where the sink writer can also
 // reach it without importing this file back (see `postgres-session.ts`).
 import {
+  armPostgresCancel,
   clientOptionsFor,
   defaultClientFactory,
   DEFAULT_POSTGRES_PORT,
   notAPostgresKind,
   openSession,
+  postgresCancelTargetOf,
   resolveRelationName,
   resolveStoreIdentity,
   POSTGRES_DATASET_KINDS,
@@ -56,6 +58,7 @@ import {
   QUERY_CANCELED,
   readFailure,
   statementTimeoutMsOf,
+  type PostgresCancelSender,
   type PostgresClient,
   type PostgresClientFactory,
   type PostgresQueryResult,
@@ -542,16 +545,35 @@ async function* readCursorBatches(
   // the query timeout.
   const clock = startQueryClock(queryTimeoutSecondsOf(read.datasetKind, read.datasetConfig));
   let inTransaction = false;
+  // #1800 — an abort cancels the statement in flight on the server, so a Cancel
+  // or an activity timeout does not wait out the Statement timeout. The 57014
+  // that follows is our own, read as `cancelled` (a transient one would be
+  // retried, and would hide an activity timeout).
+  const cancelTarget = conn.success ? postgresCancelTargetOf(conn.data) : undefined;
+  const inFlight = async <T>(run: () => Promise<T>): Promise<T> => {
+    const disarm =
+      read.signal === undefined || cancelTarget === undefined
+        ? undefined
+        : armPostgresCancel(client, cancelTarget, read.signal, read.sendCancel);
+    try {
+      return await run();
+    } catch (err) {
+      if (read.signal?.aborted && (err as { code?: unknown } | null)?.code === QUERY_CANCELED) {
+        throw new DatasetIoError('cancelled', 'dataset read aborted');
+      }
+      throw err;
+    } finally {
+      disarm?.();
+    }
+  };
   try {
     try {
       for (const sql of begin) {
         await client.query(sql);
         inTransaction = true;
       }
-      await runBound(
-        client,
-        `DECLARE ${CURSOR_NAME} NO SCROLL CURSOR FOR ${statement.sql}`,
-        statement,
+      await inFlight(() =>
+        runBound(client, `DECLARE ${CURSOR_NAME} NO SCROLL CURSOR FOR ${statement.sql}`, statement),
       );
     } catch (err) {
       throw readFailure(err, 'the source statement could not be opened for reading', read.secret);
@@ -583,8 +605,8 @@ async function* readCursorBatches(
 
       let rows: Record<string, unknown>[];
       try {
-        const fetched = await client.query(
-          `FETCH FORWARD ${String(batchRows)} FROM ${CURSOR_NAME}`,
+        const fetched = await inFlight(() =>
+          client.query(`FETCH FORWARD ${String(batchRows)} FROM ${CURSOR_NAME}`),
         );
         rows = fetched.rows;
       } catch (err) {
@@ -1009,6 +1031,8 @@ export interface PostgresDatasetRead {
   readonly createClient: PostgresClientFactory;
   readonly batchRows?: number;
   readonly signal?: AbortSignal;
+  /** #1800 — how a CancelRequest is sent; the real one unless a test supplies it. */
+  readonly sendCancel?: PostgresCancelSender;
 }
 
 /**
