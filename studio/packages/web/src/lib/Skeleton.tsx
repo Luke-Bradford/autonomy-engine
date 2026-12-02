@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { Status } from '../shell/announcer';
 
 /** What is loading, which decides the bars drawn in its place. */
 export type SkeletonShape = 'page' | 'table' | 'list' | 'canvas';
@@ -19,9 +20,9 @@ const BARS: Record<SkeletonShape, number> = { page: 4, table: 6, list: 4, canvas
 export function Skeleton({ label, shape }: { label: string; shape: SkeletonShape }) {
   const labelId = useId();
   return (
-    <div
+    <Status
+      as="div"
       className={`skeleton skeleton--${shape}`}
-      role="status"
       aria-busy="true"
       aria-labelledby={labelId}
     >
@@ -33,6 +34,6 @@ export function Skeleton({ label, shape }: { label: string; shape: SkeletonShape
           <div key={i} className="skeleton__bar" />
         ))}
       </div>
-    </div>
+    </Status>
   );
 }

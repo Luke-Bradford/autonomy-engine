@@ -120,7 +120,7 @@ test.describe('#1221 — lookup-node authoring', () => {
 
     // No half-bound advisory: a source-only binding is COMPLETE for this
     // activity, so nothing is pending and the panel must not claim otherwise.
-    await expect(properties(page).getByRole('status')).toHaveCount(0);
+    await expect(properties(page).locator('[data-status]:visible')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');

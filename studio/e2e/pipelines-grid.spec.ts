@@ -525,7 +525,7 @@ test('#1569 slice 7 — the row opens the editor; ⋯ triggers it now, opens its
   const drawer = page.getByRole('dialog', { name: `Trigger now — ${name}` });
   await expect(drawer.getByText('v1 · latest')).toBeVisible();
   await drawer.getByRole('button', { name: 'Start run' }).click();
-  const notice = drawer.getByRole('status');
+  const notice = drawer.locator('[data-status]:visible');
   await expect(notice).toHaveText('Started v1 · Open run');
   const runHref = await notice.getByRole('link', { name: 'Open run' }).getAttribute('href');
   expect(runHref).toMatch(/^#\/monitor\/runs\/[^/]+$/);

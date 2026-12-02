@@ -8,6 +8,7 @@ import { useGuardedLoad } from '../hooks/useGuardedLoad';
 import { useConfirm } from '../lib/confirm/useConfirm';
 import { Section } from '../lib/Section';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
+import { Status } from '../shell/announcer';
 
 /** The question Remove asks, then everything it takes — the route's own scope. */
 export const REMOVE_DEMO_QUESTION =
@@ -151,11 +152,7 @@ export function DemoPanel({
             The demo is loaded. <Link to="/author/pipelines">Open the demo pipelines</Link>
           </p>
         ))}
-      {acting !== null && (
-        <p className="notice" role="status">
-          {acting}
-        </p>
-      )}
+      {acting !== null && <Status className="notice">{acting}</Status>}
       {actionError !== null && (
         <p role="alert" className="error">
           {actionError}

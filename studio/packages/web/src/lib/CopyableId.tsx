@@ -3,6 +3,7 @@ import { CopyRegular } from '@fluentui/react-icons';
 import { Link } from 'react-router';
 import { useBusyAction } from '../hooks/useBusyAction';
 import { shortId } from './ids';
+import { Status } from '../shell/announcer';
 
 /**
  * #1392 — an id shown SHORT, with the whole id one click away.
@@ -78,9 +79,9 @@ export function CopyableId({
           <CopyRegular aria-hidden="true" />
         </button>
       )}
-      <span role="status" className="copyable-id__status">
+      <Status as="span" className="copyable-id__status">
         {result === 'copied' ? 'Copied' : result === 'failed' ? 'Could not copy' : ''}
-      </span>
+      </Status>
     </span>
   );
 }

@@ -44,7 +44,9 @@ test.describe('starter templates on an empty canvas (#1413)', () => {
     await expect(focused).toHaveCount(1);
     await expect(focused).toContainText('Get metadata');
     await expect(
-      page.getByRole('status').filter({ hasText: 'Added Load every CSV in a folder into a table' }),
+      page
+        .locator('[data-status]:visible')
+        .filter({ hasText: 'Added Load every CSV in a folder into a table' }),
     ).toHaveText('Added Load every CSV in a folder into a table: 3 activities and 1 container.');
     // Three activities and the ForEach box around the Copy — all fitted in view.
     await expect(canvasNodes(page)).toHaveCount(4);

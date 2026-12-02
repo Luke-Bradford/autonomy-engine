@@ -21,6 +21,7 @@ import { warningCountLabel } from './issueContext';
 import { PROBLEMS_WIDTH_VAR, ProblemsSplitter } from './ProblemsSplitter';
 import { PropertyPanel } from './PropertyPanel';
 import { uiStore } from '../../stores/uiStore';
+import { Status } from '../../shell/announcer';
 
 /**
  * #852 / #844 — U7's property dock: its header strip (the name, the Problems
@@ -242,11 +243,11 @@ export function PropertyDock({
         `display: none` region announces nothing. Always mounted,
         because a live region is announced only if it already
         exists when its content changes. */}
-        <span className="visually-hidden" role="status">
+        <Status as="span" className="visually-hidden">
           {issues.length > 0
             ? `${String(issues.length)} validation issue(s) — fix these to save.`
             : ''}
-        </span>
+        </Status>
       </div>
       {/* HIDDEN, not unmounted, when collapsed: the panel holds drafts
       (an unapplied config form, a half-typed param) that closing

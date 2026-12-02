@@ -75,6 +75,7 @@ import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { OneLine } from '../lib/OneLine';
 import { Skeleton } from '../lib/Skeleton';
+import { Status } from '../shell/announcer';
 
 // #1600 C2b — Inline rows live in a Copy activity, not as a saved dataset.
 const KINDS = SAVED_DATASET_KINDS;
@@ -1021,15 +1022,13 @@ function DatasetForm({
                   not there yet, the path is outside the roots — not a failure of
                   the form, so it does not take the page's `alert` slot. */}
                 {sheets !== null && sheets.signature === sheetSignature && !sheets.result.ok && (
-                  <p role="status" className="probe-failed">
-                    {sheets.result.error}
-                  </p>
+                  <Status className="probe-failed">{sheets.result.error}</Status>
                 )}
                 {freshSheets !== null && freshSheets.filter((n) => n !== '').length === 0 && (
-                  <p role="status" className="page-hint">
+                  <Status className="page-hint">
                     This workbook reports no named sheets — choose the sheet by position with Sheet
                     number instead.
-                  </p>
+                  </Status>
                 )}
               </>
             )

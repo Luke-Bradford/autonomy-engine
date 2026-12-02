@@ -683,10 +683,9 @@ describe('route tree', () => {
       { initialEntries: ['/'] },
     );
     render(<RouterProvider router={router} />);
-    expect(await page().findByRole('status', { name: 'Loading page…' })).toHaveAttribute(
-      'aria-busy',
-      'true',
-    );
+    // #1249 — in the shell the skeleton is plain text; the shell's one region
+    // announces it.
+    expect(await page().findByLabelText('Loading page…')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('renders a not-found page for an unknown path, and stays on it', async () => {

@@ -197,7 +197,7 @@ test('a workspace connects to a repo, commits itself, imports it back, and disco
     .fill('studio: first commit from the UI');
   await page.getByRole('button', { name: 'Commit' }).click();
 
-  const note = page.getByRole('status');
+  const note = page.locator('[data-status]:visible');
   await expect(note).toContainText('Committed');
   await expect(note).toContainText('studio/local/work');
   // A real sha, read back off the page — seven hex characters, not a placeholder.
@@ -273,7 +273,10 @@ test('a workspace connects to a repo, commits itself, imports it back, and disco
   expect(confirmed).toContain('re-read now');
 
   // An all-unchanged import is a SUCCESS, and must not be phrased as a failure.
-  await expect(incoming.getByRole('status')).toContainText('Nothing to import', SYNC_SETTLES);
+  await expect(incoming.locator('[data-status]:visible')).toContainText(
+    'Nothing to import',
+    SYNC_SETTLES,
+  );
 
   // The import base moved even so: a real sha, where an em-dash stood before.
   await expect(fact(page, 'Imported from')).toHaveText(/^[0-9a-f]{7}$/);
@@ -663,7 +666,7 @@ test('a workspace connects to a repo, commits itself, imports it back, and disco
     .getByRole('textbox', { name: 'Message', exact: true })
     .fill('studio: commit the imported pipeline');
   await page.getByRole('button', { name: 'Commit' }).click();
-  await expect(page.getByRole('status')).toContainText('Committed');
+  await expect(page.locator('[data-status]:visible')).toContainText('Committed');
   await openExistingCanvas(page, publishName);
   await expect(gitPart).toHaveText(/ · in sync\./, SYNC_SETTLES);
   await expect(gitPart).toHaveAttribute('data-tone', 'neutral');

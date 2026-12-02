@@ -65,6 +65,7 @@ import {
   modeFields,
   triggerChecks,
 } from './triggerFormState';
+import { Status } from '../../shell/announcer';
 
 export function TriggerForm({
   form,
@@ -561,7 +562,7 @@ export function TriggerForm({
         <FieldError id={bindingErrorId} message={validation.errorFor(bindingKey(form))} />
 
         {advice && activePipeline && (
-          <p className="page-hint" role="status">
+          <Status className="page-hint">
             {advice.text}
             {/* The way OUT is offered only by the state that needs one. Rendered
               unconditionally it told a DB-only workspace to publish — which this
@@ -581,7 +582,7 @@ export function TriggerForm({
                 and use the Version history panel to publish.
               </>
             )}
-          </p>
+          </Status>
         )}
       </Section>
 

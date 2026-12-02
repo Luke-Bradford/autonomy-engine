@@ -103,7 +103,9 @@ test.describe('#907 an archived pipeline cannot be saved, and says so', () => {
     );
     await (await editorMenuItem(page, /^Archive/)).click();
     await answerConfirm(page, 'accept');
-    await expect(page.getByRole('status').filter({ hasText: 'Could not archive' })).toBeVisible();
+    await expect(
+      page.locator('[data-status]:visible').filter({ hasText: 'Could not archive' }),
+    ).toBeVisible();
     await expect(banner).toHaveCount(0);
     await page.unroute(archiveRoute);
 

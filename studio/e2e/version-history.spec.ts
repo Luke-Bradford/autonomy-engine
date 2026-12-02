@@ -916,7 +916,7 @@ test.describe('clone a version as a new pipeline', () => {
     await name.fill(cloneName);
     await page.getByRole('button', { name: 'Clone', exact: true }).click();
 
-    const link = page.getByRole('status').getByRole('link', { name: cloneName });
+    const link = page.locator('[data-status]:visible').getByRole('link', { name: cloneName });
     await expect(link).toBeVisible();
     const cloneId = decodeURIComponent((await link.getAttribute('href'))!.split('/').pop()!);
     expect(cloneId).not.toBe(pipelineId);

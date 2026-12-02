@@ -10,6 +10,7 @@ import { Skeleton } from '../../lib/Skeleton';
 import { useVirtualRows, type VirtualRows } from '../../lib/useVirtualRows';
 import { VirtualPad } from '../../lib/VirtualPad';
 import { gappedRows } from '../../lib/gappedRows';
+import { Status } from '../../shell/announcer';
 
 /** When, Who, What happened. */
 const AUDIT_COLUMNS = 3;
@@ -86,7 +87,7 @@ export function AuditPage() {
         <button type="button" onClick={refresh} disabled={busy && !stalled}>
           Refresh audit log
         </button>
-        <span role="status">{stalled ? PAGE_STALLED_LABEL : ''}</span>
+        <Status as="span">{stalled ? PAGE_STALLED_LABEL : ''}</Status>
       </PageHeader>
 
       <p className="page-hint">
@@ -115,10 +116,10 @@ export function AuditPage() {
           is the newer fact, and it is the one that says the screen is not
           current. */}
       {items !== null && items.length === 0 && error === null && (
-        <p role="status" className="notice">
+        <Status className="notice">
           Nothing has happened to this workspace yet. Connecting a repository, archiving a pipeline
           or applying an import records an entry here.
-        </p>
+        </Status>
       )}
 
       {items !== null && items.length > 0 && (

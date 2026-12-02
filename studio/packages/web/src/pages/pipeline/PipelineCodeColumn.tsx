@@ -11,6 +11,7 @@ import type { createCanvasStore } from './canvasStore';
 import { codeFileName, codeSourceOf, codeViewIssues, versionCodeText } from './pipelineCode';
 import { PipelineCodeDiff } from './PipelineCodeDiff';
 import { downloadTextFile } from '../../api/download';
+import { Status } from '../../shell/announcer';
 
 /** Where line `n` (1-based) starts and ends in `text`. */
 function lineRange(text: string, n: number): [number, number] {
@@ -320,9 +321,7 @@ export function PipelineCodeColumn({
           Download
         </button>
       </div>
-      <p role="status" className="pipeline-code__status">
-        {status}
-      </p>
+      <Status className="pipeline-code__status">{status}</Status>
     </section>
   );
 }

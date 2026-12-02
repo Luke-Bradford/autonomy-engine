@@ -26,6 +26,7 @@ import { PageHeader } from '../../lib/PageHeader';
 import { Section } from '../../lib/Section';
 import { FORM_SECTION_HINTS } from '../../lib/form/sectionHints';
 import { pageHelpId } from '../../lib/pageHelpId';
+import { Status } from '../../shell/announcer';
 
 /**
  * #917 — Monitor → AI activity: what the connected AIs are doing, and how much
@@ -161,10 +162,10 @@ function ProviderQuota({ entry, now }: { entry: ProviderQuotaReading; now: numbe
           open", the opposite of "unknown". */}
       {reading.kind === 'unreadable' && (
         <>
-          <p role="status" className="notice quota-unreadable">
+          <Status className="notice quota-unreadable">
             <strong>{label} quota unreadable.</strong>{' '}
             {quotaUnavailableText(provider, reading.reason)}
-          </p>
+          </Status>
           {/* #987 — the provider 429s most of the time, so without this the panel
               said UNREADABLE most of the time while a real number had been read
               minutes earlier. Shown with its AGE and never in place of the
@@ -406,11 +407,7 @@ function ActivityPanel({ snapshot }: { snapshot: AiActivitySnapshot }) {
         </dd>
       </dl>
 
-      {nothing && (
-        <p role="status" className="notice">
-          No AI or agent activity in this window.
-        </p>
-      )}
+      {nothing && <Status className="notice">No AI or agent activity in this window.</Status>}
 
       {!noMeteredActivity && (
         <>

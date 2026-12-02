@@ -39,6 +39,7 @@ import { pageHelpId } from '../lib/pageHelpId';
 import { LabelledControl } from '../lib/LabelledControl';
 import { OneLine } from '../lib/OneLine';
 import { Skeleton } from '../lib/Skeleton';
+import { Status } from '../shell/announcer';
 
 /** `id === null` means creating; otherwise this form REPLACES that secret's
  *  value (#1061). The `id: string | null` discriminator is the shape
@@ -190,7 +191,7 @@ export function SecretsPage() {
             : `Could not load secrets: ${listError.message}`}
         </p>
       )}
-      <span role="status">{stalled ? PAGE_STALLED_LABEL : ''}</span>
+      <Status as="span">{stalled ? PAGE_STALLED_LABEL : ''}</Status>
 
       {/* #1396 — the list and the form side by side; the form is a column, not
           an overlay, so the row actions stay reachable while it is open. */}

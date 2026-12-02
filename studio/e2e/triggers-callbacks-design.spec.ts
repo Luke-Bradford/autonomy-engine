@@ -128,7 +128,7 @@ for (const { density, theme } of DESIGN_RUNS) {
     await page.goto('/#/manage/triggers');
     await page.getByRole('heading', { name: 'Triggers' }).waitFor();
     await chooseRowAction(page, 'Provision webhook secret', `s6t-hook-${stamp}`);
-    const reveal = page.getByRole('status').filter({ hasText: 'Webhook secret for' });
+    const reveal = page.locator('.secret-reveal').filter({ hasText: 'Webhook secret for' });
     await expect(reveal).toBeVisible();
     const s = await styles(page, ['.secret-reveal'], CARD);
     expect(s['.secret-reveal']).toMatchObject({
