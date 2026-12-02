@@ -30,6 +30,26 @@ describe('createRateLimiter', () => {
   });
 });
 
+describe('the saved-connection probe route is rate-limited', () => {
+  it('answers 429 busy with Retry-After once the owner passes the limit', async () => {
+    const { app } = await buildTestAppWithContext();
+    try {
+      const probe = () =>
+        app.inject({ method: 'POST', url: '/api/connections/conn_none/test', payload: {} });
+      // An unknown id is a 404, but each call still spends budget first.
+      for (let i = 0; i < STORE_PROBE_RATE_LIMIT.max; i += 1) {
+        expect((await probe()).statusCode).toBe(404);
+      }
+      const refused = await probe();
+      expect(refused.statusCode).toBe(429);
+      expect(refused.json()).toMatchObject({ error: 'busy' });
+      expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 describe('store probe routes are rate-limited', () => {
   it('answers 429 busy with Retry-After once the owner passes the limit', async () => {
     const { app, tmpDir } = await buildTestAppWithContext();

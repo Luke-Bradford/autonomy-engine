@@ -397,6 +397,15 @@ describe('describeWorkspaceEvent (#1075)', () => {
         ok: true,
         by: 'local',
       },
+      'connection.probed': {
+        type: 'connection.probed',
+        kind: 'postgres',
+        connectionId: null,
+        connectionName: null,
+        destinationKeys: ['host'],
+        ok: true,
+        by: 'local',
+      },
     };
 
     const variants = WorkspaceEventSchema.options.map((option) => option.shape.type.value);
