@@ -256,7 +256,9 @@ export async function fluentRootReady(page: Page): Promise<void> {
       message: `Fluent never emitted ${CANVAS_TOKEN} on ${FLUENT_ROOT}`,
     })
     .not.toBe('');
-  await expect(page.getByRole('status', { name: 'Loading page…' })).toHaveCount(0, {
+  await expect(
+    page.locator('[data-status][aria-busy="true"]').filter({ hasText: 'Loading page…' }),
+  ).toHaveCount(0, {
     timeout: PAGE_LOADS.timeout,
   });
 }

@@ -424,7 +424,7 @@ export function TriggersPage() {
       )}
 
       {webhookSecret && (
-        <div role="status" className="secret-reveal">
+        <div className="secret-reveal">
           <p>
             Webhook secret for <strong>{webhookSecret.triggerName}</strong> — copy it now, it is
             shown only once:

@@ -6,6 +6,7 @@ import { describeCallbackBody, parkedDocNode, waitKey } from './externalWaits';
 import { JsonEditor } from '../../lib/form/JsonEditor';
 import { notValidJson } from '../../lib/json/jsonText';
 import { When } from '../../lib/When';
+import { Status } from '../../shell/announcer';
 
 /**
  * #900 — the run monitor's pending inbound callbacks.
@@ -294,7 +295,7 @@ export function PendingCallbacks({
                      target, so a link would navigate somewhere useless, and it
                      would leak the token to any external navigation through the
                      Referer header. */
-                  <div role="status" className="secret-reveal">
+                  <div className="secret-reveal">
                     <p>
                       <code>POST</code> to this path to resume the run. Anyone holding it can
                       complete this wait, so treat it as a secret — it is not an identifier.
@@ -394,7 +395,7 @@ export function PendingCallbacks({
                      remount this component — normally the wait is gone before this
                      could render. Says the send SUCCEEDED, which is otherwise
                      indistinguishable from a click that did nothing. */
-                  <p role="status">Completed — waiting for the run to catch up.</p>
+                  <Status>Completed — waiting for the run to catch up.</Status>
                 )}
               </li>
             );

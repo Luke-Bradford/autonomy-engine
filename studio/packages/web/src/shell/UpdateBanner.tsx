@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { UpdateStatus } from '@autonomy-studio/shared';
 import { getUpdateStatus } from '../api/version';
+import { Status } from '../shell/announcer';
 
 /**
  * Announces a newer release. Phase 1 only TELLS — applying it is phase 2, so this
@@ -22,7 +23,7 @@ export function UpdateBanner(): React.JSX.Element | null {
 
   if (!status?.updateAvailable || status.latest === null) return null;
   return (
-    <div className="update-banner" role="status">
+    <Status as="div" className="update-banner">
       Version <strong>{status.latest.version}</strong> is available (running{' '}
       {status.current.version}
       ).{' '}
@@ -33,6 +34,6 @@ export function UpdateBanner(): React.JSX.Element | null {
       >
         Release notes
       </a>
-    </div>
+    </Status>
   );
 }

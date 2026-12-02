@@ -40,6 +40,7 @@ import {
   type ScriptBlockParams,
 } from './scriptBlocks';
 import { useRowMoves } from './useRowMoves';
+import { Status } from '../../shell/announcer';
 
 const DIRECTION_LABELS: Record<ScriptParameterDirection, string> = {
   in: 'In',
@@ -110,9 +111,9 @@ export function ScriptBlocksEditor({
           Add block
         </button>
         {full && (
-          <span className="page-hint" role="status">
+          <Status as="span" className="page-hint">
             {`A script holds at most ${String(SCRIPT_MAX_BLOCKS)} blocks`}
-          </span>
+          </Status>
         )}
       </Toolbar>
       {rows.length === 0 && <p className="page-hint">No blocks.</p>}

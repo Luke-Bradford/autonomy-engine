@@ -17,6 +17,7 @@ import { NEW_CONTAINER_CONFIRM, newContainerQuestion } from './containerRules';
 import { useConfirm } from '../../lib/confirm/useConfirm';
 import { focusVisible } from '../../lib/focusVisible';
 import { uiStore } from '../../stores/uiStore';
+import { Status } from '../../shell/announcer';
 
 /** The Containers group's collapse key — not a catalog category, so it cannot collide with one. */
 const CONTAINERS_KEY = 'containers';
@@ -301,11 +302,11 @@ export function ActivityToolbox({ store, id }: { store: StoreApi<CanvasState>; i
           visual requirement and quietly fail the one it exists for. (Neither the
           unit nor the e2e test can see this difference; it is a correctness
           decision, not a tested one.) */}
-      <p className="activity-toolbox__empty" role="status">
+      <Status className="activity-toolbox__empty">
         {groups.length === 0 && containerEntries.length === 0
           ? `No activities match “${query.trim()}”.`
           : ''}
-      </p>
+      </Status>
 
       {groups.map((g) =>
         group(

@@ -165,7 +165,9 @@ for (const { density, theme } of DESIGN_RUNS) {
     await expect(
       page.getByText('Showing the busiest reporters only', { exact: false }),
     ).toBeVisible();
-    await expect(page.getByText('Codex quota unreadable.')).toBeVisible();
+    await expect(
+      page.locator('.quota-unreadable').getByText('Codex quota unreadable.'),
+    ).toBeVisible();
     await expect(page.getByText('treat it as out of date', { exact: false })).toBeVisible();
 
     const h = CONTROL_H[density as Density];

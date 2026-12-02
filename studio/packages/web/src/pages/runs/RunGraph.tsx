@@ -4,6 +4,7 @@ import { listDatasets } from '../../api/datasets';
 import { RunCanvas, type RunCanvasProps } from './RunCanvas';
 import type { NodeActivity } from './runSummary';
 import type { Overlay } from './useRunProjection';
+import { Status } from '../../shell/announcer';
 
 /**
  * U11 — the run's graph: the authored version drawn with the engine's own node
@@ -60,11 +61,7 @@ export function RunGraph({
         onOpenNode={onOpenNode}
         openableNodeIds={openableNodeIds}
       />
-      {!overlay.ready && (
-        <p className="page-hint" role="status">
-          {overlay.reason}
-        </p>
-      )}
+      {!overlay.ready && <Status className="page-hint">{overlay.reason}</Status>}
     </>
   );
 }

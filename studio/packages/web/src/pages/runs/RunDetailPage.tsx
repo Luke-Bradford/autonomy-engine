@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Status } from '../../shell/announcer';
 import { computeRunUsage, TERMINAL_RUN_ROW_STATUS } from '@autonomy-studio/shared';
 import type { PipelineVersion, RerunKind, Run, RunStatus } from '@autonomy-studio/shared';
 import { useNavigate } from 'react-router';
@@ -756,9 +757,9 @@ export function RunDetailPage({ runId }: { runId: string }) {
             ) : (
               <RunStatusPill status={status} waitingReason={waitingReason} />
             )}{' '}
-            <span className={`stream-phase stream-phase-${stream.phase}`} role="status">
+            <Status as="span" className={`stream-phase stream-phase-${stream.phase}`}>
               {phaseLabel(stream.phase)}
-            </span>
+            </Status>
           </>
         }
         endedAt={endedAt}

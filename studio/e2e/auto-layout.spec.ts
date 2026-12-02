@@ -59,7 +59,9 @@ test.describe('canvas auto-layout (U9)', () => {
     expect(second!.top).toBeCloseTo(first!.top, 0);
     expect(first!.right).toBeLessThan(second!.left);
 
-    await expect(page.getByText('Arranged 2 activities.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Arranged 2 activities.'),
+    ).toBeVisible();
 
     await expectQuiet(page, problems);
   });
@@ -109,13 +111,17 @@ test.describe('canvas auto-layout (U9)', () => {
     await viewportSettled(page);
 
     await (await editorMenuItem(page, /^Arrange/)).click();
-    await expect(page.getByText('Arranged 1 activity.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Arranged 1 activity.'),
+    ).toBeVisible();
     await viewportSettled(page);
 
     // The already-arranged case. `moveNodes` drops a no-op move silently, so
     // without the message this press is indistinguishable from a dead button.
     await (await editorMenuItem(page, /^Arrange/)).click();
-    await expect(page.getByText('Already arranged — nothing moved.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Already arranged — nothing moved.'),
+    ).toBeVisible();
     // And it recorded nothing: undo still has only the first press to give back.
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();

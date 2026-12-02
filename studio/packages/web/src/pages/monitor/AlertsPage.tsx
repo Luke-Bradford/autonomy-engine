@@ -8,6 +8,7 @@ import { PageHeader } from '../../lib/PageHeader';
 import { OneLine } from '../../lib/OneLine';
 import { Skeleton } from '../../lib/Skeleton';
 import { shortId } from '../../lib/ids';
+import { Status } from '../../shell/announcer';
 
 /**
  * #1402 OR11 — Monitor › Alerts: every alert sent, newest first, and whether
@@ -50,7 +51,7 @@ export function AlertsPage() {
         <button type="button" onClick={refresh} disabled={busy && !stalled}>
           Refresh alerts
         </button>
-        <span role="status">{stalled ? PAGE_STALLED_LABEL : ''}</span>
+        <Status as="span">{stalled ? PAGE_STALLED_LABEL : ''}</Status>
       </PageHeader>
 
       <p className="page-hint">
@@ -68,10 +69,10 @@ export function AlertsPage() {
       {loading && error === null && <Skeleton label="Loading alerts…" shape="table" />}
 
       {items !== null && items.length === 0 && error === null && (
-        <p role="status" className="notice">
+        <Status className="notice">
           No alerts have been sent. Add an alert rule through the API, and each send will be listed
           here.
-        </p>
+        </Status>
       )}
 
       {items !== null && items.length > 0 && (

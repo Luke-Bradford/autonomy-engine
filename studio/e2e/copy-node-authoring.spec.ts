@@ -91,7 +91,7 @@ test.describe('#1139 — copy-node authoring', () => {
     // Picking ONE end leaves the doc without the pair, and the panel says so
     // rather than letting the pick look saved.
     await pickConnection(page, 'Source connection', { id: srcConn });
-    await expect(properties(page).getByRole('status')).toContainText('not saved');
+    await expect(properties(page).locator('[data-status]:visible')).toContainText('not saved');
 
     await copyTab(page, 'Sink');
     await pickConnection(page, 'Sink connection', { id: sinkConn });
@@ -107,7 +107,7 @@ test.describe('#1139 — copy-node authoring', () => {
     await properties(page).getByRole('combobox', { name: 'Source dataset' }).selectOption(srcSet);
     await copyTab(page, 'Sink');
     await properties(page).getByRole('combobox', { name: 'Sink dataset' }).selectOption(sinkSet);
-    await expect(properties(page).getByRole('status')).toHaveCount(0);
+    await expect(properties(page).locator('[data-status]:visible')).toHaveCount(0);
 
     // The column mapping is a REQUIRED config field the operator fills — an empty
     // palette-dropped copy is refused at save (#1480). One row is enough here;

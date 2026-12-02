@@ -100,7 +100,7 @@ test.describe('#1477 activity connection pickers', () => {
     // Test connection on the UNSAVED form, through the draft probe.
     await form.getByRole('button', { name: 'Test connection' }).click();
     // A verdict, either way: the draft probe answered.
-    await expect(form.getByRole('status')).toHaveClass(/probe-(ok|failed)/);
+    await expect(form.locator('[data-status]:visible')).toHaveClass(/probe-(ok|failed)/);
 
     // The column sits inside the viewport beside the canvas, nothing scrolled.
     const placed = await column(page).evaluate((el) => {

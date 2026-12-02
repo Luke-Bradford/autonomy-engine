@@ -61,7 +61,7 @@ test('a global parameter commits to git, and exports and imports as a file', asy
 
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('studio: globals');
   await page.getByRole('button', { name: 'Commit' }).click();
-  await expect(page.getByRole('status')).toContainText('Committed');
+  await expect(page.locator('[data-status]:visible')).toContainText('Committed');
 
   // The committed bytes: the global's four fields and nothing else.
   const committed = execFileSync(

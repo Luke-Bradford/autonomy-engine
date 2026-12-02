@@ -25,6 +25,7 @@ import { ShellLabelContext, withLabel, type ShellLabelApi } from './shellLabel';
 import { MainPortalContext } from './mainPortal';
 import { PANE_MAX_WIDTH, PANE_MIN_WIDTH, PANE_RESIZE_STEP, uiStore } from '../stores/uiStore';
 import { UpdateBanner } from './UpdateBanner';
+import { AnnouncerProvider, AnnouncerRegion } from './announcer';
 import { Skeleton } from '../lib/Skeleton';
 
 /** The custom property the secondary pane takes its width from. */
@@ -121,48 +122,49 @@ export function AppShell() {
   const paneStyle = { [PANE_WIDTH_VAR]: `${paneWidth}px` } as CSSProperties;
 
   return (
-    <ShellLabelContext.Provider value={labelApi}>
-      <div className="app-shell" ref={shellRef} style={paneStyle}>
-        {/* The rail runs on the `uiStore` singleton too — which is what
+    <AnnouncerProvider>
+      <ShellLabelContext.Provider value={labelApi}>
+        <div className="app-shell" ref={shellRef} style={paneStyle}>
+          {/* The rail runs on the `uiStore` singleton too — which is what
           `App.test.tsx` asserts the theme provider shares. */}
-        <HubRail />
+          <HubRail />
 
-        {/* Mounted-but-`hidden` when collapsed, so the toggle's `aria-controls`
+          {/* Mounted-but-`hidden` when collapsed, so the toggle's `aria-controls`
           keeps naming an element that exists. `display: none` also takes it out
           of the grid, which is what reclaims its column. */}
-        {hasPane && (
-          <SecondaryPane
-            hub={hub!}
-            collapsed={paneCollapsed}
-            splitter={
-              paneShown && (
-                <PaneSplitter
-                  value={paneWidth}
-                  min={PANE_MIN_WIDTH}
-                  max={PANE_MAX_WIDTH}
-                  step={PANE_RESIZE_STEP}
-                  label="Resize navigation pane"
-                  className="pane-splitter"
-                  onPreview={previewPaneWidth}
-                  onCommit={setPaneWidth}
-                  controls={PANE_ELEMENT_ID}
-                />
-              )
-            }
-          />
-        )}
+          {hasPane && (
+            <SecondaryPane
+              hub={hub!}
+              collapsed={paneCollapsed}
+              splitter={
+                paneShown && (
+                  <PaneSplitter
+                    value={paneWidth}
+                    min={PANE_MIN_WIDTH}
+                    max={PANE_MAX_WIDTH}
+                    step={PANE_RESIZE_STEP}
+                    label="Resize navigation pane"
+                    className="pane-splitter"
+                    onPreview={previewPaneWidth}
+                    onCommit={setPaneWidth}
+                    controls={PANE_ELEMENT_ID}
+                  />
+                )
+              }
+            />
+          )}
 
-        <div className="workspace">
-          <CommandBar
-            crumbs={crumbs}
-            pane={
-              hasPane
-                ? { collapsed: paneCollapsed, onToggle: () => setPaneCollapsed(!paneCollapsed) }
-                : undefined
-            }
-          />
-          <UpdateBanner />
-          {/* #698 — the code-splitting boundary sits INSIDE `<main>`, not around
+          <div className="workspace">
+            <CommandBar
+              crumbs={crumbs}
+              pane={
+                hasPane
+                  ? { collapsed: paneCollapsed, onToggle: () => setPaneCollapsed(!paneCollapsed) }
+                  : undefined
+              }
+            />
+            <UpdateBanner />
+            {/* #698 — the code-splitting boundary sits INSIDE `<main>`, not around
             the shell. Two reasons. Rendered: the rail, command bar and pane stay
             painted while a lazy route's chunk loads, so only the workspace
             swaps — a shell that blanks entirely would be a worse experience
@@ -173,17 +175,19 @@ export function AppShell() {
             chunk that loads in milliseconds still flashes nothing, because the
             skeleton waits `--skeleton-delay` before it shows, and a slow one no
             longer leaves the workspace blank. */}
-          <main className="content">
-            <MainPortalContext.Provider value={mainPortal}>
-              <Suspense fallback={<Skeleton label="Loading page…" shape="page" />}>
-                <Outlet />
-              </Suspense>
-            </MainPortalContext.Provider>
-            {/* Last in `main`, so a popup mounted here paints over the page. */}
-            <div className="main-portal" ref={setMainPortal} />
-          </main>
+            <main className="content">
+              <MainPortalContext.Provider value={mainPortal}>
+                <Suspense fallback={<Skeleton label="Loading page…" shape="page" />}>
+                  <Outlet />
+                </Suspense>
+              </MainPortalContext.Provider>
+              {/* Last in `main`, so a popup mounted here paints over the page. */}
+              <div className="main-portal" ref={setMainPortal} />
+              <AnnouncerRegion />
+            </main>
+          </div>
         </div>
-      </div>
-    </ShellLabelContext.Provider>
+      </ShellLabelContext.Provider>
+    </AnnouncerProvider>
   );
 }

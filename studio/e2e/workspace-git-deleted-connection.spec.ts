@@ -110,7 +110,7 @@ test('a pull over a version whose connection was deleted proceeds, and says what
   await incoming.getByRole('button', { name: 'Import' }).click();
   await answerConfirm(page, 'accept');
 
-  const outcome = incoming.getByRole('status');
+  const outcome = incoming.locator('[data-status]:visible');
   await expect(outcome).toContainText(CAVEAT, SYNC_SETTLES);
   await expect(incoming.getByRole('alert')).toHaveCount(0);
 

@@ -232,7 +232,7 @@ test.describe('#1191 test connection', () => {
       .getByLabel(/^Allowed folders/)
       .fill('/tmp');
     await form(page).getByRole('button', { name: 'Test connection' }).click();
-    await expect(form(page).getByRole('status')).toHaveText('Connected.');
+    await expect(form(page).locator('[data-status]:visible')).toHaveText('Connected.');
 
     // Now a root that does not. Same button, same adapter, and the sentence is
     // the one `fs.testConnection` authors — nothing in the browser invented it.
@@ -241,10 +241,10 @@ test.describe('#1191 test connection', () => {
       .fill('/tmp/e2e-1191-definitely-not-here');
     // The previous verdict must be GONE the moment the draft changes under it:
     // a green result about a path since edited is a lie with a timestamp.
-    await expect(form(page).getByRole('status')).toHaveCount(0);
+    await expect(form(page).locator('[data-status]:visible')).toHaveCount(0);
 
     await form(page).getByRole('button', { name: 'Test connection' }).click();
-    await expect(form(page).getByRole('status')).toContainText(/not accessible/);
+    await expect(form(page).locator('[data-status]:visible')).toContainText(/not accessible/);
 
     // Testing is not saving. The row must not exist — the whole point of
     // probing a DRAFT is finding out before committing one.
@@ -282,7 +282,7 @@ test.describe('#1191 test connection', () => {
       .fill('definitely-not-a-real-binary');
 
     await form(page).getByRole('button', { name: 'Test connection' }).click();
-    const status = form(page).getByRole('status');
+    const status = form(page).locator('[data-status]:visible');
     await expect(status).toContainText(/not contacted until it runs/);
     await expect(status).not.toContainText('Connected.');
 

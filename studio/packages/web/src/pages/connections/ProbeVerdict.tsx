@@ -1,4 +1,5 @@
 import type { ConnectionProbeResult } from '@autonomy-studio/shared';
+import { Status } from '../../shell/announcer';
 
 /**
  * #1191 — a connection probe's verdict. `role="status"` (not `alert`): a passing
@@ -12,7 +13,7 @@ import type { ConnectionProbeResult } from '@autonomy-studio/shared';
  */
 export function ProbeVerdict({ result }: { result: ConnectionProbeResult }) {
   return (
-    <p role="status" className={result.ok ? 'probe-ok' : 'probe-failed'}>
+    <Status className={result.ok ? 'probe-ok' : 'probe-failed'}>
       {result.ok
         ? result.probed === 'liveness'
           ? 'Connected.'
@@ -22,6 +23,6 @@ export function ProbeVerdict({ result }: { result: ConnectionProbeResult }) {
             // means the settings parse and nothing more.
             'These settings are valid — this kind is not contacted until it runs.'
         : result.error}
-    </p>
+    </Status>
   );
 }

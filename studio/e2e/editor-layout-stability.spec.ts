@@ -106,7 +106,9 @@ test.describe('#1393 the editor does not shift when you edit', () => {
     // grow it back.
     await page.getByTestId('rf__node-a').click();
     await page.keyboard.press('Meta+c');
-    await expect(page.getByText('Copied 1 activity.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Copied 1 activity.'),
+    ).toBeVisible();
     await expectUnmoved(page, baseline, 'copy');
     await page.keyboard.press('Meta+v');
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
@@ -127,7 +129,7 @@ test.describe('#1393 the editor does not shift when you edit', () => {
     await expect(problemsToggle(page).locator('.count-badge').first()).toHaveText('1');
     await expect(boxes.save(page)).toBeDisabled();
     // Announced from the dock header, which stays shown when the list folds.
-    await expect(page.locator('.property-dock__header [role="status"]')).toHaveText(
+    await expect(page.locator('.property-dock__header [data-status]')).toHaveText(
       '1 validation issue(s) — fix these to save.',
     );
     // Save's description keeps the refusal reason beside the dirty note.
