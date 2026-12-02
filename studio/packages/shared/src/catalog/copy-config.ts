@@ -694,7 +694,7 @@ export function copyTableOptionIssue(config: Record<string, unknown>): string | 
  * value is text that may hold a `${}`, a dispatched one is what it resolved to.
  */
 /** A Dynamic range bound: a whole number, or a date or time as text (C6f-3b). */
-const partitionBoundSchema = z.union([z.number().int(), z.string().min(1)]);
+export const partitionBoundSchema = z.union([z.number().int(), z.string().min(1)]);
 
 const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bindValue: B) =>
   z
