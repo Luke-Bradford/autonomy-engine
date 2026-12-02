@@ -84,4 +84,30 @@ test.describe('#1396 the pipeline editor holds an unsaved draft', () => {
     await expect(prompt(page)).toBeHidden();
     await expectQuiet(page, problems);
   });
+  /* #1819 — the browser's Back is a POP, not a link click. */
+  test("the browser's Back asks, and Keep editing keeps the draft", async ({ page }) => {
+    const problems = collectPageProblems(page);
+    await page.goto('/#/author/pipelines');
+    const id = await openSeededCanvas(page, `e2e 1819 pop keep ${Date.now()}`, {
+      nodes: [{ id: 'a', type: 'http_request', position: { x: 0, y: 0 }, config: {} }],
+    });
+    await editRetries(page);
+
+    await page.goBack();
+    await expect(prompt(page)).toBeVisible();
+    expect(page.url()).toContain(encodeURIComponent(id));
+
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(prompt(page)).toBeHidden();
+    expect(page.url()).toContain(encodeURIComponent(id));
+    await expect(page.locator('.dirty-dot')).toHaveCSS('visibility', 'visible');
+    await expect(properties(page).getByRole('textbox', { name: 'Retries' })).toHaveValue('2');
+
+    // Back again, and this time Discard carries the Back on.
+    await page.goBack();
+    await expect(prompt(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(page.getByRole('heading', { name: 'Pipelines' })).toBeVisible();
+    await expectQuiet(page, problems);
+  });
 });
