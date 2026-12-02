@@ -424,6 +424,40 @@ describe('NodeActivityPanel — child runs', () => {
    * nothing on the row carries a child's status, and a `skipped` call node
    * (a container timeout via `abandonLiveChildren`) can hold one that is.
    */
+  it('caps a 200-child fan-out at 50 links and reveals the rest by keyboard', async () => {
+    const user = userEvent.setup();
+    const ids = Array.from({ length: 200 }, (_, i) => `run_c${i}`);
+    const panel = renderPanel(
+      row({ nodeId: 'a', status: 'success', attempts: 1, childRunIds: ids }),
+    );
+    const section = childSection(panel);
+    expect(within(section).getAllByRole('link')).toHaveLength(50);
+    expect(within(section).getAllByRole('listitem')).toHaveLength(50);
+    expect(within(section).queryByRole('link', { name: 'Child run run_c50' })).toBeNull();
+    const button = within(section).getByRole('button', { name: /Show all 200/ });
+    button.focus();
+    await user.keyboard('{Enter}');
+    const links = within(section).getAllByRole('link');
+    expect(links).toHaveLength(200);
+    expect(within(section).getAllByRole('listitem')).toHaveLength(200);
+    expect(within(section).queryByRole('button', { name: /Show all/ })).toBeNull();
+    for (const id of ids) {
+      expect(within(section).getByRole('link', { name: `Child run ${id}` })).toHaveAttribute(
+        'href',
+        `/monitor/runs/${id}`,
+      );
+    }
+  });
+
+  it('offers no Show all button at or under the cap', () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `run_c${i}`);
+    const panel = renderPanel(
+      row({ nodeId: 'a', status: 'success', attempts: 1, childRunIds: ids }),
+    );
+    expect(within(childSection(panel)).queryByRole('button', { name: /Show all/ })).toBeNull();
+    expect(within(childSection(panel)).getAllByRole('link')).toHaveLength(50);
+  });
+
   it('never claims a listed child is still running', () => {
     const panel = renderPanel(
       row({ nodeId: 'a', status: 'skipped', attempts: 1, childRunIds: ['run_c1'] }),
