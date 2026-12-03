@@ -3213,6 +3213,18 @@ export function validateDoc(doc: ValidatedDoc, options: ValidateDocOptions = {})
   }
   errors.push(...variableDeclarationErrors(doc.variables));
   errors.push(...pipelineOutputValueErrors(doc.outputs ?? []));
+  // #842 — a pipeline output is produced only by its `value`; a declared one with
+  // none is never produced. A warning, not a refusal: stored versions are
+  // immutable, so a newly refused doc could not be repaired in place.
+  if (options.advisories !== undefined) {
+    for (const o of doc.outputs ?? []) {
+      if (o.value === undefined) {
+        options.advisories.push(
+          `output '${o.name}' has no value, so no run records anything for it — add a value`,
+        );
+      }
+    }
+  }
   const outputsById = outputsByIdOf(doc.nodes, doc.containers ?? []);
   const secureOutputIds = secureOutputIdsOf(doc.nodes, doc.containers ?? []);
   // #567 — a `foreach`'s `items` is validated against the container ENDPOINT's real
