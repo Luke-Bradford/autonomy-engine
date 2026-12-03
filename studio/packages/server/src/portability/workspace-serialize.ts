@@ -35,11 +35,13 @@ import {
   getLatestPipelineVersion,
   listConnections,
   listDatasets,
+  listOwnedVersionIdentities,
+  listPipelineVersionsByIds,
   listOwnerGlobalParams,
-  listPipelineVersions,
   listPipelines,
   listTriggers,
 } from '../repo/index.js';
+import type { OwnedVersionIdentity } from '../repo/pipeline-versions.js';
 import type { Db } from '../repo/types.js';
 
 /**
@@ -229,17 +231,12 @@ export interface OwnerRefMaps {
 }
 
 function buildOwnerRefMaps(
-  db: Db,
-  pipelines: Pipeline[],
+  identities: OwnedVersionIdentity[],
   connections: Connection[],
   datasets: Dataset[],
 ): OwnerRefMaps {
   const versionResourceId = new Map<string, string>();
-  for (const pipeline of pipelines) {
-    for (const version of listPipelineVersions(db, pipeline.id)) {
-      versionResourceId.set(version.id, version.resourceId);
-    }
-  }
+  for (const row of identities) versionResourceId.set(row.versionId, row.versionResourceId);
   const connectionResourceId = new Map<string, string>();
   for (const connection of connections) {
     connectionResourceId.set(connection.id, connection.resourceId);
@@ -504,13 +501,13 @@ export interface OwnedVersionForm {
  * and stop reporting `update` for a version this workspace already holds.
  *
  * Scoped to the ids the caller asks for — in practice the handful the incoming
- * BRANCH names — rather than every version ever authored: the identity walk is
- * the same one `buildOwnerRefMaps` already does, but a content form per owned
+ * BRANCH names — rather than every version ever authored: the identity query is
+ * the one `buildOwnerRefMaps` already shares, but a content form per owned
  * version would make the cost of previewing grow with a workspace's whole
  * history, for rows no preview will look at. The apply keeps that cost lazy for
  * the same reason.
  *
- * Covers ARCHIVED pipelines' versions too (`listPipelines` is unfiltered), so a
+ * Covers ARCHIVED pipelines' versions too (the identity query is unfiltered), so a
  * version is judged against the row that owns it even when the serialize
  * snapshot omits that row.
  */
@@ -522,21 +519,26 @@ export function ownedVersionForms(
   const forms = new Map<string, OwnedVersionForm>();
   if (versionResourceIds.size === 0) return forms;
 
-  const pipelines = listPipelines(db, ownerId);
+  // One identity query serves the ref maps AND the pipeline lookup; the version
+  // DOCUMENTS are read only for the ids the caller names.
+  const identities = listOwnedVersionIdentities(db, ownerId);
   const maps = buildOwnerRefMaps(
-    db,
-    pipelines,
+    identities,
     listConnections(db, ownerId),
     listDatasets(db, ownerId),
   );
-  for (const pipeline of pipelines) {
-    for (const version of listPipelineVersions(db, pipeline.id)) {
-      if (!versionResourceIds.has(version.resourceId)) continue;
-      forms.set(version.resourceId, {
-        pipelineResourceId: pipeline.resourceId,
-        compare: (branch) => compareStoredVersion(version, branch, maps),
-      });
-    }
+  const pipelineRidByVersionId = new Map<string, string>();
+  const wantedIds: string[] = [];
+  for (const row of identities) {
+    if (!versionResourceIds.has(row.versionResourceId)) continue;
+    pipelineRidByVersionId.set(row.versionId, row.pipelineResourceId);
+    wantedIds.push(row.versionId);
+  }
+  for (const version of listPipelineVersionsByIds(db, wantedIds)) {
+    forms.set(version.resourceId, {
+      pipelineResourceId: pipelineRidByVersionId.get(version.id) as string,
+      compare: (branch) => compareStoredVersion(version, branch, maps),
+    });
   }
   return forms;
 }
@@ -813,16 +815,15 @@ export function serializeWorkspaceTolerant(
   );
   // Ref map over ALL pipelines (incl. archived) so a live ref to an archived
   // version still resolves (faithful; dangle-on-import is G7's concern).
-  const maps = buildOwnerRefMaps(db, allPipelines, connections, datasets);
+  const identities = listOwnedVersionIdentities(db, ownerId);
+  const maps = buildOwnerRefMaps(identities, connections, datasets);
 
   // Every version DB id that belongs to an archived pipeline — used to omit the
   // archived pipelines themselves and their dependent triggers.
+  const archivedPipelineIds = new Set(allPipelines.filter((p) => p.archived).map((p) => p.id));
   const archivedVersionIds = new Set<string>();
-  for (const pipeline of allPipelines) {
-    if (!pipeline.archived) continue;
-    for (const version of listPipelineVersions(db, pipeline.id)) {
-      archivedVersionIds.add(version.id);
-    }
+  for (const row of identities) {
+    if (archivedPipelineIds.has(row.pipelineId)) archivedVersionIds.add(row.versionId);
   }
 
   const livePipelines = allPipelines.filter((pipeline) => !pipeline.archived);

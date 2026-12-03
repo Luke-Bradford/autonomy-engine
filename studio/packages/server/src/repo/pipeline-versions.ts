@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, max } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, max } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   GlobalReadSchema,
@@ -15,7 +15,7 @@ import {
   summarizeIssueList,
   switchedOffNodeIds,
 } from '@autonomy-studio/shared';
-import { pipelineVersions } from '../db/schema.js';
+import { pipelines, pipelineVersions } from '../db/schema.js';
 import { listOwnerGlobalTypes } from './global-params.js';
 import { newId } from './ids.js';
 import { getPipeline, listPipelines, type CreateResourceOptions } from './pipelines.js';
@@ -503,11 +503,68 @@ export function getSavedPipelineVersion(
  * LATEST version per pipeline and omits archived pipelines entirely.
  */
 export function listVersionResourceIds(db: Db, ownerId: string): Set<string> {
-  const ids = new Set<string>();
-  for (const pipeline of listPipelines(db, ownerId)) {
-    for (const version of listPipelineVersions(db, pipeline.id)) ids.add(version.resourceId);
+  return new Set(listOwnedVersionIdentities(db, ownerId).map((row) => row.versionResourceId));
+}
+
+/** #1020 — one owned version's identity: its DB id and stable `resourceId`, and
+ * the same two for the pipeline that owns it. */
+export interface OwnedVersionIdentity {
+  versionId: string;
+  versionResourceId: string;
+  pipelineId: string;
+  pipelineResourceId: string;
+}
+
+/**
+ * #1020 — the identity of EVERY saved version `ownerId` owns, across all
+ * pipelines (archived included) in ONE join. `listPipelineVersions` is per
+ * pipeline, so every owner-wide view that only needs ids (the preview's ref
+ * maps, the trigger-binding domain, the branch's version lookup) used to walk
+ * pipeline by pipeline and parse every version's document just to read two
+ * columns. Debug versions are excluded, as `listPipelineVersions` excludes them.
+ * No document is read or parsed here.
+ */
+export function listOwnedVersionIdentities(db: Db, ownerId: string): OwnedVersionIdentity[] {
+  const rows = db
+    .select({
+      versionId: pipelineVersions.id,
+      versionResourceId: pipelineVersions.resourceId,
+      pipelineId: pipelines.id,
+      pipelineResourceId: pipelines.resourceId,
+    })
+    .from(pipelineVersions)
+    .innerJoin(pipelines, eq(pipelineVersions.pipelineId, pipelines.id))
+    .where(and(eq(pipelines.ownerId, ownerId), eq(pipelineVersions.debug, false)))
+    .all();
+  const identities: OwnedVersionIdentity[] = [];
+  for (const row of rows) {
+    // resource_id is nullable in SQL, Zod-enforced NOT NULL; a null row is one
+    // the per-pipeline walk would have refused to parse, so it is left out.
+    if (row.versionResourceId == null || row.pipelineResourceId == null) continue;
+    identities.push({
+      versionId: row.versionId,
+      versionResourceId: row.versionResourceId,
+      pipelineId: row.pipelineId,
+      pipelineResourceId: row.pipelineResourceId,
+    });
   }
-  return ids;
+  return identities;
+}
+
+/** #1020 — the full rows of the saved versions with these DB ids. The lazy half
+ * of `ownedVersionForms`: documents are read and parsed only for the ids asked
+ * for. The caller owns the scoping (its ids come from `listOwnedVersionIdentities`). */
+export function listPipelineVersionsByIds(
+  db: Db,
+  versionIds: readonly string[],
+): PipelineVersion[] {
+  if (versionIds.length === 0) return [];
+  const rows = db
+    .select()
+    .from(pipelineVersions)
+    .where(inArray(pipelineVersions.id, [...versionIds]))
+    .all();
+  return rows.map((row) => PipelineVersionSchema.parse(row));
 }
 
 /**
