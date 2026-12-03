@@ -2067,7 +2067,11 @@ describe('a duration number field (#1816)', () => {
   });
 
   it('reads D.HH:MM:SS or whole seconds back as seconds', () => {
-    expect(parseFieldInput(duration, '1.01:01:01')).toEqual({ ok: true, omit: false, value: 90_061 });
+    expect(parseFieldInput(duration, '1.01:01:01')).toEqual({
+      ok: true,
+      omit: false,
+      value: 90_061,
+    });
     expect(parseFieldInput(duration, '02:00:00')).toEqual({ ok: true, omit: false, value: 7200 });
     expect(parseFieldInput(duration, '45')).toEqual({ ok: true, omit: false, value: 45 });
     expect(parseFieldInput(duration, '')).toEqual({ ok: true, omit: true });

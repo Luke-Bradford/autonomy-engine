@@ -96,14 +96,10 @@ test.describe('#1600 C1q — an inline database source', () => {
     // A value the save would refuse is refused at the field, on blur, and kept on screen.
     await timeout.fill('0');
     await timeout.blur();
-    await expect(
-      pane.getByText('Enter a timeout above 0, or leave it blank'),
-    ).toBeVisible();
+    await expect(pane.getByText('Enter a timeout above 0, or leave it blank')).toBeVisible();
     await timeout.fill('90');
     await timeout.blur();
-    await expect(
-      pane.getByText('Enter a timeout above 0, or leave it blank'),
-    ).toHaveCount(0);
+    await expect(pane.getByText('Enter a timeout above 0, or leave it blank')).toHaveCount(0);
 
     // The canvas validates with the same `validateDoc` the server ran: nothing to report.
     await expect(problemsToggle(page)).not.toHaveText(/[1-9]/);
