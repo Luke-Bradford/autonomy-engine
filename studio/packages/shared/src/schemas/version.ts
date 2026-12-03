@@ -789,7 +789,12 @@
 // may be left empty (the primary key) and its bounds may be dates. A pre-C6f-3b
 // build refuses the new option at the config schema, so such a pipeline is
 // refused at import rather than read with one reader.
-export const CATALOG_VERSION = 95;
+// BUMP 95→96 for #830: an `agent_cli` connection may declare `outputFormat:
+// {format:'json-lines', answer:{type,path}}`, so an Agent task's `output` is the
+// answer text and structured mode reads its fence from it. A pre-830 build strips
+// the key and would run the connection with raw JSONL output, so such a connection
+// is refused at import rather than run with the wrong output.
+export const CATALOG_VERSION = 96;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
