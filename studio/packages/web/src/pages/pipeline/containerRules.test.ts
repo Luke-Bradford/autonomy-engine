@@ -109,6 +109,34 @@ describe('containerEditConsequence', () => {
   });
 
   /**
+   * #877 — the ticket's own case. `b` has no incident edge, so moving it into a
+   * container crosses no boundary and validates clean, yet it stops starting
+   * immediately and waits for the stage.
+   */
+  it('reports an edge-less node joining a container on a doc with authored edges (#877)', () => {
+    const wired: Edge = { id: 'e_a_stage', from: 'n_a', to: 'stage_1', on: 'success' };
+    const before: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_c'] }];
+    const next: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_c', 'n_b'] }];
+    const c = containerEditConsequence(doc({ containers: before, edges: [wired] }), next);
+    expect(c.newIssues).toEqual([]);
+    expect(c.routingChange?.movedIsolated).toEqual(['n_b']);
+  });
+
+  it('reports an edge-less node leaving a container on a doc with authored edges (#877)', () => {
+    const wired: Edge = { id: 'e_a_stage', from: 'n_a', to: 'stage_1', on: 'success' };
+    const before: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_b', 'n_c'] }];
+    const next: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_c'] }];
+    const c = containerEditConsequence(doc({ containers: before, edges: [wired] }), next);
+    expect(c.routingChange?.movedIsolated).toEqual(['n_b']);
+  });
+
+  it('says what a moved edge-less node now waits for (#877)', () => {
+    const msg = routingSentence({ from: null, to: null, movedIsolated: ['n_b'] });
+    expect(msg).toContain('no edges');
+    expect(msg).toContain('Saving mints');
+  });
+
+  /**
    * #840 case 1 — the edit that used to fire NOTHING. Both sides are
    * `partitioned`, so the old kind-only comparison saw no change; what actually
    * changed is that `n_c` left the stage's body, which under a loop or foreach is
