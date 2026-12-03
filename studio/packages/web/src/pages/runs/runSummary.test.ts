@@ -1152,6 +1152,28 @@ describe('deriveNodeActivity — a cancel settles the holds the reducer fails (#
       at,
     );
 
+  it('a parked re-check keeps its last not-ready reason and the times its alarm armed (#1746)', () => {
+    const [g] = deriveNodeActivity([
+      dispatched('g', 0, 100),
+      notReady('g', 150),
+      recheckScheduled('g', 160),
+    ]);
+    expect(g!.status).toBe('wait_pending');
+    expect(g!.waiting).toEqual({
+      reason: "'in/a.csv' does not exist yet",
+      nextCheckAt: 1,
+      giveUpAt: 2,
+    });
+    // The re-check that comes due is running, not parked: nothing is waited on.
+    const [due] = deriveNodeActivity([
+      dispatched('g', 0, 100),
+      notReady('g', 150),
+      recheckScheduled('g', 160),
+      envelope({ type: 'node.recheckDue', runId: 'r', nodeId: 'g', previousAttemptId: 'g#0' }, 300),
+    ]);
+    expect(due!.waiting).toBeUndefined();
+  });
+
   it('a held retry reads `failure` once the run is cancelled, keeping its error', () => {
     const [a] = deriveNodeActivity([
       dispatched('a', 0, 100),

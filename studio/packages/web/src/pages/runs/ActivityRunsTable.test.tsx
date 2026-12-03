@@ -40,6 +40,20 @@ function cellsOf(row: HTMLElement): Record<string, string> {
 }
 
 describe('#1484 M2 ActivityRunsTable', () => {
+  it('#1746 — a parked Wait until row shows its not-ready reason in the error column', () => {
+    show([
+      {
+        ...BASE,
+        status: 'wait_pending',
+        finishedAt: null,
+        durationMs: null,
+        waiting: { reason: "'in/a.csv' is 2 bytes, waiting for 4", nextCheckAt: 1, giveUpAt: 2 },
+      },
+    ]);
+    const cells = cellsOf(screen.getAllByRole('row')[1]!);
+    expect(cells['Error']).toBe("'in/a.csv' is 2 bytes, waiting for 4");
+  });
+
   it('lists every column, in order', () => {
     show([BASE]);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([

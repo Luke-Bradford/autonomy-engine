@@ -101,6 +101,7 @@ function attemptOf(e: EngineEvent): { nodeId: string; attemptId: string } | null
     case 'timer.waitScheduled':
     case 'externalWait.created':
     case 'node.notReady':
+    case 'node.recheckScheduled':
     case 'node.awaitingCallback':
       return { nodeId: e.nodeId, attemptId: e.attemptId };
     case 'call.started':
@@ -220,6 +221,7 @@ function emptyRow(
     error: null,
     skipReason: null,
     userProperties: null,
+    waiting: null,
   };
 }
 
@@ -228,6 +230,7 @@ function emptyRow(
  * "nothing timed it" is no duration, never a zero. */
 function settleRow(row: ProjectedActivityRun, status: NodeRunStatus, ts: number, timed: boolean) {
   row.status = status;
+  row.waiting = null;
   row.finishedAt = ts;
   row.durationMs =
     timed && row.startedAt !== null && ts >= row.startedAt ? ts - row.startedAt : null;
@@ -301,6 +304,14 @@ function fillDetail(
           code: null,
           connectionId: null,
         };
+      }
+      return;
+    case 'node.notReady':
+      row.waiting = { reason: e.reason, nextCheckAt: null, giveUpAt: null };
+      return;
+    case 'node.recheckScheduled':
+      if (row.waiting !== null) {
+        row.waiting = { ...row.waiting, nextCheckAt: e.nextCheckAt, giveUpAt: e.giveUpAt };
       }
       return;
     case 'node.failed':
@@ -497,6 +508,7 @@ export function projectActivityRuns(
       const next = state.nodes[e.nodeId]?.currentAttemptId;
       if (row !== undefined && open.has(row) && next !== undefined && next !== row.attemptId) {
         row.attemptId = next;
+        row.waiting = null;
         byAttempt.set(next, row);
       }
     }
@@ -708,6 +720,7 @@ export function projectActivityRunsFromLog(
     if (ref !== null && carried !== undefined && !byAttempt.has(ref.attemptId)) {
       rechecks.delete(ref.nodeId);
       carried.attemptId = ref.attemptId;
+      carried.waiting = null;
       byAttempt.set(ref.attemptId, carried);
     }
     let opened: ProjectedActivityRun | undefined;

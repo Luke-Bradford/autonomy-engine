@@ -251,6 +251,10 @@ export function NodeActivityPanel({
         {run?.skipWhy}
       </p>
 
+      {node.status === 'wait_pending' && node.waiting !== undefined && (
+        <WaitingNote waiting={node.waiting} />
+      )}
+
       {/* #918 / RS6 — ABOVE the duration and the outputs, because it is what
           makes both of them readable: a copied node has no span and zero
           attempts, and its Outputs section holds another run's values. Without
@@ -529,6 +533,27 @@ function OutputTab({ node, stem }: { node: NodeActivity; stem: string }) {
 
       {node.captures.length > 0 && <CaptureSection captures={node.captures} />}
     </>
+  );
+}
+
+/**
+ * #1746 — why a Wait until is parked: what the last check found unmet, when it
+ * next checks and when it gives up. The times arrive with the alarm, so the line
+ * is left out until then.
+ */
+function WaitingNote({ waiting }: { waiting: NonNullable<NodeActivity['waiting']> }) {
+  const zone = useDisplayTimeZone();
+  const times = [
+    waiting.nextCheckAt === undefined
+      ? null
+      : `next check ${formatTimeOfDay(waiting.nextCheckAt, zone)}`,
+    waiting.giveUpAt === undefined ? null : `gives up ${formatTimeOfDay(waiting.giveUpAt, zone)}`,
+  ].filter((part) => part !== null);
+  return (
+    <p className="page-hint node-waiting">
+      Waiting: {waiting.reason}
+      {times.length > 0 && ` — ${times.join(', ')}`}
+    </p>
   );
 }
 
