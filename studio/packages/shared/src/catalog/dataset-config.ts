@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { optionTitles, presented, singleLine } from '../schemas/field-presentation.js';
+import { DURATION_UNIT, optionTitles, presented, singleLine } from '../schemas/field-presentation.js';
 import { isValidDateFormat } from '../datamove/coerce.js';
 import { FORMAT_TOKEN_NAMES } from '../engine/functions.js';
 import { formatZodIssues } from '../schemas/zod-issues.js';
@@ -158,9 +158,12 @@ export const queryDatasetConfigSchema = z.object({
   queryTimeoutSeconds: presented(
     z.number().int().positive().max(MAX_QUERY_TIMEOUT_SECONDS).optional(),
     {
-      title: 'Query timeout',
-      unit: 'seconds',
-      description: "The whole read's limit, checked between batches. Blank means no limit.",
+      // Not "Query timeout": with the DURATION_UNIT, that name would hold the
+      // activity Timeout's ("Timeout (duration)"), which Copy's panel also draws (#1396).
+      title: 'Query time limit',
+      unit: DURATION_UNIT,
+      description:
+        "The whole read's limit, checked between batches, as D.HH:MM:SS (1.00:00:00 is a day) or whole seconds. Blank means no limit.",
     },
   ),
 });

@@ -30,7 +30,7 @@ import { ReadFormat } from './ReadFormat';
 import { SourcePreview } from './SourcePreview';
 import { PickableInput } from './PickableInput';
 import { DraftNumberField } from './DraftNumberField';
-import { parseTimeoutSeconds } from '../triggers/formFields';
+import { formatTimeoutDuration, parseTimeoutDuration } from '../triggers/formFields';
 import {
   bindColumns,
   blankInlineSource,
@@ -496,12 +496,14 @@ function QueryFields({
         label={timeoutField.label?.title ?? timeoutField.name}
         unit={timeoutField.label?.unit}
         stored={typeof storedTimeout === 'number' ? storedTimeout : undefined}
-        parse={parseTimeoutSeconds}
+        parse={parseTimeoutDuration}
+        format={formatTimeoutDuration}
+        inputMode="text"
         placeholder="none"
         about={
           about(
             timeoutField,
-            `Literal here. A new Query starts at ${String(NEW_QUERY_TIMEOUT_SECONDS)} (2 hours).`,
+            `Literal here. A new Query starts at ${formatTimeoutDuration(NEW_QUERY_TIMEOUT_SECONDS)} (2 hours).`,
           )?.note
         }
         onCommit={setTimeoutSeconds}

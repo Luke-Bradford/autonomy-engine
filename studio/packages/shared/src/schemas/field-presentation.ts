@@ -108,6 +108,13 @@ export const VALUE_TYPE_TITLES = {
 export type ValueTypeName = keyof typeof VALUE_TYPE_TITLES;
 
 /** The human-facing half of a field's presentation (#1396). */
+/**
+ * #1680, #1816 — the `unit` of a field shown as a timespan, `D.HH:MM:SS` (or whole
+ * seconds), stored as seconds. It draws no suffix, because the value carries its
+ * own units, and only names the field: "Timeout (duration)".
+ */
+export const DURATION_UNIT = 'duration';
+
 export interface FieldLabel {
   readonly title: string;
   readonly description?: string;

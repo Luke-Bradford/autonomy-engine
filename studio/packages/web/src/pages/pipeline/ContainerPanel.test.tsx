@@ -103,7 +103,7 @@ describe('ContainerPanel says what the container does (#1413)', () => {
 describe('ContainerPanel — which fields it offers', () => {
   it('offers a loop its own fields and none of the foreach-only ones', () => {
     mount(LOOP);
-    for (const name of ['Exit when', /^Max rounds/, /^Timeout \(seconds\)/, 'Join']) {
+    for (const name of ['Exit when', /^Max rounds/, /^Timeout \(duration\)/, 'Join']) {
       expect(screen.getByLabelText(name)).toBeDefined();
     }
     expect(screen.queryByLabelText('Items')).toBeNull();
@@ -119,7 +119,7 @@ describe('ContainerPanel — which fields it offers', () => {
     expect(screen.getByLabelText('Allow unordered variable writes')).toBeDefined();
     expect(screen.queryByLabelText('Exit when')).toBeNull();
     expect(screen.queryByLabelText(/^Max rounds/)).toBeNull();
-    expect(screen.queryByLabelText(/^Timeout \(seconds\)/)).toBeNull();
+    expect(screen.queryByLabelText(/^Timeout \(duration\)/)).toBeNull();
   });
 
   it('offers a stage only join', () => {
@@ -128,7 +128,7 @@ describe('ContainerPanel — which fields it offers', () => {
     for (const name of [
       'Exit when',
       /^Max rounds/,
-      /^Timeout \(seconds\)/,
+      /^Timeout \(duration\)/,
       'Items',
       /^Batch count/,
       'Allow unordered variable writes',
@@ -234,8 +234,8 @@ describe('ContainerPanel — applying', () => {
   it.each([
     ['a fractional round cap', /^Max rounds/, '1.5'],
     ['a zero round cap', /^Max rounds/, '0'],
-    ['a negative timeout', /^Timeout \(seconds\)/, '-1'],
-    ['text where a number goes', /^Timeout \(seconds\)/, 'soon'],
+    ['a negative timeout', /^Timeout \(duration\)/, '-1'],
+    ['text where a number goes', /^Timeout \(duration\)/, 'soon'],
   ])('refuses %s, keeping the typed text and saying why', (_label, field, text) => {
     const onApply = mount(LOOP);
     fireEvent.change(screen.getByLabelText(field), { target: { value: text } });

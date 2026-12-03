@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { optionTitles, presented } from './field-presentation.js';
+import { DURATION_UNIT, optionTitles, presented } from './field-presentation.js';
 import { CATALOG_VERSION } from './version.js';
 import { InlineDatasetKindSchema } from './dataset.js';
 import { VersionBindingSchema } from './version-binding.js';
@@ -1021,8 +1021,9 @@ export const ContainerSchema = z.object({
    */
   timeout: presented(z.number().int().positive().optional(), {
     title: 'Timeout',
-    unit: 'seconds',
-    description: 'The loop fails if it is still running this long after it started.',
+    unit: DURATION_UNIT,
+    description:
+      'The loop fails if it is still running this long after it started, as D.HH:MM:SS (1.00:00:00 is a day) or whole seconds.',
   }),
   /**
    * `${}` whole-value expression resolving to an ARRAY over the container's OUTER
