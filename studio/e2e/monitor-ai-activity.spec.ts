@@ -60,6 +60,43 @@ async function countGuardEndpointCalls(page: Page): Promise<() => number> {
   return countEndpointCalls(page, '**/api/quota');
 }
 
+/**
+ * #1001 — virtual time for the polling specs. The page polls every 5s, and
+ * waiting that out for real cost about 90s of the suite. `install` swaps the
+ * page's timers for Playwright's clock BEFORE the app boots, so its
+ * `setInterval` is the fake one; `freezeClock` then stops time flowing, so
+ * the only ticks that fire are the ones `tickWindow` asks for.
+ */
+const CLOCK_START = new Date('2030-01-01T00:00:00Z');
+/** The page's poll cadence (`ACTIVITY_POLL_MS`). */
+const POLL_MS = 5_000;
+/** Two full cadences: exactly two ticks, whatever the phase. */
+const WINDOW_TICKS = 2;
+
+async function installClock(page: Page): Promise<void> {
+  await page.clock.install({ time: CLOCK_START });
+}
+
+/**
+ * Stops the flow of virtual time once the page has booted (the app needs live
+ * timers to get that far). Then waits out any request that the small jump
+ * itself fired, so the next tick lands on an idle hook rather than being
+ * dropped by its one-load-at-a-time guard.
+ */
+async function freezeClock(page: Page): Promise<void> {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 1_000));
+  await page.waitForTimeout(500);
+}
+
+/** Advances virtual time by the window, one cadence at a time. */
+async function tickWindow(page: Page, afterEachTick?: (tick: number) => Promise<void>) {
+  for (let tick = 1; tick <= WINDOW_TICKS; tick += 1) {
+    await page.clock.runFor(POLL_MS);
+    await afterEachTick?.(tick);
+  }
+}
+
 function quotaPanel(page: Page) {
   return page.getByRole('region', { name: 'Account quota' });
 }
@@ -335,6 +372,7 @@ test.describe('#917 Monitor › AI activity', () => {
   });
 
   test('does not poll the provider on a timer while the page sits open', async ({ page }) => {
+    await installClock(page);
     const problems = collectPageProblems(page);
     let quotaCalls = 0;
     await page.route('**/api/quota/display', (route) => {
@@ -353,12 +391,15 @@ test.describe('#917 Monitor › AI activity', () => {
     await page.goto('/#/monitor/ai');
     await fluentRootReady(page);
     await expect(quotaPanel(page)).toContainText('Claude quota unreadable.');
+    await freezeClock(page);
     const afterMount = quotaCalls;
 
-    // Long enough for several activity polls (5s) to have gone out. The quota
-    // endpoint reaches the provider, and exactly one process may poll it — so
-    // this must NOT rise on its own.
-    await page.waitForTimeout(12_000);
+    // Two activity polls (5s) go out in this window. The quota endpoint reaches
+    // the provider, and exactly one process may poll it — so this must NOT rise
+    // on its own.
+    await tickWindow(page);
+    // A request is counted a CDP round trip after the browser issues it.
+    await page.waitForTimeout(500);
     expect(quotaCalls).toBe(afterMount);
 
     // …but an explicit click still refreshes it, which is the whole trade.
@@ -404,10 +445,7 @@ test.describe('#917 Monitor › AI activity', () => {
   test('stops polling activity once you navigate away, and revisits cost what one visit costs', async ({
     page,
   }) => {
-    // Three real 12s observation windows plus four route swaps. Well past the
-    // 30s default, and the default is what this would otherwise inherit.
-    test.setTimeout(150_000);
-
+    await installClock(page);
     const problems = collectPageProblems(page);
     await stubQuota(page, {
       generated_at: Math.floor(Date.now() / 1000),
@@ -425,13 +463,21 @@ test.describe('#917 Monitor › AI activity', () => {
     await page.goto('/#/monitor/ai');
     await fluentRootReady(page);
     await onAiPage();
+    await freezeClock(page);
 
-    // Long enough for several 5s polls. Asserting the count ROSE is what keeps
-    // the freeze below non-vacuous: a page that never polled at all would also
-    // "stop polling", and would pass an assertion that only checked for silence.
-    await page.waitForTimeout(12_000);
-    const whileOpen = activityCalls();
-    expect(whileOpen).toBeGreaterThan(1);
+    // Asserting the count ROSE is what keeps the freeze below non-vacuous: a
+    // page that never polled at all would also "stop polling", and would pass
+    // an assertion that only checked for silence. Virtual time makes it exact:
+    // two cadences, two requests.
+    const beforeFirstWindow = activityCalls();
+    // One cadence at a time, waiting for each request to land: the hook drops a
+    // tick that arrives while a load is outstanding, and the route handler
+    // counts a request a CDP round trip after the browser issued it, so two
+    // ticks fired back to back would count as one.
+    await tickWindow(page, (tick) =>
+      expect.poll(() => activityCalls() - beforeFirstWindow).toBe(tick),
+    );
+    const whileOpen = activityCalls() - beforeFirstWindow;
 
     await runsLink.click();
     await expect.poll(() => new URL(page.url()).hash).toBe('#/monitor/runs');
@@ -447,7 +493,9 @@ test.describe('#917 Monitor › AI activity', () => {
 
     // The count is frozen from the moment the route swapped — not merely slower.
     const atNavigation = activityCalls();
-    await page.waitForTimeout(12_000);
+    await tickWindow(page);
+    // An orphan's request is counted a CDP round trip after it is issued.
+    await page.waitForTimeout(500);
     expect(activityCalls()).toBe(atNavigation);
 
     /*
@@ -464,9 +512,9 @@ test.describe('#917 Monitor › AI activity', () => {
      * FIFTH. Counting matters here only because the numbers are the claim, so
      * they are spelled out rather than left to the reader.
      *
-     * The window is then the same 12s as the first visit. Comparing
-     * window-to-window rather than to a hardcoded number keeps this honest on a
-     * slow runner, where every window shifts together.
+     * The window is then the same two cadences as the first visit, and the cost
+     * is exactly the same two requests: virtual time has no runner-speed jitter
+     * to tolerate, so no slack is needed.
      */
     for (let revisit = 0; revisit < 3; revisit += 1) {
       await aiLink.click();
@@ -481,14 +529,13 @@ test.describe('#917 Monitor › AI activity', () => {
     await onAiPage();
 
     const beforeFinalWindow = activityCalls();
-    await page.waitForTimeout(12_000);
+    await tickWindow(page, (tick) =>
+      expect.poll(() => activityCalls() - beforeFinalWindow).toBe(tick),
+    );
     const fifthVisitCost = activityCalls() - beforeFinalWindow;
 
-    // `whileOpen` counted the same 12s window on visit one, including its
-    // load-on-mount. The fifth visit gets ONE tick of slack for where the window
-    // happens to fall against the interval — not five times the traffic.
-    expect(fifthVisitCost).toBeGreaterThan(1);
-    expect(fifthVisitCost).toBeLessThanOrEqual(whileOpen + 1);
+    // Same window as visit one, so the same cost: not five times the traffic.
+    expect(fifthVisitCost).toBe(whileOpen);
 
     await expectQuiet(page, problems);
   });
