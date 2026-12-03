@@ -1,5 +1,6 @@
 import {
   CONTAINER_KIND_LABELS,
+  containerMembership,
   implicitRouting,
   scanTemplateRefs,
   type Container,
@@ -62,6 +63,15 @@ export interface ContainerEditDoc {
 export interface RoutingChange {
   from: ImplicitRouting | null;
   to: ImplicitRouting | null;
+  /**
+   * #877 — on a doc with AUTHORED edges, the ids of nodes with no incident edge
+   * whose container changed. Nothing is inferred there (`from`/`to` are `null`),
+   * but such a node crosses no boundary, so no validator objects while its
+   * readiness flips between "starts immediately" and "waits for the container".
+   * Wired nodes are deliberately not listed: containerising connected work
+   * changes the root set by design, and warning on it would be noise.
+   */
+  movedIsolated?: string[];
 }
 
 export interface ContainerEditConsequence {
@@ -100,12 +110,9 @@ export interface ContainerEditConsequence {
    * had a container, because `implicitRouting` collapsed every such doc to a
    * detail-free `{kind:'partitioned'}` and both sides read the same.
    *
-   * A doc with AUTHORED edges still compares as `null` on both sides and reports
-   * nothing — not because such an edit is harmless, but because nothing is being
-   * inferred for it, so there is no inferred routing to change. A membership move
-   * on an authored doc CAN still change readiness without raising an issue
-   * (moving an edge-less node into a container gates it on the container). That
-   * is a real and separate hole, filed as #877 rather than silently folded in.
+   * A doc with AUTHORED edges compares as `null` on both sides, so nothing is
+   * inferred. #877 covers the one move there that surprises: a node with no
+   * incident edge changing container (see `RoutingChange.movedIsolated`).
    */
   routingChange: RoutingChange | null;
 }
@@ -202,7 +209,19 @@ export function routingChangeBetween(
 ): RoutingChange | null {
   const from = implicitRouting(before);
   const to = implicitRouting(after);
-  return sameRouting(from, to) ? null : { from, to };
+  if (!sameRouting(from, to)) return { from, to };
+  if (from !== null || to !== null || before.edges.length === 0) return null;
+  const wired = new Set<string>();
+  for (const e of [...before.edges, ...after.edges]) {
+    wired.add(e.from);
+    wired.add(e.to);
+  }
+  const was = containerMembership(before.containers).owner;
+  const now = containerMembership(after.containers).owner;
+  const movedIsolated = after.nodes
+    .filter((n) => !wired.has(n.id) && was.get(n.id) !== now.get(n.id))
+    .map((n) => n.id);
+  return movedIsolated.length > 0 ? { from, to, movedIsolated } : null;
 }
 
 /**
@@ -724,6 +743,13 @@ export function issuesBySubject(
 export function routingSentence(change: RoutingChange | null): string | null {
   if (change === null) return null;
   const { from, to } = change;
+  if (change.movedIsolated && change.movedIsolated.length > 0 && from === null && to === null) {
+    return (
+      'Some moved activities have no edges, so nothing orders them: outside a container they ' +
+      'start immediately, and inside one they wait until that container starts. This edit ' +
+      'changes which, so what runs when changes. Saving mints it into the next version.'
+    );
+  }
   // DEFENSIVE, and reachable from no caller today: `to === null` needs the
   // candidate doc to author edges, which `containerEditConsequence` never adds
   // and `cascadeDeleteContainer` only removes — so every real call with a
