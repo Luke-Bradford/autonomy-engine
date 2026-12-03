@@ -5,6 +5,7 @@
 // `node scripts/service.mjs info|start|stop|restart`. It holds no address, no
 // launchd label and no server of its own, so it cannot become a second way to
 // run studio. It touches no credentials.
+/* global ObjC, $ */
 ObjC.import('Cocoa');
 
 const env = $.NSProcessInfo.processInfo.environment;
@@ -20,6 +21,7 @@ function runService(verb) {
   task.standardError = $.NSFileHandle.fileHandleWithNullDevice;
   if (!task.launchAndReturnError(null)) return null;
   const data = out.fileHandleForReading.readDataToEndOfFile;
+  // eslint-disable-next-line @typescript-eslint/no-unused-expressions
   task.waitUntilExit;
   return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
 }
@@ -29,7 +31,7 @@ let info = null;
 function refresh() {
   try {
     info = JSON.parse(runService('info'));
-  } catch (e) {
+  } catch {
     info = null;
   }
 }
@@ -136,4 +138,6 @@ $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(
   null,
   true,
 );
+// JXA calls a no-argument Objective-C method by reading it as a property.
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions
 $.NSApplication.sharedApplication.run;
