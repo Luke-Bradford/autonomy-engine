@@ -181,6 +181,35 @@ node dist/backup/cli.js restore <backup name or file>
 
 In the image: `docker compose run --rm studio node dist/backup/cli.js list`.
 
+### What a backup holds, and what it leaves out
+
+| Item                                                    | In the backup?     | Why                                                                              |
+| ------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------- |
+| Pipelines, connections, triggers, run history, settings | Yes                | They are all in the SQLite database.                                             |
+| Connection secrets                                      | Yes, as ciphertext | They are rows in the database.                                                   |
+| `master.key` (or `AUTONOMY_MASTER_KEY`)                 | **No**             | Kept apart on purpose: one stolen file must not give both secrets and their key. |
+| Workspace git clones (under the data dir)               | No                 | They are clones of a remote, so they can be cloned again.                        |
+
+Anything in a clone that was never pushed to its remote is lost with the
+clone, so push before you rely on it. After a restore, reconnect the
+workspace's repository to clone it again.
+
+### Restoring onto a clean install
+
+A restore has been checked to work on a machine that has only the backup file
+and the key (`backup/__tests__/restore-clean-install.test.ts`):
+
+1. Install Studio and leave it stopped, with an empty data directory.
+2. Put the saved master key where Studio will read it
+   (`<data dir>/secrets/master.key`, mode `0600`), or set `AUTONOMY_MASTER_KEY`
+   / `AUTONOMY_MASTER_KEY_FILE` to it.
+3. Run `node dist/backup/cli.js restore <backup file>`.
+4. Start Studio. Pipelines, connections and history are back, and the stored
+   secrets decrypt. With a different key they would not, and Studio says so
+   instead of returning garbage.
+
+Try this once while nothing is wrong. A backup you have never restored is a guess.
+
 ## API reference
 
 `GET /api/docs` returns an OpenAPI 3.1 document for every API route. Scripts
