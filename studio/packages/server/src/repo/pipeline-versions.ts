@@ -18,7 +18,7 @@ import {
 import { pipelines, pipelineVersions } from '../db/schema.js';
 import { listOwnerGlobalTypes } from './global-params.js';
 import { newId } from './ids.js';
-import { getPipeline, listPipelines, type CreateResourceOptions } from './pipelines.js';
+import { getPipeline, type CreateResourceOptions } from './pipelines.js';
 import type { Db } from './types.js';
 
 /**
