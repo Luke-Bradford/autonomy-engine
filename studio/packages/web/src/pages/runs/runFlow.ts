@@ -112,7 +112,7 @@ export type RunNodeMeasure = Pick<
   NodeActivity,
   'startedAtMs' | 'endedAtMs' | 'outputValues' | 'copiedFromRunId'
 > &
-  Partial<Pick<NodeActivity, 'lastOutput' | 'spans'>>;
+  Partial<Pick<NodeActivity, 'lastOutput' | 'spans' | 'waiting'>>;
 
 /** The version-derived half of a run card — see `RunNodeData.card`. */
 export interface RunCard {
@@ -482,7 +482,10 @@ export function runFlowNodes(
           ? runNodeFacts(n.type, row)
           : running
             ? runNodeLiveFacts(n.type, row)
-            : null,
+            : status === 'wait_pending'
+              ? // #1746 — a Wait until parked on a re-check says why, on hover.
+                (row?.waiting?.reason ?? null)
+              : null,
       liveStart:
         running && options.live === true && row?.spans !== undefined
           ? (liveSpanStart({ ...row, spans: row.spans }) ?? null)
