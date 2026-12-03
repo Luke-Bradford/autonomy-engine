@@ -1114,6 +1114,13 @@ export interface CanvasState {
    */
   containerAnchors: Readonly<Record<string, { x: number; y: number }>>;
   /**
+   * #1613 — "open this panel with field X focused": a canvas act that selects a
+   * container (Wrap in ▸) asks for the field the author must fill next, and the
+   * panel that shows it takes the request, focuses the field, and clears it.
+   * View state, not doc, so it is outside undo and `loadVersion` drops it.
+   */
+  panelFocus: { id: string; field: string } | null;
+  /**
    * U17 — the edit history, oldest first. `past[past.length - 1]` is the doc as
    * it stood BEFORE the most recent edit, so one undo is one pop.
    *
@@ -1357,6 +1364,10 @@ export interface CanvasState {
    * form; kept as the write for Wrap in ▸ on the canvas context menu (#1613).
    */
   createContainer(container: Container): void;
+  /** #1613 — ask the panel of container `id` to focus its `field` (see `panelFocus`). */
+  requestPanelFocus(id: string, field: string): void;
+  /** #1613 — the panel took the request. */
+  clearPanelFocus(): void;
   /**
    * #1420 — the palette's ForEach / Until / Stage: a new EMPTY container of
    * `kind`, anchored at `position` (a drop) or at the next stagger slot (a
@@ -1733,6 +1744,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
       dirty: false,
       addCount: 0,
       containerAnchors: {},
+      panelFocus: null,
       past: [],
       future: [],
 
@@ -1861,6 +1873,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
           dirty: false,
           addCount: 0,
           containerAnchors: {},
+          panelFocus: null,
           past: [],
           future: [],
         });
@@ -2270,6 +2283,14 @@ export function createCanvasStore(): StoreApi<CanvasState> {
         // doc #746 was filed about, authored fresh instead of left behind.
         if (!c.children.every((ch) => s.nodes.some((n) => n.id === ch))) return;
         edit((st) => ({ containers: containersWithNew(st.containers, c) }));
+      },
+
+      requestPanelFocus(id, field) {
+        set({ panelFocus: { id, field } });
+      },
+
+      clearPanelFocus() {
+        if (get().panelFocus !== null) set({ panelFocus: null });
       },
 
       addContainer(kind, position) {

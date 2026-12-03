@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CONTAINER_KIND_LABELS,
   CONTAINER_CONFIG_FIELDS,
@@ -47,6 +47,7 @@ import { UserPropertiesSection } from './NodeUserProperties';
 import { refusalLead, tabStatusMark } from './tabStatus';
 import { fieldSpan } from './configForm';
 import { FieldCell, FieldGrid } from '../../lib/form/FieldGrid';
+import { focusField } from '../../lib/form/fieldValidation';
 
 /**
  * U23 (#839) — the container config form.
@@ -131,6 +132,8 @@ export function ContainerPanel({
   onUserProperties,
   onCopy,
   onDuplicate,
+  focusRequest,
+  onFocusDone,
 }: {
   container: Container;
   nodes: Node[];
@@ -151,6 +154,10 @@ export function ContainerPanel({
   onCopy: () => void;
   /** U21 (#935) — copy this container and its body; the store owns every rule. */
   onDuplicate: () => void;
+  /** #1613 — a field to open on and focus (Wrap in ▸ asks for Items / Exit when). */
+  focusRequest?: string | undefined;
+  /** #1613 — the request was taken; the owner clears it. */
+  onFocusDone?: () => void;
 }) {
   /* #863 — what the validator says is wrong with this container. */
   const ownIssues = useSubjectIssues('container', container.id);
@@ -338,6 +345,20 @@ export function ContainerPanel({
   }));
   // #1600 C0e — General leads, as on an activity, and is the tab first shown.
   const currentTab = tabs.find((t) => t.key === tabKey)?.key ?? GENERAL_TAB;
+  /* #1613 — a requested field is focused once its tab is the open one: the tab
+     is switched during render (the derived-state pattern used for the seed
+     below), and the effect after that render focuses the field. */
+  const rootRef = useRef<HTMLElement>(null);
+  const requestedTab =
+    focusRequest === undefined
+      ? undefined
+      : tabs.find((t) => t.fields.some((f) => f.name === focusRequest))?.key;
+  if (requestedTab !== undefined && tabKey !== requestedTab) setTabKey(requestedTab);
+  useEffect(() => {
+    if (focusRequest === undefined) return;
+    if (rootRef.current !== null) focusField(rootRef.current, focusRequest);
+    onFocusDone?.();
+  }, [focusRequest, onFocusDone]);
   const leadFor = (paths: readonly (readonly PropertyKey[])[]) =>
     refusalLead(tabs, paths, currentTab);
 
@@ -408,7 +429,7 @@ export function ContainerPanel({
 
   /** One field's cell. The parallel/sequential line sits under Batch count. */
   const cell = (field: ConfigField): ReactNode => (
-    <FieldCell key={field.name} span={fieldSpan(field)}>
+    <FieldCell key={field.name} span={fieldSpan(field)} field={field.name}>
       <ConfigFieldControl
         field={field}
         value={inputs[field.name] ?? emptyControlValue(field)}
@@ -475,7 +496,7 @@ export function ContainerPanel({
        landmark four other specs address the panel by would vanish.
        A named `section`, so a `region`: an `aside` nested in `main` is no
        top-level landmark (#1594 OR40 S5). */
-    <section className="property-panel" aria-label="Properties">
+    <section ref={rootRef} className="property-panel" aria-label="Properties">
       {confirmDialog}
       {/* #1694 OR42 — the activity panel's header row: the name, the kind id,
           and the palette's sentence behind a `?` (#1413), not a paragraph. */}

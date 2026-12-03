@@ -7,6 +7,7 @@ import {
   MenuPopover,
   MenuTrigger,
 } from '@fluentui/react-components';
+import { CONTAINER_KIND_LABELS, type ContainerKind } from '@autonomy-studio/shared';
 import type { CanvasCommand } from './canvasCommands';
 
 /**
@@ -37,6 +38,9 @@ export interface CanvasMenuMoves {
 export const NO_CONTAINER_TO_MOVE_INTO =
   'No other container on this canvas. Add one from the Activities palette.';
 
+/** #1613 — the boxes Wrap in ▸ offers, in the palette's order. */
+const WRAP_KINDS: readonly ContainerKind[] = ['foreach', 'loop', 'stage'];
+
 const SELECTION_ITEMS: readonly { cmd: CanvasCommand; label: string; keys: string }[] = [
   { cmd: 'copy', label: 'Copy', keys: '⌘C' },
   { cmd: 'cut', label: 'Cut', keys: '⌘X' },
@@ -65,6 +69,9 @@ const SELECTION_ITEMS: readonly { cmd: CanvasCommand; label: string; keys: strin
  * from, the keyboard route to what dragging into a box does (WCAG 2.5.7). It
  * replaced the Container section every activity's properties used to carry.
  *
+ * #1613 — Wrap in ▸ ForEach / Until / Stage puts the selection in a new box,
+ * the box's panel opening on the field it still needs.
+ *
  * #1694 OR42 — Deactivate (ADF's right-click act), or Activate when every
  * selected activity is already off, in its own group before Delete. It is where
  * an activity is switched off: the General tab no longer carries the state.
@@ -76,6 +83,7 @@ export function CanvasContextMenu({
   disabledReason,
   moves,
   onMove,
+  onWrap,
   allInactive = false,
 }: {
   request: CanvasMenuRequest | null;
@@ -84,6 +92,8 @@ export function CanvasContextMenu({
   disabledReason: string | null;
   moves: CanvasMenuMoves | null;
   onMove: (target: string | null) => void;
+  /** #1613 — put the selection in a NEW box of this kind. */
+  onWrap: (kind: ContainerKind) => void;
   /** #1694 OR42 — every selected activity is already switched off, so the act offered is Activate. */
   allInactive?: boolean;
 }) {
@@ -152,6 +162,22 @@ export function CanvasContextMenu({
                     {moves.into.map((c) => (
                       <MenuItem key={c.id} disabled={disabled} onClick={() => onMove(c.id)}>
                         {c.label}
+                      </MenuItem>
+                    ))}
+                  </MenuList>
+                </MenuPopover>
+              </Menu>
+              <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                  <MenuItem disabled={disabled} subText={subText}>
+                    Wrap in
+                  </MenuItem>
+                </MenuTrigger>
+                <MenuPopover>
+                  <MenuList aria-label="Wrap in">
+                    {WRAP_KINDS.map((kind) => (
+                      <MenuItem key={kind} disabled={disabled} onClick={() => onWrap(kind)}>
+                        {CONTAINER_KIND_LABELS[kind]}
                       </MenuItem>
                     ))}
                   </MenuList>

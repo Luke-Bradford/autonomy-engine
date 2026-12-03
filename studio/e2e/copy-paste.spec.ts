@@ -534,6 +534,8 @@ test.describe('copy/paste on the canvas (U21)', () => {
       'Paste⌘V',
       // #1597 — greyed here: this canvas has no container to move into.
       /^Move into/,
+      // #1613 — Wrap in ▸ ForEach / Until / Stage: a new box round the selection.
+      /^Wrap in/,
       // #1694 OR42 — the activity's switch, in its own group before Delete.
       'Deactivate',
       'Delete⌫',
