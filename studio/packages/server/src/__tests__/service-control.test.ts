@@ -10,7 +10,7 @@ import {
 } from '../../../../scripts/service-control.mjs';
 
 const STUDIO = join(import.meta.dirname, '..', '..', '..', '..');
-const swift = (): string => readFileSync(join(STUDIO, 'applet', 'StudioApplet.swift'), 'utf8');
+const applet = (): string => readFileSync(join(STUDIO, 'applet', 'studio-applet.js'), 'utf8');
 
 const LOADED = `gui/501/com.autonomy.studio-server = {\n\tstate = running\n\tpid = 4242\n}`;
 
@@ -71,13 +71,13 @@ describe('launchctlArgs', () => {
 
 describe('the applet cannot create a second service', () => {
   it('has the six menu entries', () => {
-    const src = swift();
+    const src = applet();
     for (const t of ['Open studio', 'Start', 'Stop', 'Restart', 'Reveal logs', 'Quit']) {
-      expect(src).toContain(`"${t}`);
+      expect(src).toContain(`'${t}'`);
     }
   });
   it('repeats no port and starts no server of its own', () => {
-    const src = swift();
+    const src = applet();
     expect(src).not.toMatch(/8788|index\.js|PORT/);
     expect(src).not.toContain('launchctl');
   });
