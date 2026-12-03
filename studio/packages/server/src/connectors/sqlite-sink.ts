@@ -10,6 +10,7 @@ import {
   type DatasetKind,
 } from '@autonomy-studio/shared';
 import {
+  COPY_BATCH_ROWS,
   SQLITE_BUSY_TIMEOUT_MS,
   SQLITE_COMMIT_RETRY_MS,
   SQLITE_COMMIT_RETRY_PAUSE_MS,
@@ -398,6 +399,41 @@ function qualifiedSqliteTable(schema: string, table: string): string {
     : `${quoteIdentifier(schema, 'schema')}.${quoteIdentifier(table, 'table')}`;
 }
 
+/**
+ * Empty the table inside the copy transaction, one `COPY_BATCH_ROWS` batch per
+ * statement, yielding to the event loop between batches (§9).
+ *
+ * The batches walk a rowid, so they need one. A WITHOUT ROWID table has none —
+ * `rowid IN (…)` would not even prepare — and a table with its own columns named
+ * `rowid`, `_rowid_` and `oid` has every alias shadowed. Both keep the single
+ * statement, which is correct and only unbatched. Cascades and delete triggers
+ * fire per batch exactly as they would for the one statement.
+ */
+async function deleteAllRows(
+  db: Database.Database,
+  schema: string,
+  described: { name: string; columns: string[] },
+  qualified: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const info = db
+    .prepare('SELECT wr FROM pragma_table_list(?) WHERE schema = ?')
+    .get(described.name, schema) as { wr: number } | undefined;
+  const taken = new Set(described.columns.map((c) => c.toLowerCase()));
+  const alias = ['rowid', '_rowid_', 'oid'].find((a) => !taken.has(a));
+  if (info === undefined || info.wr !== 0 || alias === undefined) {
+    db.prepare(`DELETE FROM ${qualified}`).run();
+    return;
+  }
+  const batch = db.prepare(
+    `DELETE FROM ${qualified} WHERE ${alias} IN (SELECT ${alias} FROM ${qualified} LIMIT ${COPY_BATCH_ROWS})`,
+  );
+  while (batch.run().changes >= COPY_BATCH_ROWS) {
+    await yieldToEventLoop();
+    if (signal?.aborted) throw new DatasetIoError('cancelled', 'dataset write aborted');
+  }
+}
+
 /** The `table` dataset config of a SINK, or a refusal. */
 function sinkTargetFor(
   datasetKind: DatasetKind,
@@ -682,17 +718,13 @@ export async function writeSqliteDatasetRows(
         // with no WHERE is its truncate optimisation (C3a). So unlike postgres
         // it cascades per the schema's ON DELETE and fires delete triggers.
         //
-        // ONE unbatched statement, and its bound is worth stating: SQLite's
-        // truncate optimisation makes this cheap on a plain table (measured,
-        // 2,000,000 rows in 27ms), but better-sqlite3 enables `foreign_keys` by
-        // default and that optimisation is disabled once the sink is an FK
-        // parent (measured, ~198ms per 1,000,000 rows, scaling with row count
-        // rather than with batch size). That is a synchronous block, so on a
-        // large enough FK-parent table it becomes the §9 event-loop stall the
-        // rest of this file is careful about. Batching it wants a rowid cursor,
-        // which is wrong for a WITHOUT ROWID table — so it is filed rather than
-        // bodged: #1126.
-        db.prepare(`DELETE FROM ${qualified}`).run();
+        // #1126 — in COPY_BATCH_ROWS-row statements with a yield between them
+        // (§9). SQLite's truncate optimisation makes one statement cheap on a
+        // plain table, but better-sqlite3 enables `foreign_keys` by default and
+        // that optimisation is off once the sink is an FK parent (measured,
+        // ~198ms per 1,000,000 rows): a synchronous stall that grows with row
+        // count.
+        await deleteAllRows(db, target.schema, described, qualified, write.signal);
       }
 
       const insert = db.prepare(
