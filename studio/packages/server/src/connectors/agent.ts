@@ -329,6 +329,44 @@ function errorEnvelopeText(trimmed: string, types: readonly string[]): string | 
 }
 
 /**
+ * #830 — the agent's ANSWER under a declared `json-lines` outputFormat: the
+ * string at `answer.path` of every stdout line that is a JSON object whose
+ * top-level `type` is `answer.type`, joined by a newline. `undefined` when no
+ * json-lines format is declared (the caller keeps raw stdout). An envelope
+ * whose path does not lead to a string is skipped, so a stream with no answer
+ * projects to the empty string rather than leaking protocol into `output`. */
+function projectAnswer(
+  format: AgentConnectionConfig['outputFormat'],
+  stdout: readonly string[],
+): string | undefined {
+  if (format?.format !== 'json-lines') return undefined;
+  const { type, path } = format.answer;
+  const parts: string[] = [];
+  for (const line of stdout) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== 'object' || parsed === null) continue;
+    if ((parsed as Record<string, unknown>).type !== type) continue;
+    let node: unknown = parsed;
+    for (const key of path) {
+      if (typeof node !== 'object' || node === null) {
+        node = undefined;
+        break;
+      }
+      node = (node as Record<string, unknown>)[key];
+    }
+    if (typeof node === 'string') parts.push(node);
+  }
+  return parts.join('\n');
+}
+
+/**
  * The text `exhaustionPattern` is matched against under a `json-lines` source
  * (#816): stderr IN FULL (it is CLI/API output, never model content), plus the
  * decoded string leaves of stdout's declared error envelopes, in stream order.
@@ -940,7 +978,10 @@ async function* runAgentTask(
   // sites is three chances for them to disagree about which shape they are.
   const shape: CliShapeLabel = AGENT_TASK_ACTIVITY_TYPE;
   const classification = classifyCliOutcome(result, config.command, shape);
-  const output = stdout.join('\n');
+  const rawOutput = stdout.join('\n');
+  // #830 — the ANSWER text. Text mode: the raw stdout, byte for byte. Under a
+  // declared `json-lines` outputFormat: the projected envelope text.
+  const output = projectAnswer(config.outputFormat, stdout) ?? rawOutput;
   // #2 L14c / #799 — the quota verdict, computed HERE (ahead of every yield)
   // because the terminal branch further down keys off it — the same hoist
   // `llm_call` makes. `diagnoseCliExit` decides for itself which outcomes can
@@ -960,8 +1001,8 @@ async function* runAgentTask(
       exitCode: classification.exitCode,
       summary: classification.summary,
       ...(classification.signal !== null ? { signal: classification.signal } : {}),
-      outputChars: output.length,
-      ...(output.length > 0 ? { outputHash: sha256Hex(output) } : {}),
+      outputChars: rawOutput.length,
+      ...(rawOutput.length > 0 ? { outputHash: sha256Hex(rawOutput) } : {}),
     },
   };
   // #1101 — and if collection hit the byte cap, SAY SO, on the same

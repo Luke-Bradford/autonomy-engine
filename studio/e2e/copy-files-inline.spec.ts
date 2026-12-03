@@ -111,7 +111,7 @@ test.describe('#1600 C2a — Inline content', () => {
         nodes: { type: string; connectionIds?: object; config: object }[];
       }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-      expect(latest.catalogVersion).toBe(95); // #1788 OR41 C6f-3b — partitioned reads
+      expect(latest.catalogVersion).toBe(96); // #830 — connection outputFormat
       expect(latest.nodes[0]).toMatchObject({
         type: 'copy_files',
         connectionIds: { source: store, sink: store },

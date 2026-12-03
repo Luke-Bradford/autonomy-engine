@@ -31,7 +31,7 @@ const CONNECTION_HELP_LIMITS: Record<string, number> = {
   anthropic_api: 8,
   openai_api: 7,
   ollama: 7,
-  agent_cli: 14,
+  agent_cli: 15,
   http: 7,
   fs: 10,
   sqlite: 9,

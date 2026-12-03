@@ -2312,3 +2312,92 @@ describe('OR9 — agent_task streams its output while it runs', () => {
     expect(rest.at(-1)).toMatchObject({ type: 'succeeded', outputs: { exitCode: 0 } });
   }, 15_000);
 });
+
+describe('#830 — connection-level outputFormat (json-lines answer projection)', () => {
+  const claude = {
+    command: 'claude',
+    outputFormat: { format: 'json-lines' as const, answer: { type: 'result', path: ['result'] } },
+  };
+  const out = (line: string) => ({ stream: 'stdout' as const, line });
+  const env = (o: unknown) => out(JSON.stringify(o));
+  const run = async (lines: ReturnType<typeof out>[], config: unknown, input?: unknown) =>
+    drain(
+      createAgentAdapter(fakeSupervisor(lines, { exitCode: 0 }).supervisor).runActivity(
+        ctx({
+          connectionConfig: config as Record<string, unknown>,
+          input: (input ?? { task: 'go' }) as Record<string, unknown>,
+        }),
+        null,
+      ),
+    );
+  const outputOf = (events: unknown[]) =>
+    (events.at(-1) as unknown as { outputs: { output: string } }).outputs.output;
+  const stream = [
+    env({ type: 'system', session_id: 's1' }),
+    env({ type: 'assistant', message: { content: 'thinking' } }),
+    env({ type: 'result', result: 'the answer is 42', is_error: false }),
+  ];
+
+  it('output is the projected answer text, not the raw JSONL', async () => {
+    const events = await run(stream, claude);
+    expect(events.at(-1)).toMatchObject({
+      type: 'succeeded',
+      outputs: { output: 'the answer is 42', exitCode: 0 },
+    });
+  });
+
+  it('absent outputFormat keeps raw stdout', async () => {
+    const events = await run(stream, { command: 'claude' });
+    expect(outputOf(events)).toContain('"type":"system"');
+  });
+
+  it('a stream with no matching envelope projects to empty output', async () => {
+    const events = await run([env({ type: 'system' })], claude);
+    expect(outputOf(events)).toBe('');
+  });
+
+  it('reads a nested path and joins several matching envelopes', async () => {
+    const codex = {
+      command: 'codex',
+      outputFormat: {
+        format: 'json-lines' as const,
+        answer: { type: 'item.completed', path: ['item', 'text'] },
+      },
+    };
+    const events = await run(
+      [
+        env({ type: 'item.completed', item: { text: 'one' } }),
+        env({ type: 'item.completed', item: { id: 3 } }),
+        env({ type: 'item.completed', item: { text: 'two' } }),
+      ],
+      codex,
+    );
+    expect(outputOf(events)).toBe('one\ntwo');
+  });
+
+  it('structured mode finds the sentinel fence inside decoded envelope text', async () => {
+    const outputSchema = { type: 'object', properties: { verdict: { type: 'string' } } };
+    const text = `done\n${AGENT_STRUCTURED_OPEN}\n{"verdict":"pass"}\n${AGENT_STRUCTURED_CLOSE}`;
+    const events = await run([env({ type: 'result', result: text })], claude, {
+      task: 'review',
+      outputSchema,
+    });
+    expect(events.at(-1)).toEqual({ type: 'succeeded', outputs: { verdict: 'pass' } });
+  });
+
+  describe('schema', () => {
+    const schema = createAgentAdapter(fakeSupervisor([], {}).supervisor).configSchema;
+    const parse = (outputFormat: unknown) =>
+      schema.safeParse({ command: 'claude', outputFormat }).success;
+    it('accepts text and json-lines with an answer', () => {
+      expect(parse({ format: 'text' })).toBe(true);
+      expect(parse({ format: 'json-lines', answer: { type: 'result', path: ['result'] } })).toBe(
+        true,
+      );
+    });
+    it('refuses json-lines with no answer or an empty path', () => {
+      expect(parse({ format: 'json-lines' })).toBe(false);
+      expect(parse({ format: 'json-lines', answer: { type: 'result', path: [] } })).toBe(false);
+    });
+  });
+});

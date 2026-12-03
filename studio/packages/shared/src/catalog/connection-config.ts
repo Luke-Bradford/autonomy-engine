@@ -716,6 +716,48 @@ export const agentConnectionConfigSchema = z.object({
     description: `Stdout and stderr combined. ${defaultNote(DEFAULT_MAX_OUTPUT_BYTES, 'bytes')}`,
   }),
   /**
+   * #830 — the CLI's STDOUT FORMAT, a fact about the command the operator
+   * configured (studio never injects `--output-format`/`--json`; `args` is theirs).
+   * ABSENT = `text` = stdout is the agent's answer verbatim, exactly as before.
+   *
+   * `json-lines` declares a JSON-per-line protocol and names WHERE the answer
+   * lives: `answer.type` is the top-level `type` of the envelope that carries it
+   * and `answer.path` the keys down to the string (claude stream-json:
+   * `{type:'result', path:['result']}`; codex --json: `{type:'item.completed',
+   * path:['item','text']}`). Under it an `agent_task`'s `outputs.output` is that
+   * answer text (matching envelopes joined by a newline; none = empty) instead of
+   * the raw JSONL, and the sentinel-fenced structured mode reads the fence from
+   * that decoded text — in the raw stream it is JSON-escaped inside an envelope
+   * and can't be found. The raw stream still feeds the live log, the telemetry
+   * hash and the quota diagnostic.
+   *
+   * Additive and opt-in: nothing changes for a connection that omits it. It does
+   * NOT replace `quota.matchSource` — a Connection row is unversioned and that
+   * schema is strict, so retiring it would break saved connections.
+   */
+  outputFormat: presented(
+    z
+      .discriminatedUnion('format', [
+        z.object({ format: z.literal('text') }).strict(),
+        z
+          .object({
+            format: z.literal('json-lines'),
+            answer: z
+              .object({
+                type: z.string().min(1).max(200),
+                path: z.array(z.string().min(1).max(200)).min(1).max(8),
+              })
+              .strict(),
+          })
+          .strict(),
+      ])
+      .optional(),
+    {
+      title: 'Output format',
+      description: 'How to read the answer out of a CLI that prints JSON lines.',
+    },
+  ),
+  /**
    * #2 L14c — the subscription/quota reset-window hint. A subscription CLI's
    * usage quota resets on a rolling window; when a non-zero-exit's combined
    * stderr+stdout matches `exhaustionPattern`, the failure is a THROTTLE (quota
@@ -836,9 +878,9 @@ export const agentConnectionConfigSchema = z.object({
          *   (`claude --output-format stream-json`, `codex … --json`). Studio never
          *   injects that flag — the operator owns `args` — so this is an ASSERTION
          *   about a command they configured. It also has a PRECONDITION worth
-         *   knowing before choosing it: on such a connection `agent_task`'s success
-         *   `outputs.output` is raw JSONL and the sentinel-fenced structured-output
-         *   mode is incoherent, because neither is taught the protocol here (#830).
+         *   knowing before choosing it: unless the connection also declares
+         *   `outputFormat`, `agent_task`'s success `outputs.output` is raw JSONL and
+         *   the sentinel-fenced structured-output mode cannot find its fence (#830).
          *   On a plain `claude -p` connection, `stderr` is the format that applies.
          *
          * Under `json-lines` the match surface becomes: stderr IN FULL, plus, from
@@ -901,11 +943,9 @@ export const agentConnectionConfigSchema = z.object({
          * `result.result` IS the model's final message, which re-opens the hole this
          * field closes.
          *
-         * SCOPED TO QUOTA MATCHING ON PURPOSE. It is named for what it governs and
-         * lives where it is honoured. A connection-level `outputFormat` would be a
-         * broader promise than this delivers: `agent_task`'s success `outputs` and
-         * the sentinel-fenced structured-output mode also read this stdout and are
-         * NOT taught the protocol here (#830).
+         * SCOPED TO QUOTA MATCHING ON PURPOSE: this knob governs only which text
+         * the pattern may read. How outputs are READ from the same protocol is the
+         * connection-level `outputFormat` (#830).
          *
          * Applies to both shapes uniformly. A `json-lines` connection's `llm_call`
          * completion is raw JSONL rather than prose, so declaring it effectively
