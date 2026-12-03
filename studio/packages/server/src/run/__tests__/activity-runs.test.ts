@@ -779,8 +779,19 @@ describe('#1484 activity runs — one row per attempt', () => {
         status: 'wait_pending',
         startedAt: 2,
         finishedAt: null,
+        // #1746 — the row says why it waits, when it next checks and when it gives up.
+        waiting: {
+          reason: "'/in/a.csv' does not exist yet",
+          nextCheckAt: 13,
+          giveUpAt: 63,
+        },
       }),
     ]);
+    expect(projectActivityRunsFromLog(log).rows[0]!.waiting).toEqual({
+      reason: "'/in/a.csv' does not exist yet",
+      nextCheckAt: 13,
+      giveUpAt: 63,
+    });
     log.push(
       at(13, {
         type: 'node.recheckDue',
@@ -811,6 +822,7 @@ describe('#1484 activity runs — one row per attempt', () => {
         status: 'success',
         startedAt: 2,
         finishedAt: 15,
+        waiting: null,
       }),
     ]);
     expect(rows).toHaveLength(1);

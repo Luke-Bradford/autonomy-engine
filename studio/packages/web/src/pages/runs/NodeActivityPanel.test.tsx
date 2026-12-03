@@ -50,6 +50,7 @@ function row(over: Partial<NodeActivity> & { nodeId: string }): NodeActivity {
     datasetSnapshots: undefined,
     evaluation: undefined,
     errorDetail: undefined,
+    waiting: undefined,
     callParams: undefined,
     inputInstanceId: undefined,
     outputValues: undefined,
@@ -1066,6 +1067,37 @@ describe('NodeActivityPanel — the drawer tabs (#1484 OR35 M2)', () => {
     renderPanel(row({ nodeId: 'a', status: 'retry_pending', attempts: 1, error: 'flaky' }));
     expect(selected()).toBe('Error');
     expect(visiblePanel().querySelector('pre.node-error-text')?.textContent).toBe('flaky');
+  });
+
+  it('#1746 — says why a Wait until is parked, when it next checks and when it gives up', () => {
+    const at = Date.UTC(2026, 9, 4, 10, 42, 5);
+    renderPanel(
+      row({
+        nodeId: 'g',
+        status: 'wait_pending',
+        attempts: 1,
+        waiting: {
+          reason: "'in/a.csv' is 2 bytes, waiting for 4",
+          nextCheckAt: at,
+          giveUpAt: at + 12 * 3_600_000,
+        },
+      }),
+    );
+    const note = document.querySelector('.node-waiting');
+    expect(note?.textContent).toContain("Waiting: 'in/a.csv' is 2 bytes, waiting for 4");
+    expect(note?.textContent).toMatch(/next check \d\d:\d\d:\d\d, gives up \d\d:\d\d:\d\d/);
+  });
+
+  it('#1746 — says nothing of a wait on a node that is no longer parked', () => {
+    renderPanel(
+      row({
+        nodeId: 'g',
+        status: 'failure',
+        attempts: 1,
+        waiting: { reason: 'stale', nextCheckAt: undefined, giveUpAt: undefined },
+      }),
+    );
+    expect(document.querySelector('.node-waiting')).toBeNull();
   });
 
   it('names the attempt on the Error tab when the drawer shows one', () => {

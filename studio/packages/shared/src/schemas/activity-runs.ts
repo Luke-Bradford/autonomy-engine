@@ -74,6 +74,17 @@ export type ActivityRunError = z.infer<typeof ActivityRunErrorSchema>;
 
 const count = z.number().int().nonnegative().nullable();
 
+/** #1746 — why a Wait until is parked on its re-check timer. */
+export const ActivityRunWaitingSchema = z.object({
+  /** What the last check found unmet, e.g. `'in/a.csv' is 2 bytes, waiting for 4`. */
+  reason: z.string(),
+  /** Epoch ms of the next check; `null` until the alarm is armed. */
+  nextCheckAt: z.number().int().nullable(),
+  /** Epoch ms the wait gives up at; `null` until the first alarm fixes it. */
+  giveUpAt: z.number().int().nullable(),
+});
+export type ActivityRunWaiting = z.infer<typeof ActivityRunWaitingSchema>;
+
 export const ActivityRunSchema = z.object({
   /** Unique within the response: the attempt id, or a synthetic key for a row
    * that had no attempt (a skip, or an activity a rerun reused). */
@@ -121,6 +132,10 @@ export const ActivityRunSchema = z.object({
    * it copied (`run.reseeded.copiedUserProperties`), and `null` when it
    * recorded none or the row is a copied container's child. */
   userProperties: z.array(ResolvedUserPropertySchema).nullable(),
+  /** #1746 — a Wait until parked on a re-check: its last not-ready reason and
+   * the times of the next check and the give-up. `null` on every other row, and
+   * once the row settles. */
+  waiting: ActivityRunWaitingSchema.nullable(),
 });
 export type ActivityRun = z.infer<typeof ActivityRunSchema>;
 

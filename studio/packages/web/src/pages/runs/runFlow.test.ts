@@ -729,6 +729,18 @@ describe('#1394 OR3 — run cards', () => {
     expect(preview.facts).toBeNull();
   });
 
+  it('#1746 — a node parked on a re-check carries its not-ready reason as its facts', () => {
+    const waiting = { reason: "'in/a.csv' is 2 bytes, waiting for 4", nextCheckAt: 1, giveUpAt: 2 };
+    const activity = new Map([['cp', { ...measured(1_000, undefined), waiting }]]);
+    const parked = runFlowNodes(COPY_DOC, settled({ cp: 'wait_pending' }), { activity })[0]!
+      .data as RunNodeData;
+    expect(parked.facts).toBe("'in/a.csv' is 2 bytes, waiting for 4");
+    // Once it is no longer parked, a stale reason is not shown.
+    const running = runFlowNodes(COPY_DOC, settled({ cp: 'dispatched' }), { activity })[0]!
+      .data as RunNodeData;
+    expect(running.facts).toBeNull();
+  });
+
   it('says nothing measured on a node that is not settled — its row may be an earlier attempt’s', () => {
     const activity = new Map([['cp', measured(1_000, 2_500, { rowsWritten: 3 })]]);
     for (const status of ['retry_pending', 'dispatched', 'skipped', 'pending'] as const) {

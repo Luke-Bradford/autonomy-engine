@@ -756,6 +756,14 @@ export function ActivityRunsTable({
                         ) : null}
                       </td>
                       <td>
+                        {/* #1746 — a Wait until parked on a re-check says why. */}
+                        {row.error === null &&
+                          row.status === 'wait_pending' &&
+                          row.waiting !== null && (
+                            <OneLine wide title={row.waiting.reason}>
+                              {row.waiting.reason}
+                            </OneLine>
+                          )}
                         {row.error !== null && (
                           <OneLine
                             wide
