@@ -958,9 +958,10 @@ pre-existing click-add behaviour, not a U5 regression, and **U9** owns zoom/fit.
 
 *Amended by #1413 (OR22), AS BUILT 2026-10-01:* an empty canvas now carries a guide — "This
 pipeline has no activities yet. Drag one here from the Activities palette, or start from a
-template" — with three starter templates (`starterTemplates.ts`): *Load every CSV in a folder into
-a table* (#1420 part 4), *Summarise every document in a folder*, and *Call an API and stop on an
-error response*.
+template" — with starter templates (`starterTemplates.ts`): *Load every CSV in a folder into
+a table* (#1420 part 4), *Summarise every document in a folder*, *Call an API and stop on an
+error response*, and *Fetch JSON from an API into a table* (#1451: Web, then a Copy from Inline
+rows bound to the response body).
 - **Not a `<Panel>`.** U5's drop guard (`isOverCanvasSurface`) treats anything inside
   `.react-flow__panel` as chrome and refuses a drop on it, which a guide saying "drag here" cannot be.
   It is a plain absolutely-positioned child of `<ReactFlow>`, `pointer-events: none` except its

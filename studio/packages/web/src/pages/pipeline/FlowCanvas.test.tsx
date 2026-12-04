@@ -189,6 +189,7 @@ describe('FlowCanvas empty-canvas guide (#1413 OR22)', () => {
       'Load every CSV in a folder into a table',
       'Summarise every document in a folder',
       'Call an API and stop on an error response',
+      'Fetch JSON from an API into a table',
     ]);
     // The description is the button's accessible description, not just text.
     const describedBy = buttons[0]!.getAttribute('aria-describedby');
