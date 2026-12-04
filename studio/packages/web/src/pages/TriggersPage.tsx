@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type TriggerPublic } from '@autonomy-studio/shared';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useLatestSearchParams } from '../lib/useLatestSearchParams';
 import { useDisplayTimeZone } from '../lib/useDisplayTimeZone';
 import { triggersPath } from './triggers/triggersPath';
@@ -31,6 +31,7 @@ import {
   type PipelineOption,
 } from './triggers/triggerFormState';
 import { PageHeader } from '../lib/PageHeader';
+import { FilterPill } from '../lib/FilterPill';
 import { pageHelpId } from '../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { OneLine } from '../lib/OneLine';
@@ -315,6 +316,7 @@ export function TriggersPage() {
      editor's Trigger ▾ → View triggers). A stored trigger names a VERSION, so
      the match is on that pipeline's versions — the ones this page already
      loads. `null` = unfiltered. The URL is the only authority, as on Runs. */
+  const navigate = useNavigate();
   const [searchParams] = useLatestSearchParams();
   const pipelineFilter = searchParams.get(RUN_FILTER_PARAMS.pipelineId);
   const filterPipeline =
@@ -389,7 +391,7 @@ export function TriggersPage() {
           something new. `useTransientNotice` was considered and rejected: it
           auto-clears, which would evaporate a run link the operator was given. */}
       {(actionMsg || visibleOutcomes.length > 0) && (
-        <div role="log" className="notice">
+        <div role="log" className="notice fire-outcomes">
           {actionMsg && <p>{actionMsg}</p>}
           {visibleOutcomes.map((outcome) => (
             <p key={outcome.triggerId}>
@@ -426,8 +428,8 @@ export function TriggersPage() {
       {webhookSecret && (
         <div className="secret-reveal">
           <p>
-            Webhook secret for <strong>{webhookSecret.triggerName}</strong> — copy it now, it is
-            shown only once:
+            Webhook secret for <strong>{webhookSecret.triggerName}</strong>. Copy it now; it is
+            shown only once.
           </p>
           <p>
             <code>{webhookSecret.secret}</code>
@@ -448,12 +450,14 @@ export function TriggersPage() {
         <div>
           {triggers === null && !loadError && <Skeleton label="Loading triggers…" shape="table" />}
 
+          {/* #1666 — the pipeline filter as a pill, as on Runs: "Pipeline: X ✕". */}
           {pipelineFilter !== null && (
-            <p className="page-hint" data-testid="trigger-pipeline-filter">
-              Showing the triggers of{' '}
-              {filterPipeline !== null ? <strong>{filterPipeline.name}</strong> : 'one pipeline'}.{' '}
-              <Link to={triggersPath()}>Show all triggers</Link>
-            </p>
+            <div className="run-filters" data-testid="trigger-pipeline-filter">
+              <FilterPill name="Pipeline" active onRemove={() => void navigate(triggersPath())}>
+                <span className="filter-pill__axis">Pipeline</span>
+                <strong>{filterPipeline !== null ? filterPipeline.name : 'one pipeline'}</strong>
+              </FilterPill>
+            </div>
           )}
 
           {shownTriggers !== null && shownTriggers.length === 0 && (
