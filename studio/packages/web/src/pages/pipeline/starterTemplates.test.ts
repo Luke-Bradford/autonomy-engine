@@ -57,7 +57,7 @@ function bound(template: StarterTemplate): Node[] {
 }
 
 describe('STARTER_TEMPLATES (#1413 OR22, #1420 part 4)', () => {
-  it('offers the three starters, the CSV-folder recipe first', () => {
+  it('offers the four starters, the CSV-folder recipe first', () => {
     expect(STARTER_TEMPLATES.map((t) => t.id)).toEqual([
       'csv-folder-to-table',
       'summarise-folder',
