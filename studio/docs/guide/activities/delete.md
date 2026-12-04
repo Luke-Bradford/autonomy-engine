@@ -40,6 +40,7 @@ Delete a file, or the files in a folder that match a wildcard, on a file system,
 | Session log | `logLevel` | Warnings logs what was skipped or kept, and any failure. Everything also logs each item or batch handled. Choices: Off (`off`), Warnings (`warning`), Everything (`info`). Default: `warning`. |
 | Write to | `logTo` | Run log keeps up to 1000 lines with the run, in its Logs tab. Folder writes every line to a CSV file. Choices: Run log (`run`), Folder (`folder`). Default: `run`. |
 | Log folder | `logFolder` | The folder the CSV file is written to, on the same connection. Absolute, or relative to the connection's first allowed folder. It must exist. Optional. |
+| Log mode | `logMode` | Reliable writes the log after each file or batch, and stops the copy if it cannot. Best effort writes it in batches and keeps copying, so the file can miss lines. Choices: Best effort (`bestEffort`), Reliable (`reliable`). Default: `reliable`. |
 
 ### Outputs
 

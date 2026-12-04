@@ -794,7 +794,13 @@
 // answer text and structured mode reads its fence from it. A pre-830 build strips
 // the key and would run the connection with raw JSONL output, so such a connection
 // is refused at import rather than run with the wrong output.
-export const CATALOG_VERSION = 96;
+// BUMP 96→97 for #1753: Delete's session *Log mode* (`logMode`). Delete's schema
+// is not strict, so a pre-1753 build strips it and writes the folder log once, at
+// the end, where this build appends each line as it is deleted. Best effort
+// finishes a Delete whose log could not be written with a warning, where a
+// pre-1753 build fails it: an outcome, not only a log line. Reliable is the
+// default and keeps the old outcome.
+export const CATALOG_VERSION = 97;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the
