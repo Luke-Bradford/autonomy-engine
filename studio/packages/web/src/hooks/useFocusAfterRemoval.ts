@@ -19,11 +19,9 @@ import type { RowMenuOrigin } from '../lib/RowMoreMenu';
  *     row is already gone when the dialog asks `restoreFocus` (it asks once it
  *     has gone, `useConfirm`). The lookup then answers with the neighbour.
  *
- * The same pattern as `FactoryResources`' `deletingRow` (an effect on the list,
- * since the handler runs before React removes the row) and
- * `RunWindowsEditor`'s pending focus (the neighbour, else a fallback, rather
- * than stranding). FactoryResources keeps its own because a draft can own
- * focus there.
+ * This also serves the Factory Resources pane, whose rows are list items in a
+ * folder tree rather than table rows. Folder list items have no action menu, so
+ * the neighbour lookup skips them.
  *
  * Only a STRANDED focus is moved: if the operator has gone somewhere else by
  * the time the row leaves, they stay there.
@@ -44,17 +42,27 @@ export interface FocusAfterRemoval {
   readonly removing: (id: string, origin: RowMenuOrigin) => () => void;
 }
 
-/** The row after the origin's row, else the one before it. */
+/** Whether this structural row owns an actions button, rather than containing one in a child row. */
+function menuButtonIn(row: Element | null): HTMLElement | null {
+  if (row === null || !row.isConnected) return null;
+  const button = row.querySelector<HTMLElement>('.row-menu__trigger');
+  return button?.closest('tr, li') === row ? button : null;
+}
+
+function nextMenuRow(row: Element | null, direction: 'nextElementSibling' | 'previousElementSibling') {
+  let candidate = row?.[direction] ?? null;
+  while (candidate !== null && menuButtonIn(candidate) === null) {
+    candidate = candidate[direction];
+  }
+  return candidate;
+}
+
+/** The action row after the origin's row, else the one before it. */
 function neighbourRow(origin: RowMenuOrigin): Element | null {
   // Looked up again: a list refreshed while a dependants read ran may have
   // replaced the node `element` holds.
-  const row = (origin.find() ?? origin.element).closest('tr');
-  return row?.nextElementSibling ?? row?.previousElementSibling ?? null;
-}
-
-function menuButtonIn(row: Element | null): HTMLElement | null {
-  if (row === null || !row.isConnected) return null;
-  return row.querySelector<HTMLElement>('.row-menu__trigger');
+  const row = (origin.find() ?? origin.element).closest('tr, li');
+  return nextMenuRow(row, 'nextElementSibling') ?? nextMenuRow(row, 'previousElementSibling');
 }
 
 function stranded(): boolean {

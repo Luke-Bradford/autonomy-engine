@@ -730,7 +730,7 @@ describe('FactoryResources — row actions', () => {
    * focus to its trigger on close — which by then is gone — so focus would fall
    * to `<body>` and Tab would restart from the top of the document.
    */
-  it('hands focus somewhere real after deleting the row it came from', async () => {
+  it('hands focus to the next pipeline after deleting the row it came from', async () => {
     const user = userEvent.setup();
     listMock.mockResolvedValueOnce([ALPHA, BETA]).mockResolvedValue([BETA]);
     renderPane();
@@ -740,7 +740,9 @@ describe('FactoryResources — row actions', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     await answerConfirm(user, 'accept');
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'New pipeline' })).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'More actions for Beta' })).toHaveFocus(),
+    );
   });
 
   /**
@@ -858,7 +860,9 @@ describe('FactoryResources — row actions', () => {
     });
 
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Beta' })).toBeNull());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'New pipeline' })).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'More actions for Alpha' })).toHaveFocus(),
+    );
   });
 
   /**
