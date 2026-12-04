@@ -2148,7 +2148,7 @@ export type RefSite =
   | {
       kind: 'container';
       containerId: string;
-      field: Extract<ContainerConfigField, 'exitWhen' | 'items'>;
+      field: Extract<ContainerConfigField, 'exitWhen' | 'items'> | 'userProperties';
     };
 
 /**
@@ -2211,7 +2211,13 @@ export function availableRefs(
     const c = containers.find((x) => x.id === site.containerId);
     // A field the kind does not carry is a clear-only repair path in the panel
     // (`validateDoc` refuses it whatever it holds), so nothing is offered there.
-    if (c === undefined || !CONTAINER_CONFIG_FIELDS[c.kind].includes(site.field)) return [];
+    if (c === undefined) return [];
+    // `userProperties` is a General field every kind carries (#1814), so it is
+    // not in the per-kind config list. Its rows resolve in the OUTER scope the
+    // save checks them in — the one `items` is (#1673), with no `${item}`.
+    if (site.field !== 'userProperties' && !CONTAINER_CONFIG_FIELDS[c.kind].includes(site.field)) {
+      return [];
+    }
     const scope =
       site.field === 'exitWhen'
         ? exitWhenScope(c, declared, variables, globals, outputsById, secureOutputIds)
