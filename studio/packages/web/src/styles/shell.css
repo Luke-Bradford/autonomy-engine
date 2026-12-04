@@ -1079,3 +1079,9 @@ a {
   color: var(--muted);
   max-width: 60ch;
 }
+
+/* #1636: a menu portalled into `main` (see shell/mainPortal.ts) sits over the
+   dock (15) and every other in-page layer (20 at most), as the connection list. */
+.main-menu-popover {
+  z-index: 25;
+}

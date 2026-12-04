@@ -1,9 +1,11 @@
 import type { RefObject } from 'react';
-import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger } from '@fluentui/react-components';
+import { Menu, MenuItem, MenuPopover, MenuTrigger } from '@fluentui/react-components';
 import { ChevronDownRegular } from '@fluentui/react-icons';
 import type { BindingSelection } from '../triggers/binding';
 import { runTitle } from './runNowRules';
 import { newTriggerTitle } from './triggerColumnRules';
+import { MainMenuList } from '../../shell/MainMenuList';
+import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
  * #1476 OR28 — Trigger ▾, ADF's: Trigger now is #1395's Run (the latest saved
@@ -38,15 +40,16 @@ export function EditorTriggerMenu({
   onEditTriggers: () => void;
   onViewTriggers: () => void;
 }) {
+  const mainMenu = useMainMenu();
   return (
-    <Menu>
+    <Menu {...mainMenu}>
       <MenuTrigger disableButtonEnhancement>
         <button type="button" ref={buttonRef}>
           Trigger <ChevronDownRegular aria-hidden="true" />
         </button>
       </MenuTrigger>
-      <MenuPopover>
-        <MenuList>
+      <MenuPopover className={MAIN_MENU_CLASS}>
+        <MainMenuList>
           <MenuItem
             disabled={runReason !== null}
             subText={runReason ?? (headVersion !== null ? runTitle(headVersion, dirty) : undefined)}
@@ -70,7 +73,7 @@ export function EditorTriggerMenu({
           </MenuItem>
           <MenuItem onClick={onEditTriggers}>Edit triggers…</MenuItem>
           <MenuItem onClick={onViewTriggers}>View triggers</MenuItem>
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );
