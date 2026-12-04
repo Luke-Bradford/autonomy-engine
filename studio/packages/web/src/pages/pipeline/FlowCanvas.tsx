@@ -44,6 +44,7 @@ import {
   implicitRouting,
   inactiveMarkAs,
   isInactive,
+  type Container,
   type ContainerKind,
   type Dataset,
   type Position as DomainPosition,
@@ -64,6 +65,7 @@ import {
   NEW_CONTAINER_CONFIRM,
   sharedContainer,
   newContainerQuestion,
+  withArticle,
   routingChangeBetween,
   routingSentence,
 } from './containerRules';
@@ -117,7 +119,9 @@ import {
 } from './ports';
 import {
   assignContainerChild,
+  buildContainer,
   cascadeDeleteContainer,
+  containersWithNew,
   nextSelection,
   selectedNodeIds,
   selectionAllInactive,
@@ -138,6 +142,12 @@ import {
   type CanvasMenuMoves,
   type CanvasMenuRequest,
 } from './CanvasContextMenu';
+
+/** #1613 — the field a freshly wrapped box still needs, which its panel focuses. */
+const WRAP_FOCUS_FIELD: Partial<Record<ContainerKind, string>> = {
+  foreach: 'items',
+  loop: 'exitWhen',
+};
 
 interface ActivityData extends Record<string, unknown> {
   title: string;
@@ -2491,6 +2501,52 @@ export function FlowCanvas({
   );
 
   /**
+   * #1613 — Wrap in ▸ ForEach / Until / Stage: a NEW box of `kind` around the
+   * selected activities, in one undoable edit (`createContainer`), gated by the
+   * same `containerEditQuestion` as `moveIntoContainer`. The new box is then
+   * selected and its panel asked to focus the field a valid doc still needs
+   * (ForEach → Items, Until → Exit when), as for a palette-dropped box.
+   */
+  const wrapInContainer = useCallback(
+    async (kind: ContainerKind, restoreFocus?: () => HTMLElement | null) => {
+      const state = store.getState();
+      const ids = selectedNodeIds(state);
+      if (ids.length === 0) return;
+      const built = buildContainer(kind, null, {});
+      if ('error' in built) return;
+      const box: Container = { ...built.container, children: ids };
+      const what =
+        ids.length === 1
+          ? (activityLabels(state.nodes).get(ids[0]!) ?? 'this activity')
+          : `${ids.length} activities`;
+      const message = containerEditQuestion(
+        state,
+        containersWithNew(state.containers, box),
+        'Undo (⌘Z) removes the box and leaves the activities where they were.',
+        `Wrap ${what} in ${withArticle(CONTAINER_KIND_LABELS[kind])} container?`,
+      );
+      if (
+        message !== null &&
+        !(await confirm({
+          message,
+          confirmLabel: 'Wrap',
+          tone: CONTAINER_EDIT_TONE,
+          ...(restoreFocus === undefined ? {} : { restoreFocus }),
+        }))
+      ) {
+        return;
+      }
+      const st = store.getState();
+      st.createContainer(box);
+      if (!store.getState().containers.some((c) => c.id === box.id)) return;
+      st.select({ kind: 'container', id: box.id });
+      const field = WRAP_FOCUS_FIELD[kind];
+      if (field !== undefined) st.requestPanelFocus(box.id, field);
+    },
+    [store, confirm],
+  );
+
+  /**
    * Every dragged activity joins the box the pointer was released over, through
    * `moveIntoContainer`. The box that already holds EVERY dragged node is
    * excluded (its box contains them by construction). Dragging OUT is the
@@ -2576,6 +2632,7 @@ export function FlowCanvas({
           disabledReason={commandDisabledReason}
           moves={menuMoves}
           allInactive={menuAllInactive}
+          onWrap={(kind) => void wrapInContainer(kind)}
           onMove={(target) => {
             const ids = selectedNodeIds(store.getState());
             /* The menu item that asked is gone once the dialog closes, so focus

@@ -32,9 +32,22 @@ export function FieldGrid({
 }
 
 /** One field's box in a `FieldGrid`; a DIRECT child of it, or the grid misses it. */
-export function FieldCell({ span, children }: { span: 'short' | 'long'; children: ReactNode }) {
+export function FieldCell({
+  span,
+  field,
+  children,
+}: {
+  span: 'short' | 'long';
+  /** #1613 — the field's key (`data-field`), for `focusField` to find the control. */
+  field?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="config-cell" data-field-span={span}>
+    <div
+      className="config-cell"
+      data-field-span={span}
+      {...(field === undefined ? {} : { 'data-field': field })}
+    >
       {children}
     </div>
   );

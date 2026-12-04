@@ -783,3 +783,45 @@ describe('ContainerPanel — the General tab (#1600 C0e)', () => {
     ]);
   });
 });
+
+describe('ContainerPanel takes a focus request (#1613)', () => {
+  function mountFocused(container: Container, field: string) {
+    const onFocusDone = vi.fn();
+    render(
+      <ContainerPanel
+        container={container}
+        nodes={NODES}
+        edges={[]}
+        containers={[container]}
+        params={[]}
+        variables={[]}
+        globals={[]}
+        onApply={() => {}}
+        onGeneral={() => {}}
+        onUserProperties={() => {}}
+        onCopy={() => {}}
+        onDuplicate={() => {}}
+        focusRequest={field}
+        onFocusDone={onFocusDone}
+      />,
+    );
+    return onFocusDone;
+  }
+
+  it.each([
+    ['foreach', 'items'],
+    ['loop', 'exitWhen'],
+  ] as const)(
+    'a %s box opens on its %s field, focused, and reports it took the request',
+    (kind, field) => {
+      const onFocusDone = mountFocused(
+        { id: 'box_1', kind, children: ['n_a'] } as Container,
+        field,
+      );
+      const cell = document.querySelector<HTMLElement>(`[data-field="${field}"]`)!;
+      expect(cell).not.toBeNull();
+      expect(cell.contains(document.activeElement)).toBe(true);
+      expect(onFocusDone).toHaveBeenCalled();
+    },
+  );
+});

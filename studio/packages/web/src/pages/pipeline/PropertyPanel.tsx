@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { EdgePanel } from './EdgePanel';
 import { MultiSelectionPanel } from './MultiSelectionPanel';
 import { NodePanel } from './NodePanel';
@@ -70,6 +71,8 @@ export function PropertyPanel({
   // `NodePanel` is keyed per node: selecting another activity remounts it, and
   // the operator should land on the tab they were using, as ADF does. #1475 —
   // in `uiStore`, so that holds across a reload and across pipelines too.
+  const panelFocus = useStore(store, (s) => s.panelFocus);
+  const clearPanelFocus = useCallback(() => store.getState().clearPanelFocus(), [store]);
   const nodeTab = useStore(uiStore, (s) => s.dockNodeTab);
   const setNodeTab = useStore(uiStore, (s) => s.setDockNodeTab);
   const pipelineTab = useStore(uiStore, (s) => s.dockPipelineTab);
@@ -124,6 +127,8 @@ export function PropertyPanel({
         onUserProperties={(rows, coalesceKey) =>
           store.getState().setContainerUserProperties(container.id, rows, coalesceKey)
         }
+        focusRequest={panelFocus?.id === container.id ? panelFocus.field : undefined}
+        onFocusDone={clearPanelFocus}
         onCopy={() => {
           if (store.getState().copyContainer(container.id, pipelineId)) {
             onNotice(
