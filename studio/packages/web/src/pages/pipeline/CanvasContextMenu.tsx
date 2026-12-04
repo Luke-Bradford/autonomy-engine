@@ -9,6 +9,7 @@ import {
 } from '@fluentui/react-components';
 import { CONTAINER_KIND_LABELS, type ContainerKind } from '@autonomy-studio/shared';
 import type { CanvasCommand } from './canvasCommands';
+import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
  * Where a context menu was asked for, in viewport pixels, and on what: the
@@ -116,6 +117,12 @@ export function CanvasContextMenu({
     }),
     [x, y],
   );
+  const placement = useMemo(
+    () => ({ target: at, position: 'below', align: 'start' }) as const,
+    [at],
+  );
+  const mainMenu = useMainMenu(placement);
+  const subMenu = useMainMenu();
   if (request === null) return null;
   const disabled = disabledReason !== null;
   const subText = disabledReason ?? undefined;
@@ -123,14 +130,14 @@ export function CanvasContextMenu({
     request.target === 'pane' ? SELECTION_ITEMS.filter((i) => i.cmd === 'paste') : SELECTION_ITEMS;
   return (
     <Menu
+      {...mainMenu}
       open
       onOpenChange={(_, data) => {
         if (!data.open) onClose();
       }}
-      positioning={{ target: at, position: 'below', align: 'start' }}
       closeOnScroll
     >
-      <MenuPopover>
+      <MenuPopover className={MAIN_MENU_CLASS}>
         <MenuList aria-label={request.target === 'pane' ? 'Canvas' : 'Selection'}>
           {items.map((item) => (
             <MenuItem
@@ -146,7 +153,7 @@ export function CanvasContextMenu({
           {request.target === 'selection' && moves !== null && (
             <>
               <MenuDivider />
-              <Menu>
+              <Menu {...subMenu}>
                 <MenuTrigger disableButtonEnhancement>
                   <MenuItem
                     disabled={disabled || moves.into.length === 0}
@@ -157,7 +164,7 @@ export function CanvasContextMenu({
                     Move into
                   </MenuItem>
                 </MenuTrigger>
-                <MenuPopover>
+                <MenuPopover className={MAIN_MENU_CLASS}>
                   <MenuList aria-label="Move into">
                     {moves.into.map((c) => (
                       <MenuItem key={c.id} disabled={disabled} onClick={() => onMove(c.id)}>
@@ -167,13 +174,13 @@ export function CanvasContextMenu({
                   </MenuList>
                 </MenuPopover>
               </Menu>
-              <Menu>
+              <Menu {...subMenu}>
                 <MenuTrigger disableButtonEnhancement>
                   <MenuItem disabled={disabled} subText={subText}>
                     Wrap in
                   </MenuItem>
                 </MenuTrigger>
-                <MenuPopover>
+                <MenuPopover className={MAIN_MENU_CLASS}>
                   <MenuList aria-label="Wrap in">
                     {WRAP_KINDS.map((kind) => (
                       <MenuItem key={kind} disabled={disabled} onClick={() => onWrap(kind)}>

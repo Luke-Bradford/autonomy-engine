@@ -2,11 +2,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { DENSITIES, THEMES, expectAppearance, preferAppearance } from './support/appearance';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { TITLED_PAGES } from './support/pages';
+import { editorMenuItem, editorMenuTrigger } from './support/canvas';
+import { openNewConnection } from './support/newConnection';
 import { openRunView, properties } from './support/panels';
+import { rowMenuButton } from './support/rowMenu';
 import { fireAndSettle, nodeById, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { seedConnection, seedDataset } from './support/seedResources';
 import { fluentRootReady } from './support/theme';
@@ -240,6 +243,157 @@ for (const theme of THEMES) {
       }
     });
   }
+}
+
+/**
+ * #1636 — the open states the loop above never reaches: every popup menu (each
+ * must sit inside a landmark, not at the end of `<body>`), the Manage form
+ * drawers, New / Duplicate pipeline, and the editor's other dock tabs, Problems,
+ * version history and the expanded toolbox. One test per theme, comfortable.
+ */
+for (const theme of THEMES) {
+  test(`axe: 0 violations on every open menu, drawer and dock state, ${theme}`, async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const problems = collectPageProblems(page);
+    const tag = `e2e-axe-open-${theme}`;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await preferAppearance(page, theme, 'comfortable');
+    const { pipelineVersionId } = await seedVersion(page, `${tag} run`, {
+      nodes: [{ id: 'a', position: { x: 0, y: 0 } }],
+    });
+    await fireAndSettle(page, pipelineVersionId, `${tag} trigger`);
+    const findings: Finding[] = [];
+
+    /** Opens a view, scans it, and closes it again with Escape. */
+    const scanOpen = async (view: string, open: () => Promise<void>, ready: Locator) => {
+      await open();
+      await expect(ready.first()).toBeVisible();
+      await scan(page, view, findings);
+      await page.keyboard.press('Escape');
+    };
+    const goto = async (path: string, heading: string) => {
+      await page.goto(`/#${path}`);
+      await fluentRootReady(page);
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    };
+
+    // Menus on the lists.
+    await goto('/monitor/runs', 'Runs');
+    await expect(
+      page
+        .getByRole('row')
+        .filter({ hasText: `${tag} run` })
+        .first(),
+    ).toBeVisible();
+    await scanOpen(
+      'Runs, Columns menu',
+      () => page.getByRole('button', { name: /^Columns/ }).click(),
+      page.getByRole('menuitemcheckbox').first(),
+    );
+    await scanOpen(
+      'Runs, Add filter menu',
+      () => page.getByRole('button', { name: 'Add filter' }).click(),
+      page.getByRole('menuitem').first(),
+    );
+    await scanOpen(
+      'Runs, row menu',
+      () => rowMenuButton(page).first().click(),
+      page.getByRole('menuitem').first(),
+    );
+    await goto('/author/pipelines', 'Pipelines');
+    await scanOpen(
+      'Pipelines, row menu',
+      () => rowMenuButton(page, `${tag} run`).click(),
+      page.getByRole('menuitem').first(),
+    );
+    await rowMenuButton(page, `${tag} run`).click();
+    await page.getByRole('menuitem', { name: 'Duplicate…', exact: true }).click();
+    await expect(page.getByRole('form', { name: /^Duplicate/ })).toBeVisible();
+    await scan(page, 'Duplicate pipeline drawer', findings);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /New pipeline/ }).click();
+    await expect(page.getByRole('form', { name: 'New pipeline' })).toBeVisible();
+    await scan(page, 'New pipeline drawer', findings);
+    await page.keyboard.press('Escape');
+
+    // The Manage form drawers.
+    await goto('/manage/connections', 'Connections');
+    await openNewConnection(page, 'fs');
+    await scan(page, 'Connection form drawer', findings);
+    await page.keyboard.press('Escape');
+    await goto('/manage/datasets', 'Datasets');
+    await page.getByRole('button', { name: 'New dataset' }).click();
+    await expect(page.getByRole('form').first()).toBeVisible();
+    await scan(page, 'Dataset form drawer', findings);
+    await page.keyboard.press('Escape');
+    await goto('/manage/triggers', 'Triggers');
+    await page.getByRole('button', { name: 'New trigger' }).click();
+    await expect(page.getByRole('form').first()).toBeVisible();
+    await scan(page, 'Trigger form drawer', findings);
+    await page.keyboard.press('Escape');
+    await goto('/manage/secrets', 'Secrets');
+    await page.getByRole('button', { name: 'New secret' }).click();
+    await expect(page.getByRole('form').first()).toBeVisible();
+    await scan(page, 'Secret form drawer', findings);
+    await page.keyboard.press('Escape');
+    await goto('/manage/global-params', 'Global parameters');
+    await page.getByRole('button', { name: 'New global parameter' }).click();
+    await expect(page.getByRole('form').first()).toBeVisible();
+    await scan(page, 'Global parameter form drawer', findings);
+    await page.keyboard.press('Escape');
+
+    // The editor.
+    await openSeededCanvas(page, `${tag} editor`, {
+      nodes: [
+        { id: 'a', position: { x: 0, y: 0 } },
+        { id: 'b', position: { x: 300, y: 0 } },
+      ],
+    });
+    await scanOpen(
+      'editor, More pipeline actions menu',
+      () => editorMenuTrigger(page).click(),
+      page.getByRole('menuitem'),
+    );
+    await scanOpen(
+      'editor, Trigger menu',
+      () => page.getByRole('button', { name: 'Trigger', exact: true }).click(),
+      page.getByRole('menuitem'),
+    );
+    await scanOpen(
+      'editor, canvas context menu on an activity',
+      () => nodeById(page, 'a').click({ button: 'right' }),
+      page.getByRole('menuitem'),
+    );
+    await scanOpen(
+      'editor, canvas context menu on the pane',
+      () =>
+        page.locator('.react-flow__pane').click({ button: 'right', position: { x: 600, y: 400 } }),
+      page.getByRole('menuitem'),
+    );
+    await nodeById(page, 'a').click();
+    const tabs = properties(page)
+      .getByRole('tablist', { name: 'Activity properties' })
+      .getByRole('tab');
+    const names = await tabs.allTextContents();
+    for (const name of names) {
+      await properties(page).getByRole('tab', { name, exact: true }).click();
+      await scan(page, `editor, activity dock tab ${name}`, findings);
+    }
+    await page.locator('.react-flow__pane').click({ position: { x: 600, y: 500 } });
+    const pipelineTabs = properties(page).getByRole('tablist').getByRole('tab');
+    for (const name of await pipelineTabs.allTextContents()) {
+      await properties(page).getByRole('tab', { name, exact: true }).click();
+      await scan(page, `editor, pipeline dock tab ${name}`, findings);
+    }
+    await (await editorMenuItem(page, /^Show version history/)).click();
+    await expect(page.getByTestId('version-history')).toBeVisible();
+    await scan(page, 'editor, version history', findings);
+
+    expect(findings, report(findings)).toEqual([]);
+    await expectQuiet(page, problems);
+  });
 }
 
 /**

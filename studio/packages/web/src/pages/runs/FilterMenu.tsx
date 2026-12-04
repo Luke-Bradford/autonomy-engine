@@ -5,6 +5,7 @@ import {
   MenuPopover,
   MenuTrigger,
 } from '@fluentui/react-components';
+import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
  * A filter bar's multi-select: Fluent's checkbox menu, which brings the
@@ -36,6 +37,7 @@ export function FilterMenu<V extends string>({
   /** The values now checked, in no particular order. */
   onChange: (checked: string[]) => void;
 }) {
+  const mainMenu = useMainMenu();
   const summary =
     checked.length === 0
       ? 'All'
@@ -44,6 +46,7 @@ export function FilterMenu<V extends string>({
         : `${String(checked.length)} ${countNoun}`;
   return (
     <Menu
+      {...mainMenu}
       checkedValues={{ [name]: [...checked] }}
       onCheckedValueChange={(_, data) => onChange(data.checkedItems)}
     >
@@ -52,7 +55,7 @@ export function FilterMenu<V extends string>({
           {label}: {summary} <span aria-hidden="true">▾</span>
         </button>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuPopover className={MAIN_MENU_CLASS}>
         <MenuList>
           {values.map((v) => (
             <MenuItemCheckbox key={v} name={name} value={v}>

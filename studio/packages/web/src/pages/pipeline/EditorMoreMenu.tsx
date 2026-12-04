@@ -8,6 +8,7 @@ import {
 } from '@fluentui/react-components';
 import { MoreHorizontalRegular } from '@fluentui/react-icons';
 import { partText, type BadgePart } from './editorState';
+import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
  * #1397 — everything the editor's header does less often, in one ⋯ menu.
@@ -63,8 +64,9 @@ export function EditorMoreMenu({
     foldedGitAlert === null
       ? 'More pipeline actions'
       : `More pipeline actions (git: ${foldedGitAlert.label})`;
+  const mainMenu = useMainMenu();
   return (
-    <Menu>
+    <Menu {...mainMenu}>
       <MenuTrigger disableButtonEnhancement>
         <button
           id={id}
@@ -80,7 +82,7 @@ export function EditorMoreMenu({
           <MoreHorizontalRegular aria-hidden="true" />
         </button>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuPopover className={MAIN_MENU_CLASS}>
         <MenuList>
           {validateFolded && (
             <MenuItem

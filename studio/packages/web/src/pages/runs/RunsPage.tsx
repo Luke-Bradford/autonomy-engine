@@ -89,6 +89,7 @@ import { FORM_SECTION_HINTS } from '../../lib/form/sectionHints';
 import { Skeleton } from '../../lib/Skeleton';
 import { NoRunsYet } from './NoRunsYet';
 import { Status } from '../../shell/announcer';
+import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
  * U29 (#1015) — which rendering of the SAME filtered rows is on screen. A view,
@@ -286,6 +287,7 @@ export function RunsPage({
 
 /** `RunsPage` once any restore has happened: the list itself. */
 function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
+  const mainMenu = useMainMenu();
   const zone = useDisplayTimeZone(ui);
   const live = useStore(ui, (s) => s.runsLive);
   const setLive = useStore(ui, (s) => s.setRunsLive);
@@ -992,14 +994,14 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
         ))}
 
         {OPTIONAL_RUN_FILTERS.some(({ param }) => !shownFilter(param)) && (
-          <Menu>
+          <Menu {...mainMenu}>
             <MenuTrigger disableButtonEnhancement>
               <button type="button" className="subtle run-filters__add" data-filter-add="">
                 <AddRegular aria-hidden="true" />
                 Add filter
               </button>
             </MenuTrigger>
-            <MenuPopover>
+            <MenuPopover className={MAIN_MENU_CLASS}>
               <MenuList>
                 {OPTIONAL_RUN_FILTERS.filter(({ param }) => !shownFilter(param)).map(
                   ({ param, label }) => (

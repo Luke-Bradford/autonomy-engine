@@ -4,6 +4,7 @@ import { ChevronDownRegular } from '@fluentui/react-icons';
 import type { BindingSelection } from '../triggers/binding';
 import { runTitle } from './runNowRules';
 import { newTriggerTitle } from './triggerColumnRules';
+import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
  * #1476 OR28 — Trigger ▾, ADF's: Trigger now is #1395's Run (the latest saved
@@ -38,14 +39,15 @@ export function EditorTriggerMenu({
   onEditTriggers: () => void;
   onViewTriggers: () => void;
 }) {
+  const mainMenu = useMainMenu();
   return (
-    <Menu>
+    <Menu {...mainMenu}>
       <MenuTrigger disableButtonEnhancement>
         <button type="button" ref={buttonRef}>
           Trigger <ChevronDownRegular aria-hidden="true" />
         </button>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuPopover className={MAIN_MENU_CLASS}>
         <MenuList>
           <MenuItem
             disabled={runReason !== null}

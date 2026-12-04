@@ -12,6 +12,7 @@ import { ariaSortOf, type SortDir } from './urlSort';
 import { PaneSplitter } from '../shell/PaneSplitter';
 import { SortButton } from './SortButton';
 import { visibleGridColumns, type GridColumnSpec } from '../stores/gridColumns';
+import { MAIN_MENU_CLASS, useMainMenu } from '../shell/mainPortal';
 
 /* The class names are the runs grid's, which drew these first: `.runs-grid`,
    `.runs-grid-scroll` and `.runs-grid__resizer` are the shared grid styles. */
@@ -116,11 +117,13 @@ export function GridColumnsMenu<Id extends string>({
   onHiddenChange: (hidden: readonly Id[]) => void;
   onReset: () => void;
 }) {
+  const mainMenu = useMainMenu();
   const shown = visibleGridColumns(spec, hidden, pinned);
   const required = (column: Id) => spec.required.includes(column);
   const locked = (column: Id) => required(column) || pinned(column);
   return (
     <Menu
+      {...mainMenu}
       checkedValues={{ columns: shown }}
       onCheckedValueChange={(_, data) =>
         setHidden(
@@ -139,7 +142,7 @@ export function GridColumnsMenu<Id extends string>({
           Columns <span aria-hidden="true">▾</span>
         </button>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuPopover className={MAIN_MENU_CLASS}>
         <MenuList>
           {spec.columns.map((column) => (
             <MenuItemCheckbox
