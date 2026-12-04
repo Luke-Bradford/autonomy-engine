@@ -112,9 +112,29 @@ test.describe('U14c run-window editor', () => {
     await form.getByLabel('Window 2 start').fill('12:00');
     await form.getByLabel('Window 2 end').fill('12:00');
 
+    // #1922 — leave End 2 first and let its blur mark it, so that blur cannot
+    // overlap the Save press's own refusal and focus move (flaky in CI).
+    const end2 = form.getByLabel('Window 2 end');
+    await page.keyboard.press('Tab');
+    await expect(end2).toHaveAttribute('aria-invalid', 'true');
+
     await form.getByRole('button', { name: /Create trigger/i }).click();
     // Equal bounds are refused on `end`: window 2's End, not the list's first control.
-    const end2 = form.getByLabel('Window 2 end');
+    // Wait for the Save's own refusal (the summary) before asking where focus is.
+    await expect(form.getByRole('alert')).toContainText('Window 2 end:');
+    // A failure names what held focus instead.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const a = document.activeElement;
+            return a === null
+              ? 'none'
+              : `${a.tagName.toLowerCase()}#${a.id}[${a.getAttribute('aria-label') ?? a.textContent?.trim().slice(0, 30) ?? ''}]`;
+          }),
+        { message: 'focus after a refused Save should be on Window 2 end' },
+      )
+      .toMatch(/^input#/);
     await expect(end2).toBeFocused();
     await expect(end2).toHaveAttribute('aria-invalid', 'true');
     await expect(end2).toHaveAccessibleDescription(/are equal/);
