@@ -268,7 +268,12 @@ test.describe('#917 Monitor › AI activity', () => {
     await page.goto('/#/monitor/ai');
     await fluentRootReady(page);
 
-    const idleNotice = page.getByText('No AI or agent activity in this window.');
+    // Scope this to the activity page. The shell's live announcer repeats the
+    // sentence after route changes, so a page-wide text locator is ambiguous
+    // despite the panel itself having rendered the right state.
+    const idleNotice = page
+      .locator('section[aria-labelledby="ai-activity-heading"]')
+      .getByText('No AI or agent activity in this window.');
     const noSubprocesses = page.getByText('None in this window', { exact: true });
 
     /* `toHaveCount(0)` rather than `not.toBeVisible()` for the absent side: a
