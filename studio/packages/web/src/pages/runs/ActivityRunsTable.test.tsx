@@ -948,3 +948,67 @@ describe('#1600 C0d ActivityRunsTable — user properties as columns', () => {
     expect(screen.getAllByRole('columnheader')).toHaveLength(ACTIVITY_RUN_COLUMNS.length);
   });
 });
+
+describe('#1540 ActivityRunsTable — a run too big to send whole', () => {
+  const group: ActivityRunGroup = {
+    containerId: 'fe',
+    kind: 'foreach',
+    status: 'success',
+    reason: null,
+    skipReason: null,
+    reused: false,
+    inactive: false,
+    startedAt: null,
+    finishedAt: null,
+    durationMs: null,
+    itemCount: 2,
+    iterations: [0, 1].map((index) => ({
+      index,
+      count: 2,
+      item: null,
+      status: 'success' as const,
+      startedAt: null,
+      finishedAt: null,
+      durationMs: null,
+    })),
+    userProperties: null,
+    position: 0,
+  };
+  const show = (onLoadIteration = vi.fn()) => {
+    render(
+      <MemoryRouter>
+        <ActivityRunsTable
+          rows={[]}
+          groups={[group]}
+          truncated={{
+            total: 10_000,
+            shown: 2_000,
+            omitted: [{ containerId: 'fe', indexes: [1] }],
+          }}
+          onLoadIteration={onLoadIteration}
+          error={null}
+          runStatus="success"
+          nameOf={() => null}
+          typeOf={() => null}
+          containerNameOf={() => null}
+        />
+      </MemoryRouter>,
+    );
+    return onLoadIteration;
+  };
+
+  it('says how many rows are shown and how many iterations are not loaded', () => {
+    show();
+    expect(screen.getByText(/Showing 2,000 of 10,000/)).toHaveTextContent(
+      /Showing 2,000 of 10,000 activity runs.*1 iterations not loaded/,
+    );
+  });
+
+  it('offers Load rows on an omitted iteration only, and asks for exactly it', () => {
+    const load = show();
+    const buttons = screen.getAllByRole('button', { name: 'Load rows' });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(load).toHaveBeenCalledWith('fe', 1);
+  });
+});

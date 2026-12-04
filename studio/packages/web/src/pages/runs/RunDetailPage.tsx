@@ -937,6 +937,8 @@ export function RunDetailPage({ runId }: { runId: string }) {
         rows={activityRuns.rows}
         groups={activityRuns.groups}
         basis={activityRuns.basis}
+        truncated={activityRuns.truncated}
+        onLoadIteration={activityRuns.loadIteration}
         error={activityRuns.error}
         runStatus={status}
         nameOf={nameOf}

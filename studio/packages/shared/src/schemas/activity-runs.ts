@@ -211,10 +211,35 @@ export type ActivityRunGroup = z.infer<typeof ActivityRunGroupSchema>;
 export const ActivityRunsBasisSchema = z.enum(['version', 'log']);
 export type ActivityRunsBasis = z.infer<typeof ActivityRunsBasisSchema>;
 
+/**
+ * #1540 — what a bounded response left out. A run with thousands of ForEach
+ * items has one row per item per body node, so past the server's row cap whole
+ * iterations are left out of `rows` (their group lines stay). `omitted` names
+ * them, and a read that asks for an iteration (`?iteration=<containerId>:<index>`)
+ * gets its rows whatever the cap.
+ */
+export const ActivityRunsTruncatedSchema = z.object({
+  /** Rows the run has. */
+  total: z.number().int().nonnegative(),
+  /** Rows in this response. */
+  shown: z.number().int().nonnegative(),
+  /** The iterations whose rows were left out, per container. */
+  omitted: z.array(
+    z.object({
+      containerId: z.string(),
+      indexes: z.array(z.number().int().nonnegative()),
+    }),
+  ),
+});
+export type ActivityRunsTruncated = z.infer<typeof ActivityRunsTruncatedSchema>;
+
 export const ActivityRunsResponseSchema = z.object({
   runId: z.string(),
   basis: ActivityRunsBasisSchema,
   rows: z.array(ActivityRunSchema),
   groups: z.array(ActivityRunGroupSchema),
+  /** `null` when every row is here. Optional so a reader of an older response
+   * still parses it. */
+  truncated: ActivityRunsTruncatedSchema.nullable().optional(),
 });
 export type ActivityRunsResponse = z.infer<typeof ActivityRunsResponseSchema>;
