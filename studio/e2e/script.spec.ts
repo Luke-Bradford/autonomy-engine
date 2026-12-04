@@ -250,7 +250,7 @@ test.describe('#1600 C10b-1 — Script on PostgreSQL', () => {
       await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as { version: number; catalogVersion: number; nodes: Record<string, unknown>[] }[];
     const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-    expect(latest.catalogVersion).toBe(96); // #830 — connection outputFormat
+    expect(latest.catalogVersion).toBe(97); // #1753 — Delete Log mode
     expect(latest.nodes.find((n) => n['id'] === 'script1')).toMatchObject({
       type: 'script',
       connectionId: pg,

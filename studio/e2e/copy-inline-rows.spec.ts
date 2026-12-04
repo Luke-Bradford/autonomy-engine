@@ -103,7 +103,7 @@ test.describe('#1600 C2b — Inline rows', () => {
         nodes: Record<string, unknown>[];
       }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-      expect(latest.catalogVersion).toBe(96); // #830 — connection outputFormat
+      expect(latest.catalogVersion).toBe(97); // #1753 — Delete Log mode
       expect(latest.nodes.find((n) => n['id'] === 'copy1')!['inlineDatasets']).toEqual({
         source: { kind: 'inline', config: { content: '[{"id": 1, "name": "Ada"}, {"id": 2}]' } },
       });
