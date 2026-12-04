@@ -611,3 +611,14 @@
 .runs-summary-line__label {
   color: var(--muted);
 }
+
+/* #1666 — a pill with no control inside (the Triggers page's pipeline filter):
+   the axis name drawn like a control's label, with its colon. */
+.filter-pill__axis {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.filter-pill__axis::after {
+  content: ':' / '';
+}

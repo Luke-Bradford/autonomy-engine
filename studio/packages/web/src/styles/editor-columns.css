@@ -416,3 +416,9 @@
 .version-preview-refusal {
   color: var(--warning);
 }
+
+/* #1666 — the version history's empty-state hint sits at the column's own gap,
+   with no paragraph margin added to it. */
+.version-history > .page-hint {
+  margin: 0;
+}

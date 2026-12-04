@@ -108,13 +108,11 @@ test('Trigger ▾ → View triggers lists this pipeline’s triggers, and Show a
   await expect(page).toHaveURL(
     new RegExp(`#/manage/triggers\\?pipeline=${encodeURIComponent(pipelineId)}$`),
   );
-  await expect(page.getByTestId('trigger-pipeline-filter')).toContainText(
-    `Showing the triggers of ${mine}.`,
-  );
+  await expect(page.getByTestId('trigger-pipeline-filter')).toContainText(mine);
   await expect(page.getByRole('row', { name: new RegExp(`mine-${stamp}`) })).toBeVisible();
   await expect(page.getByRole('row', { name: new RegExp(`theirs-${stamp}`) })).toHaveCount(0);
 
-  await page.getByRole('link', { name: 'Show all triggers' }).click();
+  await page.getByRole('button', { name: 'Remove Pipeline filter' }).click();
   await expect(page).toHaveURL(/#\/manage\/triggers$/);
   // #1411 OR20 — every trigger now; the list draws only the rows in view.
   await revealRow(page.getByRole('row', { name: new RegExp(`theirs-${stamp}`) }));

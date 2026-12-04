@@ -2167,9 +2167,9 @@ describe('TriggersPage — ?pipeline= filter (#1476)', () => {
     expect(screen.queryByText('Theirs')).toBeNull();
     expect(screen.queryByText('Unbound')).toBeNull();
     const note = screen.getByTestId('trigger-pipeline-filter');
-    expect(note).toHaveTextContent('Showing the triggers of My pipeline.');
+    expect(note).toHaveTextContent('PipelineMy pipeline');
 
-    fireEvent.click(within(note).getByRole('link', { name: 'Show all triggers' }));
+    fireEvent.click(within(note).getByRole('button', { name: 'Remove Pipeline filter' }));
     expect(await screen.findByText('Theirs')).toBeInTheDocument();
     expect(screen.getByText('Unbound')).toBeInTheDocument();
     expect(router.state.location.search).toBe('');
@@ -2180,9 +2180,7 @@ describe('TriggersPage — ?pipeline= filter (#1476)', () => {
     expect(
       await screen.findByText('No triggers are bound to this pipeline yet.'),
     ).toBeInTheDocument();
-    expect(screen.getByTestId('trigger-pipeline-filter')).toHaveTextContent(
-      'Showing the triggers of one pipeline.',
-    );
+    expect(screen.getByTestId('trigger-pipeline-filter')).toHaveTextContent('Pipelineone pipeline');
     expect(screen.queryByText('Nightly')).toBeNull();
   });
 });
