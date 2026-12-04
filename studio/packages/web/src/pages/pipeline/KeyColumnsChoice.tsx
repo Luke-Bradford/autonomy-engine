@@ -35,6 +35,9 @@ export function KeyColumnsChoice({
     <div className="config-field config-choice-set" role="group" aria-label={label}>
       <div className="object-list-label help-row">
         <span>{label}</span>
+        {keys.length === 0 && (
+          <span className="page-hint">None ticked uses the table&rsquo;s primary key.</span>
+        )}
       </div>
       <div className="config-choices">
         {choices.map((column) => (
@@ -47,9 +50,6 @@ export function KeyColumnsChoice({
           />
         ))}
       </div>
-      {keys.length === 0 && (
-        <p className="page-hint">None ticked uses the table&rsquo;s primary key.</p>
-      )}
     </div>
   );
 }
