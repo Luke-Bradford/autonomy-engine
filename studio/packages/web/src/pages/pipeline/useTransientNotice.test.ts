@@ -75,4 +75,16 @@ describe('useTransientNotice', () => {
 
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('bumps the sequence on every show, even for identical text', () => {
+    const { result } = renderHook(() => useTransientNotice(5_000));
+    const first = result.current[3];
+
+    act(() => result.current[1]('Copied 1 activity.'));
+    const second = result.current[3];
+    act(() => result.current[1]('Copied 1 activity.'));
+
+    expect(second).toBeGreaterThan(first);
+    expect(result.current[3]).toBeGreaterThan(second);
+  });
 });
