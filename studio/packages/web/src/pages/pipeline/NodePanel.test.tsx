@@ -481,10 +481,11 @@ describe('NodePanel (U7 per-activity config form)', () => {
     expect(panel.storedConfig()).toEqual({ url: 'https://x', headers: { 'X-A': '1' } });
   });
 
-  it('sends a malformed secret marker to the JSON editor instead of repairing it', () => {
+  it('gives a malformed secret marker its own JSON control instead of repairing it', () => {
     mountOver(httpNode({ url: 'https://x', secretHeaders: { A: { $secret: 'x', extra: 1 } } }));
 
-    expect(screen.getByLabelText('Config (JSON)')).toBeTruthy();
+    expect(screen.getByLabelText('Secret headers — JSON')).toBeTruthy();
+    expect(screen.getByLabelText('Request URL')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'secretHeaders' })).toBeNull();
   });
 
@@ -512,18 +513,19 @@ describe('NodePanel (U7 per-activity config form)', () => {
     expect(panel.storedConfig()).toEqual({ url: '' });
   });
 
-  it('falls back to the JSON editor when a saved value cannot be shown in its control', () => {
+  it('falls back only the field to JSON when a saved value cannot be shown in its control', () => {
     // The kind comes from the SCHEMA, the value from the DOC, and they can
     // legitimately disagree. Rendering an object into `url`'s text box would apply
     // back as "[object Object]" — a corruption caused by OPENING the panel.
     const panel = mountOver(httpNode({ url: { was: 'authored elsewhere' } }));
 
-    expect(screen.getByLabelText('Config (JSON)')).toBeTruthy();
-    expect(screen.queryByLabelText('Request URL')).toBeNull();
-    expect(screen.getByText(/Saved settings this form cannot show \(url\)/)).toBeTruthy();
-    // And the fallback is not a dead end: the JSON editor still applies.
-    fireEvent.change(screen.getByLabelText('Config (JSON)'), {
-      target: { value: '{"url":"https://repaired"}' },
+    expect(screen.queryByLabelText('Config (JSON)')).toBeNull();
+    expect(screen.getByLabelText('Request URL — JSON')).toBeTruthy();
+    expect(screen.getByLabelText('HTTP method')).toBeTruthy();
+    expect(screen.getAllByText(/Saved settings use JSON controls \(url\)/)).toHaveLength(2);
+    // And the fallback is not a dead end: the field JSON control still applies.
+    fireEvent.change(screen.getByLabelText('Request URL — JSON'), {
+      target: { value: '"https://repaired"' },
     });
     panel.apply();
     expect(panel.storedConfig()).toMatchObject({ url: 'https://repaired' });
@@ -570,42 +572,30 @@ describe('NodePanel (U7 per-activity config form)', () => {
     expect(panel.storedConfig()).toMatchObject({ url: 'https://from-json', method: 'POST' });
   });
 
-  it('hands the form back once an unrenderable value is repaired', () => {
-    // The advisory names a field the author can no longer see, so it has to stop
-    // naming it the moment they fix it — and the form it was blocking has to
-    // become available. Both were stuck when this was computed once at mount.
+  it('restores a specialised control once its JSON fallback is repaired', () => {
+    // The advisory has to stop naming the field once the stored value can use
+    // the schema-derived control again.
     const panel = mountOver(httpNode({ url: { was: 'authored elsewhere' } }));
 
-    fireEvent.change(screen.getByLabelText('Config (JSON)'), {
-      target: { value: '{"url":"https://repaired"}' },
+    fireEvent.change(screen.getByLabelText('Request URL — JSON'), {
+      target: { value: '"https://repaired"' },
     });
     panel.apply();
 
-    expect(screen.queryByText(/Saved settings this form cannot show/)).toBeNull();
+    expect(screen.queryByText(/Saved settings use JSON controls/)).toBeNull();
     expect(toJson()).toBeTruthy();
     expect((screen.getByLabelText('Request URL') as HTMLTextAreaElement).value).toBe(
       'https://repaired',
     );
   });
 
-  it('lets a forced JSON editor hand back the form once the draft is repaired, and not before', () => {
-    // The shared toggle is offered even while an unrenderable value forces JSON,
-    // because it is the way back WITHOUT an Apply: it parses the draft and
-    // refuses — naming the field — while the value still has no control.
+  it('keeps the whole-config JSON editor opt-in while a field uses JSON fallback', () => {
     mountOver(httpNode({ url: { was: 'authored elsewhere' } }));
 
-    fireEvent.click(toFields());
-    expect(screen.getByRole('alert').textContent).toMatch(/no form control: url/);
+    expect(screen.getByLabelText('Request URL — JSON')).toBeTruthy();
+    expect(screen.queryByLabelText('Config (JSON)')).toBeNull();
+    fireEvent.click(toJson());
     expect(screen.getByLabelText('Config (JSON)')).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText('Config (JSON)'), {
-      target: { value: '{"url":"https://repaired"}' },
-    });
-    fireEvent.click(toFields());
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect((screen.getByLabelText('Request URL') as HTMLTextAreaElement).value).toBe(
-      'https://repaired',
-    );
   });
 
   // #1088 — the mode toggle is the shared one (`useConfigEditor`), so it COMMITS
@@ -2254,15 +2244,15 @@ describe('NodePanel — what each tab holds (#1396, #1477)', () => {
 });
 
 describe('NodePanel — catalog tabs (#1477)', () => {
-  it('keeps a forced JSON editor mounted on the landing tab while General is open', () => {
+  it('keeps a field-level JSON fallback mounted on the landing tab while General is open', () => {
     mountOver(httpNode({ url: 'https://x', secretHeaders: { A: { $secret: 'x', extra: 1 } } }));
     openTab('General');
-    // Hidden with its tab, not gone: going back finds the JSON the author was in.
-    expect(screen.getByLabelText('Config (JSON)')).toBeTruthy();
+    // Hidden with its tab, not gone: going back finds the field JSON control.
+    expect(screen.getByLabelText('Secret headers — JSON')).toBeTruthy();
     // General has no config of its own, so it offers no fields/JSON switch.
     expect(screen.queryByRole('button', { name: /Edit as (JSON|fields)/ })).toBeNull();
-    openTab('Request');
-    expect(screen.getByRole('textbox', { name: 'Config (JSON)' })).toBeTruthy();
+    openTab('Auth');
+    expect(screen.getByRole('textbox', { name: 'Secret headers — JSON' })).toBeTruthy();
   });
 
   const llmNode = (config: Record<string, unknown> = {}): Node => node('n_llm', 'llm_call', config);

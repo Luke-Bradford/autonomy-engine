@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   TERMINAL_RUN_ROW_STATUS,
   type ActivityRun,
   type ActivityRunGroup,
   type ActivityRunsBasis,
+  type ActivityRunsTruncated,
 } from '@autonomy-studio/shared';
 import { getRunActivityRuns } from '../../api/runs';
 import { messageOf } from '../../api/client';
@@ -11,6 +12,9 @@ import { useGuardedLoad } from '../../hooks/useGuardedLoad';
 
 /** The least time between two reads of a run's activity runs while its log grows. */
 export const ACTIVITY_RUNS_REFRESH_MS = 500;
+
+/** The most iterations one read may name (the server's limit, `ACTIVITY_RUNS_EXPAND_LIMIT`). */
+export const ACTIVITY_RUNS_EXPAND_LIMIT = 50;
 
 /** How often the rows are re-read while a run this one called is still going. */
 export const ACTIVITY_RUNS_CHILD_POLL_MS = 2_000;
@@ -23,6 +27,9 @@ export interface ActivityRunsReading {
   /** #1557 — what the rows were projected from; `null` before the first read.
    * `log`: the run's version no longer resolves, so they say less. */
   readonly basis: ActivityRunsBasis | null;
+  /** #1540 — what the server left out of `rows` (a run too big to send whole);
+   * `null` when nothing was. */
+  readonly truncated: ActivityRunsTruncated | null;
   /** The last read's failure; the rows before it stay on screen. */
   readonly error: string | null;
   /**
@@ -33,6 +40,9 @@ export interface ActivityRunsReading {
    * page has a `readAt` once the read after its replay lands.
    */
   readonly readAt: number | null;
+  /** #1540 — asks for the rows of one iteration the server left out; they come
+   * with the next read and stay in every read after it. */
+  readonly loadIteration: (containerId: string, index: number) => void;
 }
 
 /**
@@ -59,13 +69,25 @@ export function useActivityRuns(
   live: boolean,
 ): ActivityRunsReading {
   const load = useGuardedLoad();
-  const [reading, setReading] = useState<ActivityRunsReading>({
+  const [reading, setReading] = useState<Omit<ActivityRunsReading, 'loadIteration'>>({
     rows: null,
     groups: [],
     basis: null,
+    truncated: null,
     error: null,
     readAt: null,
   });
+  /* #1540 — the iterations asked for, oldest first; the server keeps the most
+     recent ones if there are more than it allows. A ref for the read to use, and
+     state so a new ask re-runs the read effect. */
+  const requested = useRef<string[]>([]);
+  const [requestedCount, setRequestedCount] = useState(0);
+  const loadIteration = useCallback((containerId: string, index: number) => {
+    const key = `${containerId}:${index}`;
+    if (requested.current.includes(key)) return;
+    requested.current = [...requested.current, key].slice(-ACTIVITY_RUNS_EXPAND_LIMIT);
+    setRequestedCount(requested.current.length);
+  }, []);
   const flight = useRef<{
     timer: ReturnType<typeof setTimeout> | null;
     inFlight: boolean;
@@ -128,12 +150,13 @@ export function useActivityRuns(
         f.inFlight = true;
         f.asked = f.wanted;
         const askedAt = f.wantedSeq ?? null;
-        void load((signal) => getRunActivityRuns(runId, signal), {
+        void load((signal) => getRunActivityRuns(runId, signal, requested.current), {
           onData: (res) =>
             setReading({
               rows: res.rows,
               groups: res.groups,
               basis: res.basis,
+              truncated: res.truncated ?? null,
               error: null,
               readAt: askedAt,
             }),
@@ -145,12 +168,12 @@ export function useActivityRuns(
       }, delay);
     };
     f.kick = () => {
-      f.wanted = `${lastSeq ?? ''}|${f.poll}`;
+      f.wanted = `${lastSeq ?? ''}|${f.poll}|${requestedCount}`;
       f.wantedSeq = lastSeq;
       schedule(f.asked === null ? 0 : ACTIVITY_RUNS_REFRESH_MS);
     };
     f.kick();
-  }, [load, runId, lastSeq]);
+  }, [load, runId, lastSeq, requestedCount]);
 
-  return reading;
+  return { ...reading, loadIteration };
 }
