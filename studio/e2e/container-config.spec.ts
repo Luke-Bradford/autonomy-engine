@@ -91,7 +91,7 @@ test.describe('U23 — container config editing', () => {
     // Refused on a foreach by `validateDoc`, so never offered here.
     await expect(page.getByLabel(/^Exit when/)).toHaveCount(0);
     await expect(page.getByLabel(/^Max rounds/)).toHaveCount(0);
-    await expect(page.getByLabel(/^Timeout \(seconds\)/)).toHaveCount(0);
+    await expect(page.getByLabel(/^Timeout \(duration\)/)).toHaveCount(0);
 
     await page.getByRole('textbox', { name: /^Items/ }).fill('${createArray(1, 2, 3)}');
     // #1477 OR29 — Batch count is on the Concurrency tab; the Items draft
@@ -127,7 +127,7 @@ test.describe('U23 — container config editing', () => {
     });
 
     await configure(page, 'Until 1');
-    await page.getByLabel(/^Timeout \(seconds\)/).fill('45');
+    await page.getByLabel(/^Timeout \(duration\)/).fill('45');
     await properties(page).getByRole('tab', { name: 'Settings' }).click();
     await page.getByLabel(/^Join/).selectOption('any');
     await page.getByRole('button', { name: 'Apply container settings' }).click();
@@ -202,11 +202,11 @@ test.describe('U23 — container config editing', () => {
     });
 
     await configure(page, 'Until 1');
-    await page.getByLabel(/^Timeout \(seconds\)/).fill('1.5');
+    await page.getByLabel(/^Timeout \(duration\)/).fill('1.5');
     await page.getByRole('button', { name: 'Apply container settings' }).click();
 
     await expect(page.getByRole('alert')).toContainText('timeout');
-    await expect(page.getByLabel(/^Timeout \(seconds\)/)).toHaveValue('1.5');
+    await expect(page.getByLabel(/^Timeout \(duration\)/)).toHaveValue('1.5');
     await expect(page.getByRole('button', { name: 'Save version' })).toBeEnabled();
     await expectQuiet(page, problems);
   });
@@ -248,7 +248,7 @@ test.describe('U23 — container config editing', () => {
     });
 
     await configure(page, 'Until 1');
-    await page.getByLabel(/^Timeout \(seconds\)/).fill('30');
+    await page.getByLabel(/^Timeout \(duration\)/).fill('30');
     await page.getByRole('button', { name: 'Apply container settings' }).click();
     await expectNoConfirm(page);
     await expectQuiet(page, problems);
