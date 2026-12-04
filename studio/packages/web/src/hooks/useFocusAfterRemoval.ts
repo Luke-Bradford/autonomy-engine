@@ -49,7 +49,10 @@ function menuButtonIn(row: Element | null): HTMLElement | null {
   return button?.closest('tr, li') === row ? button : null;
 }
 
-function nextMenuRow(row: Element | null, direction: 'nextElementSibling' | 'previousElementSibling') {
+function nextMenuRow(
+  row: Element | null,
+  direction: 'nextElementSibling' | 'previousElementSibling',
+) {
   let candidate = row?.[direction] ?? null;
   while (candidate !== null && menuButtonIn(candidate) === null) {
     candidate = candidate[direction];

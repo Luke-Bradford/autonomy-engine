@@ -289,7 +289,6 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
       el?.focus();
       return;
     }
-
   }, [activeDraft, pipelines]);
 
   const closeDraft = useCallback(() => {
@@ -413,8 +412,7 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
           ...(plan.typeToConfirm !== undefined ? { typeToConfirm: plan.typeToConfirm } : {}),
           // The menu item that asked unmounts with its menu; Cancel lands back
           // on the row's ⋯ button, which is where the keyboard user came from.
-          restoreFocus: () =>
-            draftReturnFocus.current === null ? restoreRemovalFocus() : null,
+          restoreFocus: () => (draftReturnFocus.current === null ? restoreRemovalFocus() : null),
         });
         if (!confirmed) return;
         /* The row — and the Fluent menu anchored to it — is about to be unmounted
