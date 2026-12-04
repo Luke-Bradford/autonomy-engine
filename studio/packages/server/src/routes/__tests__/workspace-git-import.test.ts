@@ -1,7 +1,8 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CATALOG_VERSION, type NewPipelineVersion } from '@autonomy-studio/shared';
 import {
   createConnection,
@@ -14,7 +15,7 @@ import {
   getPipelineByResourceId,
   getTriggerByResourceId,
 } from '../../repo/index.js';
-import { fixtureGit, seedRemote } from '../../git/__tests__/fixtures.js';
+import { fixtureGit, forkSeedRemote, seedRemote } from '../../git/__tests__/fixtures.js';
 import { buildTestAppWithContext, type TestApp } from '../../__tests__/build-test-app.js';
 
 /**
@@ -43,6 +44,17 @@ function baseVersion(pipelineId: string): NewPipelineVersion {
 describe('workspace-git import route', () => {
   let testApp: TestApp;
   let app: FastifyInstance;
+  let seedDir: string;
+  let seededRemote: string;
+
+  beforeAll(() => {
+    seedDir = mkdtempSync(join(tmpdir(), 'autonomy-studio-import-seed-'));
+    seededRemote = seedRemote(seedDir).remote;
+  });
+
+  afterAll(() => {
+    rmSync(seedDir, { recursive: true, force: true });
+  });
 
   beforeEach(async () => {
     testApp = await buildTestAppWithContext();
@@ -63,7 +75,7 @@ describe('workspace-git import route', () => {
     // The case that decides whether a DB-side gap should refuse. It must not:
     // importing the branch is one of the two ways OUT of this state, so refusing
     // would block the repair while claiming to be the safe option.
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
     const conn = createConnection(app.db, {
       ownerId: 'local',
@@ -123,7 +135,7 @@ describe('workspace-git import route', () => {
     // and a refusal would block it. A collaborator re-points the node on the
     // branch; pulling that is how the operator gets a serializable head back
     // without re-authoring by hand.
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
     const conn = createConnection(app.db, {
       ownerId: 'local',
@@ -211,7 +223,7 @@ describe('workspace-git import route', () => {
     // A bare remote with no `main` branch: connect requires the collab branch to
     // resolve, so we seed an empty one via a first push, then import sees nothing
     // new. Simplest: seed the remote, connect, import with an unchanged DB.
-    const { remote } = seedRemote(testApp.tmpDir);
+    const { remote } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
     const res = await importBranch();
     expect(res.statusCode).toBe(200);
@@ -222,7 +234,7 @@ describe('workspace-git import route', () => {
   });
 
   it('#664 — an oversized managed file REFUSES the import as a diagnostic, never a 502', async () => {
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
     pushOversizedManagedFile(work);
 
@@ -249,7 +261,7 @@ describe('workspace-git import route', () => {
   });
 
   it('round-trips: importing the branch the DB just committed is all unchanged', async () => {
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
 
     const pipeline = createPipeline(app.db, { ownerId: 'local', name: 'My Pipeline' });
@@ -275,7 +287,7 @@ describe('workspace-git import route', () => {
 
   it('a collaborator PULL creates the resources a fresh workspace does not have', async () => {
     // App 1 authors + commits + merges to main.
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
     const conn = createConnection(app.db, {
       ownerId: 'local',
