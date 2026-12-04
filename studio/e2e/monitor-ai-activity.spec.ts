@@ -52,6 +52,38 @@ async function countEndpointCalls(page: Page, glob: string): Promise<() => numbe
 }
 
 /**
+ * Counts calls to `fetch` at the point the page issues them, before CDP has to
+ * carry the request to Playwright's route handler. Polling assertions advance
+ * virtual time, so this is the causal boundary they need: it is synchronous
+ * with the timer callback rather than a runner-speed-dependent round trip.
+ */
+async function countFetchCalls(page: Page, pathname: string): Promise<() => Promise<number>> {
+  await page.addInitScript((expectedPathname: string) => {
+    const originalFetch = window.fetch;
+    let calls = 0;
+
+    window.fetch = async (...args: Parameters<typeof fetch>) => {
+      const input = args[0];
+      const url = input instanceof Request ? input.url : input;
+      if (new URL(url, window.location.href).pathname === expectedPathname) {
+        calls += 1;
+      }
+      return originalFetch(...args);
+    };
+
+    Object.defineProperty(window, '__e2eFetchCalls', {
+      value: () => calls,
+      configurable: true,
+    });
+  }, pathname);
+
+  return () =>
+    page.evaluate(() =>
+      (window as unknown as Window & { __e2eFetchCalls: () => number }).__e2eFetchCalls(),
+    );
+}
+
+/**
  * Counts every request to the SPEND GUARD's endpoint. The browser has no reason
  * to call it and must not: it is the surface that carries no last-known value,
  * and the one whose consumer is `loop/drive.sh`.
@@ -95,6 +127,25 @@ async function tickWindow(page: Page, afterEachTick?: (tick: number) => Promise<
     await page.clock.runFor(POLL_MS);
     await afterEachTick?.(tick);
   }
+}
+
+/**
+ * Advances one completed activity cadence at a time. The hook intentionally
+ * drops a timer tick while its previous fetch is in flight, so the response is
+ * the structural boundary between ticks — not an arbitrary real-time wait.
+ */
+async function tickActivityWindow(
+  page: Page,
+  activityCalls: () => Promise<number>,
+): Promise<number> {
+  const beforeWindow = await activityCalls();
+  for (let tick = 0; tick < WINDOW_TICKS; tick += 1) {
+    const response = page.waitForResponse('**/api/monitor/ai-activity*');
+    await page.clock.runFor(POLL_MS);
+    await response;
+    await page.waitForTimeout(0);
+  }
+  return (await activityCalls()) - beforeWindow;
 }
 
 function quotaPanel(page: Page) {
@@ -217,7 +268,12 @@ test.describe('#917 Monitor › AI activity', () => {
     await page.goto('/#/monitor/ai');
     await fluentRootReady(page);
 
-    const idleNotice = page.getByText('No AI or agent activity in this window.');
+    // Scope this to the activity page. The shell's live announcer repeats the
+    // sentence after route changes, so a page-wide text locator is ambiguous
+    // despite the panel itself having rendered the right state.
+    const idleNotice = page
+      .locator('section[aria-labelledby="ai-activity-heading"]')
+      .getByText('No AI or agent activity in this window.');
     const noSubprocesses = page.getByText('None in this window', { exact: true });
 
     /* `toHaveCount(0)` rather than `not.toBeVisible()` for the absent side: a
@@ -453,7 +509,7 @@ test.describe('#917 Monitor › AI activity', () => {
       unavailable: { claude: 'no_credential' },
     });
 
-    const activityCalls = await countEndpointCalls(page, '**/api/monitor/ai-activity*');
+    const activityCalls = await countFetchCalls(page, '/api/monitor/ai-activity');
     const aiLink = page.getByRole('link', { name: 'AI activity', exact: true });
     const runsLink = page.getByRole('link', { name: 'Runs', exact: true });
     const onAiPage = async (): Promise<void> => {
@@ -469,34 +525,24 @@ test.describe('#917 Monitor › AI activity', () => {
     // page that never polled at all would also "stop polling", and would pass
     // an assertion that only checked for silence. Virtual time makes it exact:
     // two cadences, two requests.
-    const beforeFirstWindow = activityCalls();
-    // One cadence at a time, waiting for each request to land: the hook drops a
-    // tick that arrives while a load is outstanding, and the route handler
-    // counts a request a CDP round trip after the browser issued it, so two
-    // ticks fired back to back would count as one.
-    await tickWindow(page, (tick) =>
-      expect.poll(() => activityCalls() - beforeFirstWindow).toBe(tick),
-    );
-    const whileOpen = activityCalls() - beforeFirstWindow;
+    const whileOpen = await tickActivityWindow(page, activityCalls);
+    expect(whileOpen).toBe(WINDOW_TICKS);
 
     await runsLink.click();
     await expect.poll(() => new URL(page.url()).hash).toBe('#/monitor/runs');
+    await expect(page.getByRole('heading', { name: 'Runs', exact: true })).toBeVisible();
 
-    // Settle before reading the baseline. A tick issued just BEFORE the swap is
-    // counted when its route handler runs, which is a CDP round trip after the
-    // browser issued it — so reading the count the instant the hash changes can
-    // attribute a pre-swap request to the post-swap window and fail spuriously.
-    // This cannot mask a real orphan: an orphan polls every 5s, so 500ms of
-    // grace at most moves ONE tick into the baseline, and the 12s below still
-    // catches two more.
-    await page.waitForTimeout(500);
+    // React runs passive-effect cleanup after it commits the replacement route.
+    // Yield one task so that cleanup has run; this is a lifecycle boundary, not
+    // a polling window or a request-counting delay.
+    await page.waitForTimeout(0);
 
-    // The count is frozen from the moment the route swapped — not merely slower.
-    const atNavigation = activityCalls();
+    // The count is frozen from the completed route swap — not merely slower.
+    // The fetch wrapper runs before a request can become a CDP event, so no
+    // runner-speed-dependent settling delay is part of this baseline.
+    const atNavigation = await activityCalls();
     await tickWindow(page);
-    // An orphan's request is counted a CDP round trip after it is issued.
-    await page.waitForTimeout(500);
-    expect(activityCalls()).toBe(atNavigation);
+    expect(await activityCalls()).toBe(atNavigation);
 
     /*
      * THE ARITHMETIC THE TICKET ACTUALLY ASKS FOR: "navigate away and back a few
@@ -528,11 +574,7 @@ test.describe('#917 Monitor › AI activity', () => {
     await expect.poll(() => new URL(page.url()).hash).toBe('#/monitor/ai');
     await onAiPage();
 
-    const beforeFinalWindow = activityCalls();
-    await tickWindow(page, (tick) =>
-      expect.poll(() => activityCalls() - beforeFinalWindow).toBe(tick),
-    );
-    const fifthVisitCost = activityCalls() - beforeFinalWindow;
+    const fifthVisitCost = await tickActivityWindow(page, activityCalls);
 
     // Same window as visit one, so the same cost: not five times the traffic.
     expect(fifthVisitCost).toBe(whileOpen);
