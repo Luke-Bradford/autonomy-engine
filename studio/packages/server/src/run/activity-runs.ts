@@ -9,6 +9,7 @@ import {
   type ActivityRunGroup,
   type ActivityRunIteration,
   type ActivityRunIterationGroup,
+  type ActivityRunsTruncated,
   type ContainerRunState,
   type ContainerRunStatus,
   type EngineEvent,
@@ -829,4 +830,90 @@ function iterationGroups(
             : null,
       };
     });
+}
+
+/** #1540 — the most activity-run rows one response carries. Past it, whole
+ * iterations are left out (`boundActivityRuns`). */
+export const ACTIVITY_RUNS_ROW_LIMIT = 2_000;
+
+/** #1540 — the most iterations one read may ask for by name. */
+export const ACTIVITY_RUNS_EXPAND_LIMIT = 50;
+
+/** One iteration of a container, as a read names it. */
+export interface IterationRef {
+  containerId: string;
+  index: number;
+}
+
+/**
+ * #1540 — bound a run's rows for the wire. A ForEach over thousands of items has
+ * one row per item per body node, so the response grew with the run.
+ *
+ * Within `limit` nothing changes. Past it, only whole iterations are left out
+ * (half an item would mislead), in this order of keeping: rows in no iteration
+ * (always), iterations named in `expand` (always, even past the limit: the
+ * operator opened them), iterations with a failed or unsettled row, then the
+ * rest in the order they ran, until the limit. What was left out is named in
+ * `truncated`, never silent. The projection itself is untouched (it is
+ * memoised whole); each group's `position` is remapped to the rows kept.
+ */
+export function boundActivityRuns<R extends Pick<ActivityRun, 'status' | 'iteration'>>(
+  rows: readonly R[],
+  groups: readonly ActivityRunGroup[],
+  expand: readonly IterationRef[] = [],
+  limit: number = ACTIVITY_RUNS_ROW_LIMIT,
+): { rows: R[]; groups: ActivityRunGroup[]; truncated: ActivityRunsTruncated | null } {
+  if (rows.length <= limit) return { rows: [...rows], groups: [...groups], truncated: null };
+
+  const keyOf = (containerId: string, index: number) => `${containerId}\n${index}`;
+  const sizes = new Map<string, number>();
+  const attention = new Set<string>();
+  let kept = 0;
+  for (const row of rows) {
+    if (row.iteration === null) {
+      kept += 1;
+      continue;
+    }
+    const key = keyOf(row.iteration.containerId, row.iteration.index);
+    sizes.set(key, (sizes.get(key) ?? 0) + 1);
+    if (row.status !== 'success' && row.status !== 'skipped') attention.add(key);
+  }
+  const keep = new Set<string>();
+  const take = (key: string, force: boolean) => {
+    const size = sizes.get(key);
+    if (size === undefined || keep.has(key)) return;
+    if (!force && kept + size > limit) return;
+    keep.add(key);
+    kept += size;
+  };
+  for (const ref of expand) take(keyOf(ref.containerId, ref.index), true);
+  for (const key of sizes.keys()) if (attention.has(key)) take(key, false);
+  for (const key of sizes.keys()) take(key, false);
+
+  const out: R[] = [];
+  const keptBefore: number[] = [];
+  const omitted = new Map<string, Set<number>>();
+  rows.forEach((row) => {
+    keptBefore.push(out.length);
+    if (row.iteration === null || keep.has(keyOf(row.iteration.containerId, row.iteration.index))) {
+      out.push(row);
+      return;
+    }
+    const set = omitted.get(row.iteration.containerId) ?? new Set<number>();
+    set.add(row.iteration.index);
+    omitted.set(row.iteration.containerId, set);
+  });
+  keptBefore.push(out.length);
+  return {
+    rows: out,
+    groups: groups.map((g) => ({ ...g, position: keptBefore[g.position] ?? out.length })),
+    truncated: {
+      total: rows.length,
+      shown: out.length,
+      omitted: [...omitted].map(([containerId, set]) => ({
+        containerId,
+        indexes: [...set].sort((a, b) => a - b),
+      })),
+    },
+  };
 }

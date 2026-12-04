@@ -58,7 +58,9 @@ import {
 import { makeRunActivityFold } from '../run/activity-counts.js';
 import { buildEngine, DocUnresolvableError, makeDocResolver } from '../run/driver.js';
 import {
+  ACTIVITY_RUNS_EXPAND_LIMIT,
   ACTIVITY_RUNS_MEMO_LIMIT,
+  boundActivityRuns,
   projectActivityRuns,
   projectActivityRunsFromLog,
   type ProjectedActivityRuns,
@@ -88,6 +90,32 @@ import { KeyedSlots } from '../util/keyed-slots.js';
 /** #1409 — `POST /api/runs/purge`'s body: an optional whole-day window override. */
 export const RunPurgeBodySchema = z.object({
   olderThanDays: z.number().int().min(1).optional(),
+});
+
+/**
+ * #1540 — `?iteration=<containerId>:<index>`, repeatable: the iterations whose
+ * rows the page opened, kept in the response whatever the row cap.
+ */
+export const ActivityRunsQuerystringSchema = z.object({
+  iteration: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .transform((v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]))
+    .pipe(
+      z
+        .array(
+          z.string().transform((raw, ctx) => {
+            const at = raw.lastIndexOf(':');
+            const index = Number(raw.slice(at + 1));
+            if (at < 1 || !Number.isInteger(index) || index < 0) {
+              ctx.addIssue({ code: 'custom', message: 'expected <containerId>:<index>' });
+              return z.NEVER;
+            }
+            return { containerId: raw.slice(0, at), index };
+          }),
+        )
+        .max(ACTIVITY_RUNS_EXPAND_LIMIT),
+    ),
 });
 
 export const ListRunsQuerystringSchema = z.object({
@@ -600,10 +628,14 @@ export const runsRoutes: FastifyPluginAsync = async (fastify) => {
         'run',
         request.params.id,
       );
-      const { rows, groups, basis } = projectedActivityRuns(
-        run.id,
-        run.pipelineVersionId,
-        run.ownerId,
+      const { iteration: expand } = ActivityRunsQuerystringSchema.parse(request.query);
+      const projected = projectedActivityRuns(run.id, run.pipelineVersionId, run.ownerId);
+      const { basis } = projected;
+      // #1540 — bounded per request, off the memoised whole.
+      const { rows, groups, truncated } = boundActivityRuns(
+        projected.rows,
+        projected.groups,
+        expand,
       );
       // Only the children this run's own log names, read leniently so one
       // corrupt child row costs its link and not the whole table.
@@ -645,6 +677,7 @@ export const runsRoutes: FastifyPluginAsync = async (fastify) => {
           return { ...row, childRun };
         }),
         groups,
+        truncated,
       };
     },
   );

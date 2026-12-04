@@ -232,4 +232,18 @@ describe('#1484 M2 useActivityRuns', () => {
     await pass(ACTIVITY_RUNS_REFRESH_MS);
     expect(getMock).toHaveBeenCalledTimes(3);
   });
+
+  it('#1540 — carries what the server left out, and asks for an iteration the operator loads', async () => {
+    const truncated = { total: 9, shown: 4, omitted: [{ containerId: 'fe', indexes: [3] }] };
+    getMock.mockResolvedValue({ runId: 'r', basis: 'version', rows: [], groups: [], truncated });
+    const { result } = renderHook(() => useActivityRuns('r', 1, false));
+    expect(result.current.truncated).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(result.current.truncated).toEqual(truncated);
+    expect(getMock).toHaveBeenLastCalledWith('r', expect.anything(), []);
+
+    act(() => result.current.loadIteration('fe', 3));
+    await act(async () => vi.advanceTimersByTimeAsync(ACTIVITY_RUNS_REFRESH_MS));
+    expect(getMock).toHaveBeenLastCalledWith('r', expect.anything(), ['fe:3']);
+  });
 });

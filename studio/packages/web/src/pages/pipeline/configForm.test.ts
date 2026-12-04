@@ -929,13 +929,47 @@ describe('llm_call messages as rows (#852 item 3)', () => {
 });
 
 describe('configEditorView (#1146)', () => {
-  it('derives JSON mode from all three reasons, and only from them', () => {
+  it('degrades only an unrenderable copy mapping to JSON', () => {
+    const config = {
+      writeBatchSize: 100,
+      mapping: [{ source: 'id', sink: 'id', type: 'string', extra: 'kept' }],
+    };
+    const view = configEditorView(
+      {
+        kind: 'copy',
+        config,
+        inputs: {},
+        jsonText: '{}',
+        jsonMode: false,
+      },
+      (kind) => ({ fields: fieldsOf(kind), carried: [] }),
+    );
+
+    expect(view.jsonMode).toBe(false);
+    expect(view.unrenderable).toEqual(['mapping']);
+    expect(field(view.fields, 'mapping').kind).toBe('json');
+    expect(field(view.fields, 'writeBatchSize').kind).toBe('number');
+    expect(seedFieldInputs(fieldsOf('copy'), config).mapping).toBe(
+      JSON.stringify(config.mapping, null, 2),
+    );
+    const saved = assembleConfig(config, view.fields, {
+      ...seedFieldInputs(view.fields, config),
+      writeBatchSize: '200',
+    });
+    expect(saved).toMatchObject({
+      ok: true,
+      config: { writeBatchSize: 200, mapping: config.mapping },
+    });
+  });
+
+  it('derives whole-config JSON mode from operator choice and forced kinds only', () => {
     expect(configEditorView(draft(), fieldsFor, forcedJson).jsonMode).toBe(false);
     expect(configEditorView(draft({ jsonMode: true }), fieldsFor, forcedJson).jsonMode).toBe(true);
     expect(configEditorView(draft({ kind: 'c' }), fieldsFor, forcedJson).jsonMode).toBe(true);
     const unrenderable = configEditorView(draft({ kind: 'b' }), fieldsFor, forcedJson);
     expect(unrenderable.unrenderable).toEqual(['n']);
-    expect(unrenderable.jsonMode).toBe(true);
+    expect(unrenderable.jsonMode).toBe(false);
+    expect(field(unrenderable.fields, 'n').kind).toBe('json');
   });
 
   it('never forces JSON for a page that passes no forcing rule', () => {
@@ -967,10 +1001,9 @@ describe('changeConfigKind (#1146)', () => {
     expect(JSON.parse(form.jsonText)).toEqual({ n: 9, s: 'typed' });
   });
 
-  it('a switch that forces JSON through an UNRENDERABLE value commits the field draft too', () => {
-    // #1146's "other disjunct": `b` renders `n` as text, so the stored number
-    // forces the textarea — which must open on what the operator built, not on
-    // the JSON last written before they typed anything.
+  it('a switch with an unrenderable value keeps the other fields available', () => {
+    // `b` renders `n` as text, but its stored number falls back to a JSON field
+    // without taking the whole form away.
     const { form, error } = changeConfigKind(
       draft({ inputs: { n: '5', s: 'typed' } }),
       'b',
@@ -979,8 +1012,8 @@ describe('changeConfigKind (#1146)', () => {
     );
     expect(error).toBeNull();
     const view = configEditorView(form, fieldsFor, forcedJson);
-    expect(view.jsonMode).toBe(true);
-    expect(JSON.parse(form.jsonText)).toEqual({ n: 5, s: 'typed' });
+    expect(view.jsonMode).toBe(false);
+    expect(field(view.fields, 'n').kind).toBe('json');
   });
 
   it('a forcing switch whose field draft will not read back still changes kind, and names the field', () => {
@@ -1058,14 +1091,18 @@ describe('configToJson / configToFields (#1146)', () => {
     expect(result.form.inputs['n']).toBe('8');
   });
 
-  it('JSON → fields refuses bad JSON, and a value no control can show', () => {
+  it('JSON → fields refuses bad JSON and falls back an unrenderable field to JSON', () => {
     expect(configToFields(draft({ jsonMode: true, jsonText: '[' }), fieldsFor)).toMatchObject({
       ok: false,
       error: expect.stringMatching(/^Invalid config JSON/),
     });
-    expect(
-      configToFields(draft({ kind: 'b', jsonMode: true, jsonText: '{"n": 1}' }), fieldsFor),
-    ).toMatchObject({ ok: false, error: 'These settings have no form control: n.' });
+    const result = configToFields(
+      draft({ kind: 'b', jsonMode: true, jsonText: '{"n": 1}' }),
+      fieldsFor,
+    );
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    expect(result.form.inputs['n']).toBe('1');
   });
 });
 
