@@ -117,7 +117,7 @@ export function ConfigEditor<K extends string>({
 
       {unrenderable.length > 0 && (
         <p className="contract-advisory">
-          {`Saved settings this form cannot show (${unrenderable.join(', ')}) — editing as JSON.`}
+          {`Saved settings use JSON controls (${unrenderable.join(', ')}) to preserve their values.`}
         </p>
       )}
 
