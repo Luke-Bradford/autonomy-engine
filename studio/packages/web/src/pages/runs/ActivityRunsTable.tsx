@@ -509,7 +509,7 @@ export function ActivityRunsTable({
         </p>
       )}
       {truncated !== null && (
-        <p role="status" className="activity-runs__truncated">
+        <p className="activity-runs__truncated">
           Showing {truncated.shown.toLocaleString()} of {truncated.total.toLocaleString()} activity
           runs. The rest are in {omittedCount(truncated).toLocaleString()} iterations not loaded;
           failed and unfinished ones are shown first. Use Load rows on an iteration to read it.
