@@ -6,6 +6,8 @@ import {
   configFieldTitle,
   fieldSize,
   describeNumberRule,
+  DURATION_RULE,
+  isDuration,
   dynamicState,
   emptyControlValue,
   enumDefaultLabel,
@@ -277,7 +279,11 @@ export function ConfigFieldControl({
   // " — number". A cell has no hint slot, and keeps the suffix. With no note
   // (#1694 OR42) the rule is still its description, out of sight (`ruleOnly`).
   const numberField = name === undefined && field.kind === 'number';
-  const rule = numberField ? describeNumberRule(field.numberRule ?? { integer: false }) : null;
+  const rule = !numberField
+    ? null
+    : isDuration(field)
+      ? DURATION_RULE
+      : describeNumberRule(field.numberRule ?? { integer: false });
   // #1694 OR42 — a `?` only where the catalog wrote a note: a field whose
   // label says it all ("Temperature", "Content") has none. A `?` holding just
   // the key, or just a rule its error line states on a bad value, was noise.
@@ -569,7 +575,7 @@ export function ConfigFieldControl({
                 type="text"
                 className="number-input"
                 data-size={size}
-                inputMode={numberKeypad(field.numberRule)}
+                inputMode={isDuration(field) ? 'text' : numberKeypad(field.numberRule)}
                 value={typeof value === 'string' ? value : ''}
                 spellCheck={false}
                 placeholder={field.defaultText}

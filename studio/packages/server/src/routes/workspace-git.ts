@@ -59,7 +59,7 @@ import {
   type UnserializableResource,
 } from '../portability/index.js';
 import { checkoutDirFor, removeCheckoutDir } from '../git/checkout.js';
-import { readWorkspaceFilesAtRef } from '../git/workspace-read.js';
+import { createBlobCache, readWorkspaceFilesAtRef } from '../git/workspace-read.js';
 import {
   CliGitProvider,
   githubTokenTransportAuth,
@@ -224,6 +224,12 @@ export const workspaceGitRoutes: FastifyPluginAsync<WorkspaceGitRoutesOptions> =
   const githubToken = (opts.githubToken ?? '').trim() || null;
   const queue = new KeyedQueue();
   /**
+   * #1689 — committed blobs by sha, shared by every drift/sync read of this app,
+   * so `/sync` (run on each editor open, save and focus) shows only the blobs a
+   * commit or fetch changed. The cap holds a few workspaces' worth of resources.
+   */
+  const blobCache = createBlobCache(5_000);
+  /**
    * #1476 OR28 — the last pull-request lookup per owner, for
    * `GET /api/workspace/git/pull-request`. One entry per owner: `key` is the
    * question asked (repo, working branch, credential), so a new one is a miss,
@@ -321,7 +327,7 @@ export const workspaceGitRoutes: FastifyPluginAsync<WorkspaceGitRoutesOptions> =
     const committedFiles =
       base === null
         ? { files: [], unreadable: [] }
-        : await readWorkspaceFilesAtRef(provider, checkout, base, MANAGED_DIRS);
+        : await readWorkspaceFilesAtRef(provider, checkout, base, MANAGED_DIRS, blobCache);
     const committed = parseWorkspaceFiles(committedFiles.files, committedFiles.unreadable);
 
     // #1043 — the tolerant serialize already left the offenders out of the DB

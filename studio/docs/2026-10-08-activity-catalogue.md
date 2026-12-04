@@ -125,7 +125,8 @@ Still open in C0 after C0e: the 12 h workspace default, the `D.HH:MM:SS` input, 
 - **Deliberate differences from .NET's `TimeSpan.Parse`, which ADF uses:** bare digits are seconds, not days, because the field always took seconds; a two-part `12:00` is refused rather than read as hours; hours must be 0–23 and minutes and seconds two digits; a fraction of a second is refused, because the value is whole seconds. The one-year write ceiling stays on the schema, not the parser.
 - **Named "Timeout (duration)" and "Activity timeout (duration)"** (`DURATION_UNIT`), with no suffix drawn in the box: the value carries its own units. The name keeps a qualifier so that no other field's name contains the General tab's (#1396's label rule; plain *Timeout* is inside *Query timeout (seconds)* and *Timeout per block (seconds)*).
 - **Deliberate split from the canvas badge**, which keeps the app's one elapsed-time format (`⏱ 5m 00s`, `formatElapsed`): the field shows what can be typed back into it.
-- **Not changed:** every other timeout is still whole seconds, among them an Until's own *Timeout* (a container setting), Copy and Lookup's *Query timeout* (C1q-c), Script's *Timeout per block*, Web's *HTTP request timeout* and *Callback timeout*. The Until's and the Query timeout are timespans in ADF; widening them is #1816.
+- **Also durations (#1816):** an Until's own *Timeout (duration)* (a container setting) and Copy and Lookup's query limit, named *Query time limit (duration)* so that *Timeout (duration)* is not inside its name on Copy's panel.
+- **Not changed:** every other timeout is still whole seconds, among them Script's *Timeout per block*, Web's *HTTP request timeout* and *Callback timeout*.
 
 C0 is complete. User properties are on every activity and container (#1673 parts 1–4); the container value's ƒx flyout is #1814.
 

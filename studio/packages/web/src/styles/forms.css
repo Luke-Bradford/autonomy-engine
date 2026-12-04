@@ -716,3 +716,15 @@ button.danger {
 .notice-conflict p {
   margin: 0 0 var(--space-2);
 }
+
+/* #1666 — the Triggers page's fire outcomes: a column at the scale's gap, so
+   each outcome paragraph carries no browser margin of its own. */
+.fire-outcomes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fire-outcomes > p {
+  margin: 0;
+}

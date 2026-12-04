@@ -51,19 +51,6 @@ export function parseWholeNumber(raw: string): WholeNumberParse {
   return { ok: true, value: Number(trimmed) };
 }
 
-/**
- * #1600 OR41 C0f — a timeout in whole seconds: blank is unset, otherwise above 0.
- * Now the Query timeout's (C1q-c); the activity timeout fields take a duration
- * too (`parseTimeoutDuration`, #1680).
- */
-export function parseTimeoutSeconds(raw: string): WholeNumberParse {
-  const parsed = parseWholeNumber(raw);
-  if (parsed.ok && parsed.value !== undefined && parsed.value <= 0) {
-    return { ok: false, reason: 'Enter a whole number of seconds above 0, or leave it blank' };
-  }
-  return parsed;
-}
-
 /** ADF's timespan, `D.HH:MM:SS`, days optional: hours 0–23, minutes and seconds two digits. */
 const DURATION = /^(?:(\d+)\.)?(\d{1,2}):(\d{2}):(\d{2})$/;
 

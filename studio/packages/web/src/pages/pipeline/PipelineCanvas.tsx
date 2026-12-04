@@ -308,7 +308,7 @@ export function PipelineCanvas({
      it. `saveMsg` is wiped by the next save attempt; a copy has no successor
      act, so an un-expiring line would sit under unrelated later work still
      claiming to describe it. */
-  const [canvasMsg, showCanvasMsg] = useTransientNotice(CANVAS_NOTICE_MS);
+  const [canvasMsg, showCanvasMsg, , canvasMsgSeq] = useTransientNotice(CANVAS_NOTICE_MS);
   /* U9 — bumped by Arrange to ask the canvas to fit what it just laid out. See
      `FlowCanvas`'s `fitSignal` prop for why it is a counter. */
   const [fitSignal, setFitSignal] = useState(0);
@@ -1786,7 +1786,7 @@ export function PipelineCanvas({
               transient={[
                 // `role="status"` so a keyboard-driven copy/paste — which changes
                 // nothing an operator is looking at — is still announced.
-                { key: 'canvas', text: canvasMsg, role: 'status' },
+                { key: 'canvas', text: canvasMsg, seq: canvasMsgSeq, role: 'status' },
                 { key: 'save', text: saveMsg },
                 // `status`, so a failed Export or Archive — chosen from a menu that
                 // has closed by the time it fails — is still announced.

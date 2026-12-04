@@ -1,9 +1,7 @@
-/**
- * #1680 — a value shown as `D.HH:MM:SS` (`formatTimeoutDuration`). It draws no
- * suffix, because the value carries its own units, and only names the field:
- * "Timeout (duration)".
- */
-export const DURATION_UNIT = 'duration';
+import { DURATION_UNIT } from '@autonomy-studio/shared';
+
+/** #1680 — a value shown as `D.HH:MM:SS` (`formatTimeoutDuration`); declared in shared (#1816). */
+export { DURATION_UNIT };
 
 /**
  * #1694 OR42 item 5 — what a field's unit reads as in the SUFFIX drawn inside

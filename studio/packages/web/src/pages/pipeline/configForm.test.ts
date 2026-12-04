@@ -13,6 +13,8 @@ import {
   partitionBoundSchema,
   presented,
   singleLine,
+  ContainerSchema,
+  queryDatasetConfigSchema,
 } from '@autonomy-studio/shared';
 import {
   assembleConfig,
@@ -42,6 +44,7 @@ import {
   type ConfigDraft,
   type ConfigField,
 } from './configForm';
+import { DURATION_UNIT } from '../../lib/form/unit';
 
 /** Look a field up by name, failing loudly rather than returning `undefined`. */
 function field(fields: ConfigField[] | null, name: string): ConfigField {
@@ -2047,5 +2050,45 @@ describe('dynamic content on typed fields (#1573 S3)', () => {
       schemaPrecheckCandidate({ mode: '${params.mode}', writeBatchSize: 5 }, copyFields),
     ).toEqual({ writeBatchSize: 5 });
     expect(schemaPrecheckCandidate({ mode: 'append' }, copyFields)).toEqual({ mode: 'append' });
+  });
+});
+
+describe('a duration number field (#1816)', () => {
+  const duration: ConfigField = {
+    name: 'timeout',
+    kind: 'number',
+    optional: true,
+    label: { title: 'Timeout', unit: DURATION_UNIT },
+  };
+
+  it('shows its stored seconds as D.HH:MM:SS', () => {
+    expect(formatFieldValue(duration, 90_061)).toEqual({ ok: true, value: '1.01:01:01' });
+    expect(formatFieldValue(duration, 7200)).toEqual({ ok: true, value: '02:00:00' });
+  });
+
+  it('reads D.HH:MM:SS or whole seconds back as seconds', () => {
+    expect(parseFieldInput(duration, '1.01:01:01')).toEqual({
+      ok: true,
+      omit: false,
+      value: 90_061,
+    });
+    expect(parseFieldInput(duration, '02:00:00')).toEqual({ ok: true, omit: false, value: 7200 });
+    expect(parseFieldInput(duration, '45')).toEqual({ ok: true, omit: false, value: 45 });
+    expect(parseFieldInput(duration, '')).toEqual({ ok: true, omit: true });
+  });
+
+  it('refuses what is neither, saying how to write it', () => {
+    const parsed = parseFieldInput(duration, '12:00');
+    expect(parsed.ok).toBe(false);
+    expect(parsed.ok === false && parsed.message).toMatch(/D\.HH:MM:SS/);
+  });
+
+  it('the Until Timeout and the Query time limit are duration fields', () => {
+    const until = deriveConfigFields(ContainerSchema)?.find((f) => f.name === 'timeout');
+    const query = deriveConfigFields(queryDatasetConfigSchema)?.find(
+      (f) => f.name === 'queryTimeoutSeconds',
+    );
+    expect(until?.label?.unit).toBe(DURATION_UNIT);
+    expect(query?.label?.unit).toBe(DURATION_UNIT);
   });
 });

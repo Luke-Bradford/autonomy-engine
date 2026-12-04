@@ -1,7 +1,7 @@
 import { renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG_VERSION, type NewPipelineVersion } from '@autonomy-studio/shared';
 import {
   archivePipelineRow,
@@ -10,6 +10,7 @@ import {
   getWorkspaceGit,
   updateWorkspaceGitSync,
 } from '../../repo/index.js';
+import { CliGitProvider } from '../../git/provider.js';
 import { checkoutDirFor } from '../../git/checkout.js';
 import { pushNewCommit, seedRemote } from '../../git/__tests__/fixtures.js';
 import { buildTestAppWithContext, type TestApp } from '../../__tests__/build-test-app.js';
@@ -232,5 +233,27 @@ describe('workspace-git sync route', () => {
     expect(s.divergence).toEqual(divergence);
     expect(s.divergence.state).toBe('behind');
     expect(s.workingBranch).toBe(getWorkspaceGit(app.db, 'local')!.workingBranch);
+  });
+
+  it('#1689 — a repeated sync reads the committed blobs once and answers the same', async () => {
+    await boot(60_000);
+    const { remote } = seedRemote(testApp.tmpDir);
+    await connect(remote);
+    for (let n = 0; n < 5; n++) {
+      const p = createPipeline(app.db, { ownerId: 'local', name: `P${n}` });
+      createPipelineVersion(app.db, version(p.id));
+    }
+    expect((await commit('five')).statusCode).toBe(200);
+
+    const shows = vi.spyOn(CliGitProvider.prototype, 'showBlob');
+    try {
+      const first = await sync();
+      const callsAfterFirst = shows.mock.calls.length;
+      const second = await sync();
+      expect(second).toEqual(first);
+      expect(shows.mock.calls.length).toBe(callsAfterFirst);
+    } finally {
+      shows.mockRestore();
+    }
   });
 });

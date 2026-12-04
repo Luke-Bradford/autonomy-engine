@@ -23,18 +23,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * committed.
  *
  * @param ms how long the notice stays up, from the most recent `show`.
- * @returns the current notice (or `null`), the function that raises one, and the
- *   function that drops it early.
+ * @returns the current notice (or `null`), the function that raises one, the
+ *   function that drops it early, and a sequence number that advances on every
+ *   `show` (#1421: lets the status strip bring a REPEATED identical notice back
+ *   to the front, which its text alone cannot signal).
  */
 export function useTransientNotice(
   ms: number,
-): [string | null, (text: string) => void, () => void] {
+): [string | null, (text: string) => void, () => void, number] {
   const [notice, setNotice] = useState<string | null>(null);
+  // Counts every `show`, so identical text raised twice is still two notices.
+  const [seq, setSeq] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const show = useCallback(
     (text: string) => {
       setNotice(text);
+      setSeq((n) => n + 1);
       if (timer.current !== null) clearTimeout(timer.current);
       timer.current = setTimeout(() => setNotice(null), ms);
     },
@@ -55,5 +60,5 @@ export function useTransientNotice(
     [],
   );
 
-  return [notice, show, clear];
+  return [notice, show, clear, seq];
 }

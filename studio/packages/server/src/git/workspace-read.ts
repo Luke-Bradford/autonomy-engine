@@ -12,6 +12,36 @@ export interface WorkspaceFilesAtRef {
 }
 
 /**
+ * #1689 — blob contents by git blob sha. A sha names its bytes, so a hit can
+ * never be stale and needs no invalidation; it saves the `git show` subprocess
+ * per blob that made `/sync` cost seconds in a workspace of hundreds of
+ * resources. Bounded (oldest-inserted evicted first) so a long-lived server
+ * does not grow with every blob any commit ever held. Only a successful read is
+ * stored: an unreadable blob is retried on the next call.
+ */
+export interface BlobCache {
+  get(blobSha: string): string | undefined;
+  set(blobSha: string, contents: string): void;
+  size(): number;
+}
+
+export function createBlobCache(maxEntries: number): BlobCache {
+  const entries = new Map<string, string>();
+  return {
+    get: (blobSha) => entries.get(blobSha),
+    set: (blobSha, contents) => {
+      entries.delete(blobSha);
+      entries.set(blobSha, contents);
+      if (entries.size > maxEntries) {
+        const oldest = entries.keys().next();
+        if (!oldest.done) entries.delete(oldest.value);
+      }
+    },
+    size: () => entries.size,
+  };
+}
+
+/**
  * #3 G4 — read the studio-managed files committed at `ref` into the
  * `WorkspaceFile[]` the pure parser (`portability/workspace-parse.ts`) consumes.
  * Reads straight from the git object store (`ls-tree` + `show`) — no working-tree
@@ -19,7 +49,8 @@ export interface WorkspaceFilesAtRef {
  *
  * Only `*.json` blobs are read: studio only ever serializes `.json`, so a
  * `.gitkeep`/`README` a human dropped into a managed dir is IGNORED here rather
- * than surfacing as a spurious "unparseable" diagnostic downstream. `ref` must
+ * than surfacing as a spurious "unparseable" diagnostic downstream. With a
+ * `cache` (#1689) only blobs it has not seen are shown. `ref` must
  * be a resolved sha so every blob is read from ONE immutable snapshot.
  *
  * A per-blob read failure is TOLERATED (#664): a `GitOperationError` (the most
@@ -41,6 +72,7 @@ export async function readWorkspaceFilesAtRef(
   checkout: string,
   ref: string,
   dirs: readonly string[],
+  cache?: BlobCache,
 ): Promise<WorkspaceFilesAtRef> {
   const entries = (await provider.lsTreeManaged(checkout, ref, dirs)).filter((entry) =>
     entry.path.endsWith('.json'),
@@ -52,12 +84,14 @@ export async function readWorkspaceFilesAtRef(
   const results = await Promise.all(
     entries.map(
       async (entry): Promise<{ path: string; blobSha: string; contents: string | null }> => {
+        const cached = cache?.get(entry.blobSha);
+        if (cached !== undefined) {
+          return { path: entry.path, blobSha: entry.blobSha, contents: cached };
+        }
         try {
-          return {
-            path: entry.path,
-            blobSha: entry.blobSha,
-            contents: await provider.showBlob(checkout, ref, entry.path),
-          };
+          const contents = await provider.showBlob(checkout, ref, entry.path);
+          cache?.set(entry.blobSha, contents);
+          return { path: entry.path, blobSha: entry.blobSha, contents };
         } catch (err) {
           if (err instanceof GitUnavailableError) throw err; // systemic — abort the read
           if (err instanceof GitOperationError)

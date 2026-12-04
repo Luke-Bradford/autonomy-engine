@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConfigFieldControl } from './ConfigFieldControl';
 import type { ConfigField, FieldInput } from './configForm';
+import { DURATION_UNIT } from '../../lib/form/unit';
 
 const noop = (): void => undefined;
 
@@ -935,5 +936,22 @@ describe('ConfigFieldControl — ƒx dynamic content (#1573 S3)', () => {
     };
     render(<Harness field={url} initial="" />);
     expect(screen.queryByRole('button', { name: /Dynamic content/ })).toBeNull();
+  });
+});
+
+describe('ConfigFieldControl — a duration number field (#1816)', () => {
+  const field: ConfigField = {
+    name: 'timeout',
+    kind: 'number',
+    optional: true,
+    numberRule: { integer: true, min: { value: 1, inclusive: true } },
+    label: { title: 'Timeout', unit: DURATION_UNIT },
+  };
+
+  it('is named for its duration, draws no suffix and takes a text keypad', () => {
+    const { getByRole } = render(<ConfigFieldControl field={field} value="" onChange={noop} />);
+    const input = getByRole('textbox', { name: 'Timeout (duration)' });
+    expect(input.closest('.input-unit')?.querySelector('.input-unit__suffix') ?? null).toBeNull();
+    expect(input.getAttribute('inputmode')).toBe('text');
   });
 });

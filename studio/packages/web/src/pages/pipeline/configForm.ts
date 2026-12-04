@@ -1,7 +1,8 @@
 import type { z } from 'zod';
 import { describeJsonProblem, notValidJson } from '../../lib/json/jsonText';
 import { keyToWords, midSentence } from '../../lib/words';
-import { titleWithUnit } from '../../lib/form/unit';
+import { DURATION_UNIT, titleWithUnit } from '../../lib/form/unit';
+import { formatTimeoutDuration, parseTimeoutDuration } from '../triggers/formFields';
 import {
   enumValuesOf,
   interpolationMode,
@@ -792,6 +793,14 @@ function numberRuleOf(schema: unknown): NumberRule {
   return { integer, ...(min && { min }), ...(max && { max }) };
 }
 
+/** #1816 — a number held in seconds and shown as `D.HH:MM:SS` (`DURATION_UNIT`). */
+export function isDuration(field: Pick<ConfigField, 'label'>): boolean {
+  return field.label?.unit === DURATION_UNIT;
+}
+
+/** The duration field's rule in words, in place of `describeNumberRule`'s. */
+export const DURATION_RULE = 'D.HH:MM:SS (1.00:00:00 is a day) or whole seconds';
+
 /** A number field's rule in words: "Whole number from 1 to 65535", "Number greater than 0". */
 export function describeNumberRule(rule: NumberRule): string {
   const noun = rule.integer ? 'Whole number' : 'Number';
@@ -1088,7 +1097,7 @@ export function formatFieldValue(field: ConfigField, value: unknown): FieldRende
         return { ok: true, value };
       }
       return typeof value === 'number' && Number.isFinite(value)
-        ? { ok: true, value: String(value) }
+        ? { ok: true, value: isDuration(field) ? formatTimeoutDuration(value) : String(value) }
         : { ok: false, reason: 'not a number' };
     case 'boolean':
       return typeof value === 'boolean'
@@ -1322,6 +1331,14 @@ export function parseFieldInput(field: ConfigField, raw: FieldInput): FieldParse
       // value that is interpolated into a larger string.
       return { ok: true, omit: false, value: raw };
     case 'number':
+      if (isDuration(field)) {
+        const parsed = parseTimeoutDuration(raw);
+        return !parsed.ok
+          ? { ok: false, message: parsed.reason }
+          : parsed.value === undefined
+            ? { ok: true, omit: true }
+            : { ok: true, omit: false, value: parsed.value };
+      }
       if (field.orText === true && !NUMERIC_INPUT.test(raw.trim())) {
         return { ok: true, omit: false, value: raw.trim() };
       }
