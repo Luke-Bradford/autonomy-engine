@@ -50,7 +50,10 @@ export function seedRemote(baseDir: string): { remote: string; work: string; hea
  * Copies a read-only seed into a case-local bare remote and work clone. Cases
  * may push to the returned remote without changing the file-scoped seed.
  */
-export function forkSeedRemote(seedRemote: string, baseDir: string): { remote: string; work: string } {
+export function forkSeedRemote(
+  seedRemote: string,
+  baseDir: string,
+): { remote: string; work: string } {
   const remote = join(baseDir, 'remote.git');
   const work = join(baseDir, 'work');
   execFileSync('git', ['clone', '--bare', seedRemote, remote], {
