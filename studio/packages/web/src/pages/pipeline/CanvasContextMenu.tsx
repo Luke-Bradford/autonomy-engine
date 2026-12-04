@@ -33,6 +33,18 @@ export interface CanvasMenuMoves {
 export const NO_CONTAINER_TO_MOVE_INTO =
   'No other container on this canvas. Add one from the Activities palette.';
 
+/**
+ * A press inside a submenu is "outside" the root menu: Fluent finds a portalled
+ * popup's parent through a virtual parent set on its mount node, and every menu
+ * here shares one (`main`), so the link is overwritten and the root menu closed
+ * (and unmounted) before the submenu item's click landed (#1636).
+ */
+function isInsideMainMenu(data: { type: string; event: Event | { target: EventTarget | null } }) {
+  if (data.type !== 'clickOutside') return false;
+  const target = data.event.target;
+  return target instanceof Element && target.closest(`.${MAIN_MENU_CLASS}`) !== null;
+}
+
 /** #1613 — the boxes Wrap in ▸ offers, in the palette's order. */
 const WRAP_KINDS: readonly ContainerKind[] = ['foreach', 'loop', 'stage'];
 
@@ -127,7 +139,7 @@ export function CanvasContextMenu({
       {...mainMenu}
       open
       onOpenChange={(_, data) => {
-        if (!data.open) onClose();
+        if (!data.open && !isInsideMainMenu(data)) onClose();
       }}
       closeOnScroll
     >
