@@ -11,6 +11,7 @@ import {
   type ActivityRunChild,
   type ActivityRunGroup,
   type ActivityRunsBasis,
+  type ActivityRunsTruncated,
   type RunStatus,
   type SkipReason,
 } from '@autonomy-studio/shared';
@@ -233,6 +234,13 @@ function UserPropertyCell({ prop }: { prop: ResolvedUserProperty | undefined }) 
 }
 
 /** #1557 — what a log-only account leaves out (`projectActivityRunsFromLog`). */
+/** #1540 — how many iterations the server left the rows of out. */
+const omittedCount = (t: ActivityRunsTruncated) =>
+  t.omitted.reduce((n, o) => n + o.indexes.length, 0);
+
+const isOmitted = (t: ActivityRunsTruncated | null, containerId: string, index: number) =>
+  t?.omitted.some((o) => o.containerId === containerId && o.indexes.includes(index)) ?? false;
+
 const LOG_BASIS_NOTE =
   'The version this run used can no longer be read, so these rows come from the run log alone. ' +
   'Containers, ForEach items, skipped activities, retry numbers and the activities a rerun ' +
@@ -264,6 +272,8 @@ export function ActivityRunsTable({
   rows,
   groups,
   basis = 'version',
+  truncated = null,
+  onLoadIteration,
   error,
   runStatus,
   nameOf,
@@ -280,6 +290,10 @@ export function ActivityRunsTable({
   /** #1557 — `log` when the run's version no longer resolves and the rows
    * come from the log alone; the table says so. */
   basis?: ActivityRunsBasis | null;
+  /** #1540 — what the server left out of `rows`; the table says so and offers
+   * each omitted iteration's rows. */
+  truncated?: ActivityRunsTruncated | null;
+  onLoadIteration?: (containerId: string, index: number) => void;
   error: string | null;
   runStatus: RunStatus;
   nameOf: (activityId: string) => string | null;
@@ -494,6 +508,13 @@ export function ActivityRunsTable({
           Could not read the activity runs: {error}
         </p>
       )}
+      {truncated !== null && (
+        <p role="status" className="activity-runs__truncated">
+          Showing {truncated.shown.toLocaleString()} of {truncated.total.toLocaleString()} activity
+          runs. The rest are in {omittedCount(truncated).toLocaleString()} iterations not loaded;
+          failed and unfinished ones are shown first. Use Load rows on an iteration to read it.
+        </p>
+      )}
       {basis === 'log' && (
         <div className="activity-runs__basis">
           <span>Rows from the run log only</span>
@@ -651,7 +672,17 @@ export function ActivityRunsTable({
                         {BETWEEN_ITERATION_AND_ERROR.map((c) => (
                           <td key={c} />
                         ))}
-                        <td />
+                        <td>
+                          {onLoadIteration !== undefined &&
+                            isOmitted(truncated, group.containerId, iteration.index) && (
+                              <button
+                                type="button"
+                                onClick={() => onLoadIteration(group.containerId, iteration.index)}
+                              >
+                                Load rows
+                              </button>
+                            )}
+                        </td>
                         {propPadding}
                       </tr>
                     );
