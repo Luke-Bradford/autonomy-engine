@@ -84,7 +84,7 @@ export interface SeedNode {
   /** #1600 C1q — an inline Table or Query source beside (or instead of) a saved
    * source dataset. Passed through as authored. */
   inlineDatasets?: {
-    source: { kind: 'table' | 'query'; config: Record<string, unknown> };
+    source: { kind: 'table' | 'query' | 'inline' | 'delimited'; config: Record<string, unknown> };
   };
   /** Per-dispatch overrides of each dataset's declared `parameters` (#1304) —
    * values may be `${}` expressions, e.g. a foreach body's per-item path. */

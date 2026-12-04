@@ -34,6 +34,15 @@ const OPERATOR_FIELDS: Readonly<Record<string, Record<string, unknown>>> = {
 function bound(template: StarterTemplate): Node[] {
   return template.nodes.map((filled): Node => {
     const n = { ...filled, config: { ...filled.config, ...OPERATOR_FIELDS[filled.type] } };
+    if (n.type === COPY_ACTIVITY_TYPE && n.inlineDatasets !== undefined) {
+      // Inline rows: nothing is read from a store, so only the sink is a dataset.
+      return {
+        ...n,
+        connectionIds: { source: 'conn_http', sink: 'conn_db' },
+        datasetIds: { sink: 'ds_table' },
+        config: { ...n.config, mapping: [{ source: 'id', sink: 'id', type: 'integer' }] },
+      };
+    }
     if (n.type === COPY_ACTIVITY_TYPE) {
       return {
         ...n,
@@ -53,6 +62,7 @@ describe('STARTER_TEMPLATES (#1413 OR22, #1420 part 4)', () => {
       'csv-folder-to-table',
       'summarise-folder',
       'call-api-check',
+      'api-json-to-table',
     ]);
   });
 
@@ -109,9 +119,16 @@ describe('STARTER_TEMPLATES (#1413 OR22, #1420 part 4)', () => {
   // #1480 — what each OTHER template is held for until the operator fills it.
   // Keyed by id and checked for completeness below, so a new template has to
   // state its holds here rather than slip past an unbound-save check.
-  const UNBOUND_HOLDS: Readonly<Record<string, RegExp>> = {
-    'summarise-folder': /^node 'list': config\.path: required: a file or folder path, or a dataset/,
-    'call-api-check': /^node 'call': config\.url: required$/,
+  const UNBOUND_HOLDS: Readonly<Record<string, readonly RegExp[]>> = {
+    'summarise-folder': [
+      /^node 'list': config\.path: required: a file or folder path, or a dataset/,
+    ],
+    'call-api-check': [/^node 'call': config\.url: required$/],
+    // The URL, and the mapping from the response's keys to the table's columns.
+    'api-json-to-table': [
+      /^node 'call': config\.url: required$/,
+      /^node 'load': config\.mapping: /,
+    ],
   };
 
   it('every template after the CSV one states what it is held for unbound', () => {
@@ -129,7 +146,7 @@ describe('STARTER_TEMPLATES (#1413 OR22, #1420 part 4)', () => {
       // failed at its first run; now Problems names the field to fill.
       expect(
         validateCanvas(lowerPipelineNodes(t.nodes), t.edges, t.containers, [], [], []),
-      ).toEqual([expect.stringMatching(UNBOUND_HOLDS[id] ?? /^$/)]);
+      ).toEqual((UNBOUND_HOLDS[id] ?? []).map((hold) => expect.stringMatching(hold)));
     },
   );
 });

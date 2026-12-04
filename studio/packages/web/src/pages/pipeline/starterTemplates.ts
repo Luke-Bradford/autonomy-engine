@@ -169,4 +169,33 @@ export const STARTER_TEMPLATES: readonly StarterTemplate[] = [
     ],
     containers: [],
   },
+  {
+    id: 'api-json-to-table',
+    title: 'Fetch JSON from an API into a table',
+    description:
+      'Send an HTTP request that answers with a JSON array of records, and copy those records into a table through Inline rows.',
+    nodes: [
+      {
+        id: 'call',
+        type: WEB_ACTIVITY_TYPE,
+        position: { x: 0, y: 0 },
+        // Fail on HTTP error stays on (ADF's default): an error answer stops the
+        // run here rather than copying an error body into the table.
+        config: { method: 'GET', parseAs: 'json' },
+      },
+      {
+        id: 'load',
+        type: COPY_ACTIVITY_TYPE,
+        position: { x: 0, y: 0 },
+        // Inline rows read nothing from a store: the response body, already a
+        // JSON array of objects, is the source's rows (`inlineRowsOf`).
+        inlineDatasets: {
+          source: { kind: 'inline', config: { content: '${nodes.call.output.body}' } },
+        },
+        config: { mode: 'append' },
+      },
+    ],
+    edges: [{ id: 'e1', from: 'call', to: 'load', on: 'success' }],
+    containers: [],
+  },
 ];
