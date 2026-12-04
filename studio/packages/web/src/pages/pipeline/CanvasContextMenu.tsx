@@ -1,14 +1,8 @@
 import { useMemo } from 'react';
-import {
-  Menu,
-  MenuDivider,
-  MenuItem,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-} from '@fluentui/react-components';
+import { Menu, MenuDivider, MenuItem, MenuPopover, MenuTrigger } from '@fluentui/react-components';
 import { CONTAINER_KIND_LABELS, type ContainerKind } from '@autonomy-studio/shared';
 import type { CanvasCommand } from './canvasCommands';
+import { MainMenuList } from '../../shell/MainMenuList';
 import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
@@ -138,7 +132,7 @@ export function CanvasContextMenu({
       closeOnScroll
     >
       <MenuPopover className={MAIN_MENU_CLASS}>
-        <MenuList aria-label={request.target === 'pane' ? 'Canvas' : 'Selection'}>
+        <MainMenuList aria-label={request.target === 'pane' ? 'Canvas' : 'Selection'}>
           {items.map((item) => (
             <MenuItem
               key={item.cmd}
@@ -165,13 +159,13 @@ export function CanvasContextMenu({
                   </MenuItem>
                 </MenuTrigger>
                 <MenuPopover className={MAIN_MENU_CLASS}>
-                  <MenuList aria-label="Move into">
+                  <MainMenuList aria-label="Move into">
                     {moves.into.map((c) => (
                       <MenuItem key={c.id} disabled={disabled} onClick={() => onMove(c.id)}>
                         {c.label}
                       </MenuItem>
                     ))}
-                  </MenuList>
+                  </MainMenuList>
                 </MenuPopover>
               </Menu>
               <Menu {...subMenu}>
@@ -181,13 +175,13 @@ export function CanvasContextMenu({
                   </MenuItem>
                 </MenuTrigger>
                 <MenuPopover className={MAIN_MENU_CLASS}>
-                  <MenuList aria-label="Wrap in">
+                  <MainMenuList aria-label="Wrap in">
                     {WRAP_KINDS.map((kind) => (
                       <MenuItem key={kind} disabled={disabled} onClick={() => onWrap(kind)}>
                         {CONTAINER_KIND_LABELS[kind]}
                       </MenuItem>
                     ))}
-                  </MenuList>
+                  </MainMenuList>
                 </MenuPopover>
               </Menu>
               {moves.removeFrom !== null && (
@@ -219,7 +213,7 @@ export function CanvasContextMenu({
               </MenuItem>
             </>
           )}
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );

@@ -4,7 +4,6 @@ import {
   MenuDivider,
   MenuItem,
   MenuItemCheckbox,
-  MenuList,
   MenuPopover,
   MenuTrigger,
 } from '@fluentui/react-components';
@@ -12,6 +11,7 @@ import { ariaSortOf, type SortDir } from './urlSort';
 import { PaneSplitter } from '../shell/PaneSplitter';
 import { SortButton } from './SortButton';
 import { visibleGridColumns, type GridColumnSpec } from '../stores/gridColumns';
+import { MainMenuList } from '../shell/MainMenuList';
 import { MAIN_MENU_CLASS, useMainMenu } from '../shell/mainPortal';
 
 /* The class names are the runs grid's, which drew these first: `.runs-grid`,
@@ -143,7 +143,7 @@ export function GridColumnsMenu<Id extends string>({
         </button>
       </MenuTrigger>
       <MenuPopover className={MAIN_MENU_CLASS}>
-        <MenuList>
+        <MainMenuList>
           {spec.columns.map((column) => (
             <MenuItemCheckbox
               key={column}
@@ -163,7 +163,7 @@ export function GridColumnsMenu<Id extends string>({
           ))}
           <MenuDivider />
           <MenuItem onClick={reset}>Reset columns</MenuItem>
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );

@@ -1,10 +1,5 @@
-import {
-  Menu,
-  MenuItemCheckbox,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-} from '@fluentui/react-components';
+import { Menu, MenuItemCheckbox, MenuPopover, MenuTrigger } from '@fluentui/react-components';
+import { MainMenuList } from '../../shell/MainMenuList';
 import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
@@ -56,13 +51,13 @@ export function FilterMenu<V extends string>({
         </button>
       </MenuTrigger>
       <MenuPopover className={MAIN_MENU_CLASS}>
-        <MenuList>
+        <MainMenuList>
           {values.map((v) => (
             <MenuItemCheckbox key={v} name={name} value={v}>
               {labelOf(v)}
             </MenuItemCheckbox>
           ))}
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );

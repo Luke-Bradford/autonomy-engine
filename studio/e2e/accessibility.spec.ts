@@ -8,9 +8,15 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { TITLED_PAGES } from './support/pages';
 import { editorMenuItem, editorMenuTrigger } from './support/canvas';
 import { openNewConnection } from './support/newConnection';
-import { openRunView, properties } from './support/panels';
+import { openProblems, openRunView, properties } from './support/panels';
 import { rowMenuButton } from './support/rowMenu';
-import { fireAndSettle, nodeById, openSeededCanvas, seedVersion } from './support/seedDoc';
+import {
+  fireAndSettle,
+  nodeById,
+  openSeededCanvas,
+  seedVersion,
+  withAWarning,
+} from './support/seedDoc';
 import { seedConnection, seedDataset } from './support/seedResources';
 import { fluentRootReady } from './support/theme';
 import { disconnectWorkspaceGit, makeBareRepo } from './support/workspaceGit';
@@ -313,7 +319,7 @@ for (const theme of THEMES) {
     await expect(page.getByRole('form', { name: /^Duplicate/ })).toBeVisible();
     await scan(page, 'Duplicate pipeline drawer', findings);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: /New pipeline/ }).click();
+    await page.getByRole('button', { name: '+ New pipeline' }).click();
     await expect(page.getByRole('form', { name: 'New pipeline' })).toBeVisible();
     await scan(page, 'New pipeline drawer', findings);
     await page.keyboard.press('Escape');
@@ -345,12 +351,16 @@ for (const theme of THEMES) {
     await page.keyboard.press('Escape');
 
     // The editor.
-    await openSeededCanvas(page, `${tag} editor`, {
-      nodes: [
-        { id: 'a', position: { x: 0, y: 0 } },
-        { id: 'b', position: { x: 300, y: 0 } },
-      ],
-    });
+    await openSeededCanvas(
+      page,
+      `${tag} editor`,
+      withAWarning({
+        nodes: [
+          { id: 'a', position: { x: 0, y: 0 } },
+          { id: 'b', position: { x: 300, y: 0 } },
+        ],
+      }),
+    );
     await scanOpen(
       'editor, More pipeline actions menu',
       () => editorMenuTrigger(page).click(),
@@ -376,17 +386,20 @@ for (const theme of THEMES) {
     const tabs = properties(page)
       .getByRole('tablist', { name: 'Activity properties' })
       .getByRole('tab');
-    const names = await tabs.allTextContents();
-    for (const name of names) {
-      await properties(page).getByRole('tab', { name, exact: true }).click();
-      await scan(page, `editor, activity dock tab ${name}`, findings);
+    const activityTabs = await tabs.count();
+    for (let i = 0; i < activityTabs; i += 1) {
+      await tabs.nth(i).click();
+      await scan(page, `editor, activity dock tab ${String(i + 1)}`, findings);
     }
-    await page.locator('.react-flow__pane').click({ position: { x: 600, y: 500 } });
+    await page.locator('.react-flow__pane').click({ position: { x: 600, y: 400 } });
     const pipelineTabs = properties(page).getByRole('tablist').getByRole('tab');
-    for (const name of await pipelineTabs.allTextContents()) {
-      await properties(page).getByRole('tab', { name, exact: true }).click();
-      await scan(page, `editor, pipeline dock tab ${name}`, findings);
+    const pipelineCount = await pipelineTabs.count();
+    for (let i = 0; i < pipelineCount; i += 1) {
+      await pipelineTabs.nth(i).click();
+      await scan(page, `editor, pipeline dock tab ${String(i + 1)}`, findings);
     }
+    await openProblems(page);
+    await scan(page, 'editor, Problems open', findings);
     await (await editorMenuItem(page, /^Show version history/)).click();
     await expect(page.getByTestId('version-history')).toBeVisible();
     await scan(page, 'editor, version history', findings);

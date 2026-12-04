@@ -1,13 +1,7 @@
-import {
-  Menu,
-  MenuDivider,
-  MenuItem,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-} from '@fluentui/react-components';
+import { Menu, MenuDivider, MenuItem, MenuPopover, MenuTrigger } from '@fluentui/react-components';
 import { MoreHorizontalRegular } from '@fluentui/react-icons';
 import { partText, type BadgePart } from './editorState';
+import { MainMenuList } from '../../shell/MainMenuList';
 import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
@@ -83,7 +77,7 @@ export function EditorMoreMenu({
         </button>
       </MenuTrigger>
       <MenuPopover className={MAIN_MENU_CLASS}>
-        <MenuList>
+        <MainMenuList>
           {validateFolded && (
             <MenuItem
               onClick={onValidate}
@@ -148,7 +142,7 @@ export function EditorMoreMenu({
           >
             Archive
           </MenuItem>
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );

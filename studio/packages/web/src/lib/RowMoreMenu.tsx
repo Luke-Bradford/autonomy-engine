@@ -1,13 +1,7 @@
 import { useId } from 'react';
-import {
-  Menu,
-  MenuDivider,
-  MenuItem,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-} from '@fluentui/react-components';
+import { Menu, MenuDivider, MenuItem, MenuPopover, MenuTrigger } from '@fluentui/react-components';
 import { MoreHorizontalRegular } from '@fluentui/react-icons';
+import { MainMenuList } from '../shell/MainMenuList';
 import { MAIN_MENU_CLASS, useMainMenu } from '../shell/mainPortal';
 
 /**
@@ -96,7 +90,7 @@ export function RowMoreMenu({
         </button>
       </MenuTrigger>
       <MenuPopover className={MAIN_MENU_CLASS}>
-        <MenuList>
+        <MainMenuList>
           {actions.map((action) => (
             <MenuItem key={action.label} disabled={action.disabled} onClick={select(action)}>
               {action.label}
@@ -116,7 +110,7 @@ export function RowMoreMenu({
               </MenuItem>
             </>
           )}
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );

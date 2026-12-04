@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Menu,
-  MenuItem,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-  ToggleButton,
-} from '@fluentui/react-components';
+import { Menu, MenuItem, MenuPopover, MenuTrigger, ToggleButton } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
 import {
   RUN_TRIGGERED_BY_KINDS,
@@ -89,6 +82,7 @@ import { FORM_SECTION_HINTS } from '../../lib/form/sectionHints';
 import { Skeleton } from '../../lib/Skeleton';
 import { NoRunsYet } from './NoRunsYet';
 import { Status } from '../../shell/announcer';
+import { MainMenuList } from '../../shell/MainMenuList';
 import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
@@ -1002,7 +996,7 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
               </button>
             </MenuTrigger>
             <MenuPopover className={MAIN_MENU_CLASS}>
-              <MenuList>
+              <MainMenuList>
                 {OPTIONAL_RUN_FILTERS.filter(({ param }) => !shownFilter(param)).map(
                   ({ param, label }) => (
                     <MenuItem key={param} onClick={() => addFilter(param)}>
@@ -1010,7 +1004,7 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
                     </MenuItem>
                   ),
                 )}
-              </MenuList>
+              </MainMenuList>
             </MenuPopover>
           </Menu>
         )}

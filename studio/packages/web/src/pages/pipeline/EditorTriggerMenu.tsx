@@ -1,9 +1,10 @@
 import type { RefObject } from 'react';
-import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger } from '@fluentui/react-components';
+import { Menu, MenuItem, MenuPopover, MenuTrigger } from '@fluentui/react-components';
 import { ChevronDownRegular } from '@fluentui/react-icons';
 import type { BindingSelection } from '../triggers/binding';
 import { runTitle } from './runNowRules';
 import { newTriggerTitle } from './triggerColumnRules';
+import { MainMenuList } from '../../shell/MainMenuList';
 import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
@@ -48,7 +49,7 @@ export function EditorTriggerMenu({
         </button>
       </MenuTrigger>
       <MenuPopover className={MAIN_MENU_CLASS}>
-        <MenuList>
+        <MainMenuList>
           <MenuItem
             disabled={runReason !== null}
             subText={runReason ?? (headVersion !== null ? runTitle(headVersion, dirty) : undefined)}
@@ -72,7 +73,7 @@ export function EditorTriggerMenu({
           </MenuItem>
           <MenuItem onClick={onEditTriggers}>Edit triggers…</MenuItem>
           <MenuItem onClick={onViewTriggers}>View triggers</MenuItem>
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );
