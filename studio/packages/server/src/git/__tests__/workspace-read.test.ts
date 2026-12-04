@@ -115,11 +115,16 @@ describe('readWorkspaceFilesAtRef', () => {
         },
       };
     }
-    const read = (p: ReturnType<typeof countingProvider>, cache: ReturnType<typeof createBlobCache>) =>
-      readWorkspaceFilesAtRef(p, '/checkout', 'deadbeef', ['pipelines'], cache);
+    const read = (
+      p: ReturnType<typeof countingProvider>,
+      cache: ReturnType<typeof createBlobCache>,
+    ) => readWorkspaceFilesAtRef(p, '/checkout', 'deadbeef', ['pipelines'], cache);
 
     it('a second read of the same blobs spawns no show, and returns identical files', async () => {
-      const provider = countingProvider({ 'pipelines/a.json': '{"a":1}', 'pipelines/b.json': '{}' });
+      const provider = countingProvider({
+        'pipelines/a.json': '{"a":1}',
+        'pipelines/b.json': '{}',
+      });
       const cache = createBlobCache(10);
       const first = await read(provider, cache);
       const second = await read(provider, cache);
