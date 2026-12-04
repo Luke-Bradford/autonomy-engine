@@ -685,9 +685,8 @@ function unwrap(schema: unknown): Unwrapped {
  * It also kept `llm_call.history` off this control, correctly. That field is
  * typed `z.array(...)`, but `validateDoc` refuses any non-string value ("history
  * must be a whole-value ${...} expression", `engine/params.ts`). So every valid
- * doc holds a STRING there, and as a row list it would be unrenderable. One
- * unrenderable field puts the whole node in the JSON editor. Since #864 the
- * field no longer reaches this function at all: its schema is tagged
+ * doc holds a STRING there, and as a row list it would need the field-level JSON
+ * fallback. Since #864 the field no longer reaches this function at all: its schema is tagged
  * `authoredAsExpression`, and `deriveConfigFields` gives it expression text.
  *
  * `messages` shares that open element but NOT that rule, so it is admitted by
@@ -911,7 +910,9 @@ function classify(
 
 /**
  * The controls for one activity's config, or `null` when the schema is not
- * object-rooted.
+ * object-rooted. Their kinds come from the schema; when a stored value cannot
+ * be shown by its schema-derived control, `configEditorView` falls back only
+ * that field to `json` at render time.
  *
  * `null` is FAIL-SAFE, and the distinction matters: an unrecognised FIELD
  * degrades to a JSON control (the key is still authorable), but an unrecognised
@@ -1038,7 +1039,7 @@ export function formatFieldValue(field: ConfigField, value: unknown): FieldRende
         for (const key of Object.keys(stored)) {
           // A column no control renders would be DROPPED by the next apply —
           // silently, on an edit the author believes touched a different row.
-          // The whole-config JSON editor is where such a doc gets repaired.
+          // This field's JSON control is where such a doc gets repaired.
           if (!declared.has(key)) {
             return { ok: false, reason: `row ${index + 1} holds an unknown column '${key}'` };
           }
@@ -1147,18 +1148,16 @@ export function formatFieldValue(field: ConfigField, value: unknown): FieldRende
 /**
  * Seed one control value per field from a stored config.
  *
- * A field whose value cannot be rendered seeds EMPTY rather than throwing — the
- * caller is expected to have consulted `unrepresentableFields` and put the whole
- * node in the JSON editor, so these seeds are never the surface being edited. The
- * empty fallback exists so a partially-unrenderable config cannot crash the
- * panel, leaving the author with no way to repair it at all.
+ * A field whose specialised control cannot represent its value is seeded through
+ * a JSON fallback, so that one field remains lossless while its siblings retain
+ * their normal controls.
  */
 export function seedFieldInputs(
   fields: readonly ConfigField[] | null,
   config: Record<string, unknown>,
 ): Record<string, FieldInput> {
   const seeded: Record<string, FieldInput> = {};
-  for (const field of fields ?? []) {
+  for (const field of fieldsWithJsonFallbacks(fields ?? [], config)) {
     const rendered = formatFieldValue(field, config[field.name]);
     seeded[field.name] = rendered.ok ? rendered.value : emptyControlValue(field);
   }
@@ -1168,15 +1167,24 @@ export function seedFieldInputs(
 /**
  * The names of every field whose STORED value its control cannot represent.
  *
- * Non-empty means the panel must fall back to the whole-config JSON editor for
- * this node: showing a form that cannot round-trip what is already saved would
- * corrupt the doc on an apply the author believes changed one other field.
+ * The editor uses these names to fall back only those fields to JSON. This keeps
+ * every stored value round-trippable without hiding its sibling controls.
  */
 export function unrepresentableFields(
   fields: readonly ConfigField[],
   config: Record<string, unknown>,
 ): string[] {
   return fields.filter((f) => !formatFieldValue(f, config[f.name]).ok).map((f) => f.name);
+}
+
+/** Apply the lossless JSON fallback to values their specialised controls cannot show. */
+function fieldsWithJsonFallbacks(
+  fields: readonly ConfigField[],
+  config: Record<string, unknown>,
+): ConfigField[] {
+  return fields.map((field) =>
+    formatFieldValue(field, config[field.name]).ok ? field : { ...field, kind: 'json' },
+  );
 }
 
 /**
@@ -1701,10 +1709,10 @@ const neverForced = (): boolean => false;
 /**
  * What the editor shows for a draft, and why.
  *
- * Three facts put the textarea on screen, and only these: the operator asked
- * (`jsonMode`); a STORED value its control cannot represent (a form that cannot
- * round-trip what is saved would corrupt it on a save the operator believes
- * touched one other key); or a kind the page forces (`forcedJson`).
+ * Two facts put the whole-config textarea on screen: the operator asked
+ * (`jsonMode`), or a kind the page forces (`forcedJson`). A stored value its
+ * specialised control cannot represent instead falls back only that field to
+ * JSON, so the remaining controls stay editable.
  */
 export function configEditorView<K extends string>(
   draft: ConfigDraft<K>,
@@ -1714,10 +1722,10 @@ export function configEditorView<K extends string>(
   const { fields, carried } = fieldsFor(draft.kind, draft.config);
   const unrenderable = unrepresentableFields(fields, draft.config);
   return {
-    fields,
+    fields: fieldsWithJsonFallbacks(fields, draft.config),
     carried,
     unrenderable,
-    jsonMode: draft.jsonMode || unrenderable.length > 0 || forcedJson(draft.kind),
+    jsonMode: draft.jsonMode || forcedJson(draft.kind),
   };
 }
 
@@ -1913,10 +1921,6 @@ export function configToFields<K extends string, F extends ConfigDraft<K>>(
   const parsed = parseConfigText(form.jsonText);
   if (!parsed.ok) return { ok: false, error: parsed.message };
   const { fields } = fieldsFor(form.kind, parsed.config);
-  const bad = unrepresentableFields(fields, parsed.config);
-  if (bad.length > 0) {
-    return { ok: false, error: `These settings have no form control: ${bad.join(', ')}.` };
-  }
   return {
     ok: true,
     form: {
