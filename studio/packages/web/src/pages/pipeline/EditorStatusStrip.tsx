@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { Status } from '../../shell/announcer';
 import { Link } from 'react-router';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { newestFirst, type TransientNotice } from './noticeOrder';
+import { newestFirst, stampOf, type TransientNotice } from './noticeOrder';
 
 /** A standing fact about the pipeline that carries the act resolving it. */
 export interface StandingNotice {
@@ -12,7 +12,7 @@ export interface StandingNotice {
 }
 
 function textsOf(notices: readonly TransientNotice[]): Record<string, string | null> {
-  return Object.fromEntries(notices.map((n) => [n.key, n.text]));
+  return Object.fromEntries(notices.map((n) => [n.key, stampOf(n)]));
 }
 
 /**
@@ -55,7 +55,7 @@ export function EditorStatusStrip({
     texts: textsOf(transient),
   }));
   const texts = textsOf(transient);
-  const moved = transient.some((n) => n.text !== seen.texts[n.key]);
+  const moved = transient.some((n) => stampOf(n) !== seen.texts[n.key]);
   const order = moved ? newestFirst(seen.order, seen.texts, transient) : seen.order;
   if (moved) setSeen({ order, texts });
 

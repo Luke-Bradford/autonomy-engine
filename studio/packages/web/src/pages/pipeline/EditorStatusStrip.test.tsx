@@ -20,6 +20,15 @@ describe('newestFirst', () => {
     ).toEqual(['save', 'canvas']);
   });
 
+  it('moves a key whose text is the same but whose seq advanced to the front', () => {
+    expect(
+      newestFirst(['save', 'canvas'], { canvas: '1|Copied a.', save: 'Saved v3.' }, [
+        { key: 'canvas', text: 'Copied a.', seq: 2 },
+        { key: 'save', text: 'Saved v3.' },
+      ]),
+    ).toEqual(['canvas', 'save']);
+  });
+
   it('keeps the order when a text only clears', () => {
     expect(
       newestFirst(['save', 'canvas'], { canvas: 'Copied a.', save: 'Saved v2.' }, [
@@ -30,7 +39,12 @@ describe('newestFirst', () => {
   });
 });
 
-function strip(save: string | null, canvas: string | null, standing: string[] = []) {
+function strip(
+  save: string | null,
+  canvas: string | null,
+  standing: string[] = [],
+  canvasSeq?: number,
+) {
   return (
     <EditorStatusStrip
       standing={standing.map((text) => ({
@@ -42,7 +56,7 @@ function strip(save: string | null, canvas: string | null, standing: string[] = 
         ),
       }))}
       transient={[
-        { key: 'canvas', text: canvas, role: 'status' },
+        { key: 'canvas', text: canvas, role: 'status', seq: canvasSeq },
         { key: 'save', text: save },
       ]}
     />
@@ -61,6 +75,18 @@ describe('EditorStatusStrip', () => {
     rerender(strip('Saved v3.', 'Copied a.'));
     expect([...container.querySelectorAll('.notice')].map((n) => n.textContent)).toEqual([
       'Saved v3.',
+    ]);
+  });
+
+  it('brings an identical notice shown again back to the front', () => {
+    const { container, rerender } = render(strip(null, 'Copied 1 activity.', [], 1));
+    // The save lands after the copy, so it takes the line.
+    rerender(strip('Saved v3.', 'Copied 1 activity.', [], 1));
+    expect(container.querySelector('.notice')?.textContent).toBe('Saved v3.');
+    // The same copy again, inside the window: identical text, newer show.
+    rerender(strip('Saved v3.', 'Copied 1 activity.', [], 2));
+    expect([...container.querySelectorAll('.notice')].map((n) => n.textContent)).toEqual([
+      'Copied 1 activity.',
     ]);
   });
 
