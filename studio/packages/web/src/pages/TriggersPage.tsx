@@ -453,7 +453,7 @@ export function TriggersPage() {
           {/* #1666 — the pipeline filter as a pill, as on Runs: "Pipeline: X ✕". */}
           {pipelineFilter !== null && (
             <div className="run-filters" data-testid="trigger-pipeline-filter">
-              <FilterPill name="Pipeline" active onRemove={() => navigate(triggersPath())}>
+              <FilterPill name="Pipeline" active onRemove={() => void navigate(triggersPath())}>
                 <span className="filter-pill__axis">Pipeline</span>
                 <strong>{filterPipeline !== null ? filterPipeline.name : 'one pipeline'}</strong>
               </FilterPill>
