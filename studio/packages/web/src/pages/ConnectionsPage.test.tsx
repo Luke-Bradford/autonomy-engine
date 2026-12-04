@@ -402,15 +402,15 @@ describe('ConnectionsPage', () => {
     expect(body.config).toEqual({ roots: ['/tmp'] });
   });
 
-  it('falls back to JSON for a stored value no control can represent', async () => {
+  it('falls back only the unrepresentable field to JSON', async () => {
     listMock.mockResolvedValue([conn({ name: 'Odd', config: { model: 42 } })]);
     renderWithRouter(<ConnectionsPage />);
     await screen.findByText('Odd');
 
     await userEvent.setup().click(screen.getByRole('button', { name: ROW_EDIT }));
     const form = screen.getByRole('form', { name: 'Connection form' });
-    expect(within(form).getByText(/Saved settings this form cannot show \(model\)/)).toBeVisible();
-    expect(within(form).getByLabelText('Config (JSON)')).toBeInTheDocument();
+    expect(within(form).getByText(/Saved settings use JSON controls \(model\)/)).toBeVisible();
+    expect(within(form).getByLabelText('Default model — JSON')).toBeInTheDocument();
     expect(within(form).queryByLabelText('Default model')).not.toBeInTheDocument();
   });
 
@@ -1790,14 +1790,14 @@ describe('the connection form drawer (#1396)', () => {
     expect(basics.querySelectorAll('.required-mark')).toHaveLength(2);
   });
 
-  it('counts an edit in a JSON view the editor FORCED as an edit', async () => {
-    // A stored value the fields cannot show puts the editor in JSON without
-    // anyone asking — the form's own `jsonMode` flag stays false.
+  it('counts an edit in a field-level JSON fallback as an edit', async () => {
+    // A stored value a specialised field cannot show gets a JSON control
+    // without moving the rest of the editor into whole-config JSON mode.
     listMock.mockResolvedValue([conn({ config: { timeoutMs: 'soon' } })]);
     const user = userEvent.setup();
     renderWithRouter(<ConnectionsPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit Claude' }));
-    const json = screen.getByLabelText('Config (JSON)');
+    const json = screen.getByLabelText('Timeout (ms) — JSON');
     await user.clear(json);
     await user.type(json, '{{}');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
