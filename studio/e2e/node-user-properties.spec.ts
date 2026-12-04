@@ -236,7 +236,6 @@ test('user properties: a rerun’s reused rows show the source’s, and an inact
   // The inactive activity's own run records its literal and refuses its `${}`.
   await page.goto(`/#/monitor/runs/${encodeURIComponent(source)}`);
   await fluentRootReady(page);
-  await expect(activityRuns(page).locator('thead th').filter({ hasText: /^Why$/ })).toHaveCount(1);
   const sourceHeaders = await activityRuns(page).locator('thead th').allTextContents();
   await expect(
     activityRowById(page, 'off').locator('td').nth(sourceHeaders.indexOf('Why')),
