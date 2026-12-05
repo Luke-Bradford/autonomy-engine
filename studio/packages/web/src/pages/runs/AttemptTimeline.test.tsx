@@ -15,6 +15,7 @@ const span = (over: Partial<AttemptSpan> & { startedAtMs: number }): AttemptSpan
 
 const node = (over: Partial<NodeActivity> & { nodeId: string }): NodeActivity => ({
   status: 'success',
+  warningCount: 0,
   attempts: 1,
   outputs: 0,
   lastOutputName: undefined,

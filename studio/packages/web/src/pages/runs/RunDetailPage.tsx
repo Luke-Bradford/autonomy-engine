@@ -346,6 +346,15 @@ export function RunDetailPage({ runId }: { runId: string }) {
     () => (overlay.ready ? reconcileNodeActivity(folded, overlay.state) : folded),
     [folded, overlay],
   );
+  const warningCounts = useMemo(
+    () =>
+      new Map(
+        nodes
+          .filter((node) => node.warningCount > 0)
+          .map((node) => [node.nodeId, node.warningCount]),
+      ),
+    [nodes],
+  );
   const lifecycle = useMemo(() => deriveRunLifecycle(stream.events), [stream.events]);
   /* U27 (#930) — what the whole run spent. Folded INDEPENDENTLY of `folded`
      rather than summed out of its per-node `cost` map, and the difference is a
@@ -953,6 +962,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
           openDrawer(key, opener);
         }}
         latestOutputs={latestOutputs}
+        warningCounts={warningCounts}
       />
 
       {/* The run's inputs and its downward rerun lineage (RS6): facts about the

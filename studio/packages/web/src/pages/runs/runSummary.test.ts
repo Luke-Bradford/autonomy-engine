@@ -27,6 +27,7 @@ import {
  * zeroed cost counters in each case.
  */
 const NO_LLM_ACTIVITY = {
+  warningCount: 0,
   cost: emptyNodeCost(),
   costSpansInstances: false,
   toolCalls: [],
@@ -1388,9 +1389,9 @@ describe('deriveNodeActivity — attempts for the never-dispatched activities (#
   });
 });
 
-// #750 — the advisory is a durable fact in the feed, deliberately NOT a node-row
-// signal. The FE fold answers "is this node running / did it end", and a warning
-// says nothing about either; the raw event trail is where it reads.
+// #750 — the advisory is a durable fact in the feed. It remains inert for node
+// status, but an existing node keeps its warning count so the operator can find
+// an advisory after it scrolls out of the capped raw event feed.
 describe('activity.warned is inert in the FE fold (#750)', () => {
   const warned: EngineEvent = {
     type: 'activity.warned',
@@ -1405,7 +1406,7 @@ describe('activity.warned is inert in the FE fold (#750)', () => {
     expect(deriveNodeActivity([envelope(warned)])).toEqual([]);
   });
 
-  it('leaves an otherwise-normal node projection byte-identical', () => {
+  it('counts warnings on an existing node without changing its successful status', () => {
     const base: EngineEvent[] = [
       { type: 'run.started', runId: 'r', pipelineVersionId: 'pv', params: {} },
       { type: 'node.dispatched', runId: 'r', nodeId: 'n1', attemptId: 'n1#0', idempotent: true },
@@ -1428,7 +1429,23 @@ describe('activity.warned is inert in the FE fold (#750)', () => {
       envelope(warned, 1_200),
       envelope(base[2]!, 1_500),
     ]);
-    expect(withWarning).toEqual(without);
+    expect(without[0]?.warningCount).toBe(0);
+    expect(withWarning[0]).toMatchObject({ status: 'success', warningCount: 1 });
+  });
+
+  it('aggregates multiple warnings for the same existing node', () => {
+    const events = [
+      envelope({
+        type: 'node.dispatched',
+        runId: 'r',
+        nodeId: 'n1',
+        attemptId: 'n1#0',
+        idempotent: true,
+      }),
+      envelope(warned),
+      envelope({ ...warned, code: 'output_truncated' }),
+    ];
+    expect(deriveNodeActivity(events)[0]).toMatchObject({ warningCount: 2 });
   });
 
   it('does not alter the run lifecycle status', () => {

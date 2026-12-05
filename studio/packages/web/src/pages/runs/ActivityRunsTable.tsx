@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useLatestSearchParams } from '../../lib/useLatestSearchParams';
 import {
   CONTAINER_KIND_LABELS,
+  docNodeIdOf,
   RUN_SEARCH_MAX_CHARS,
   TERMINAL_RUN_ROW_STATUS,
   runStartIsReal,
@@ -128,6 +129,13 @@ function StreamedSoFar({ output }: { output: { name: string; value: unknown } | 
         : `${output.name}: ${formatOutputValue(output.value)}`}
     </span>
   );
+}
+
+/** A durable advisory count beside an activity's terminal status. */
+function WarningCount({ count }: { count: number }) {
+  if (count === 0) return null;
+  const label = `${count} ${count === 1 ? 'warning' : 'warnings'}`;
+  return <span className="activity-runs__why"> · {label}</span>;
 }
 
 function Toggle({
@@ -284,6 +292,7 @@ export function ActivityRunsTable({
   openKey = null,
   onOpen,
   latestOutputs,
+  warningCounts = new Map(),
 }: {
   rows: readonly ActivityRun[] | null;
   groups: readonly ActivityRunGroup[];
@@ -316,6 +325,8 @@ export function ActivityRunsTable({
   /** Each attempt's latest streamed value (`latestOutputByAttempt`), shown on
    * its row while it runs. */
   latestOutputs?: ReadonlyMap<string, { name: string; value: unknown }>;
+  /** Non-fatal advisory counts folded from the complete event stream, by node. */
+  warningCounts?: ReadonlyMap<string, number>;
 }) {
   const selectedRow = useRef<HTMLTableRowElement>(null);
   /** A skip's cause may be an activity or a container. */
@@ -751,6 +762,7 @@ export function ActivityRunsTable({
                           </span>
                         )}
                         <SkipWhy status={row.status} reason={row.skipReason} nameOf={anyNameOf} />
+                        <WarningCount count={warningCounts.get(docNodeIdOf(row.nodeId)) ?? 0} />
                         {row.status === 'dispatched' && row.attemptId !== null && (
                           <StreamedSoFar output={latestOutputs?.get(row.attemptId)} />
                         )}
