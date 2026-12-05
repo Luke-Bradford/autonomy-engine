@@ -99,8 +99,10 @@ describe('DatasetAddressSchema', () => {
   it('accepts only the fixed reason codes (#1202)', () => {
     for (const reason of ['privilege', 'error']) {
       expect(
-        DatasetAddressSchema.parse({ ...address({ storeIdentity: null }), storeIdentityUnavailable: reason })
-          .storeIdentityUnavailable,
+        DatasetAddressSchema.parse({
+          ...address({ storeIdentity: null }),
+          storeIdentityUnavailable: reason,
+        }).storeIdentityUnavailable,
       ).toBe(reason);
     }
     expect(
