@@ -21,6 +21,7 @@ import { seedManualTrigger, seedVersion } from './support/seedDoc';
  */
 
 const KEYBOARD = 'e2e 1397 keyboard delete';
+const KEYBOARD_NEIGHBOUR = 'e2e 1397 keyboard neighbour';
 const DEPENDANT = 'e2e-1397-typed';
 const CHILD = 'e2e-1397-child';
 
@@ -44,6 +45,7 @@ test.describe('#1397 the confirmation dialog, by keyboard', () => {
     page,
   }) => {
     const problems = collectPageProblems(page);
+    await createPipeline(page, KEYBOARD_NEIGHBOUR);
     await createPipeline(page, KEYBOARD);
     await page.goto('/#/author/pipelines');
     await page.getByRole('heading', { name: 'Pipelines' }).waitFor();
@@ -81,8 +83,10 @@ test.describe('#1397 the confirmation dialog, by keyboard', () => {
     await expect(dialog).toBeHidden();
     await expect(link).toHaveCount(0);
     // Focus is not dropped on <body> by the closing dialog: the pane hands it
-    // to the New pipeline button once the row has gone.
-    await expect(page.locator('#factory-new-pipeline')).toBeFocused();
+    // to the previous pipeline's actions button once the row has gone.
+    await expect(
+      page.getByRole('button', { name: `More actions for ${KEYBOARD_NEIGHBOUR}` }),
+    ).toBeFocused();
 
     // Gone from the server, not just this render.
     await page.reload();
