@@ -351,11 +351,43 @@ interface SessionFile {
   mtimeMs: number;
 }
 
+/**
+ * How far past the cutoff a `YYYY/MM/DD` directory must END before the walk
+ * skips it (#998).
+ *
+ * The directory name is the session's START date, and codex may keep appending
+ * to a session file long after it began, so a directory only just past the
+ * cutoff can still hold a live reading. Pruning on the directory's own mtime is
+ * unsafe for the same reason (an append does not touch it); pruning on the
+ * name with a generous slack bounds the walk on a multi-year install while
+ * leaving every plausibly-resumed session in reach.
+ */
+const DATE_DIR_PRUNE_SLACK_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The exclusive end (UTC epoch ms) of the period a `YYYY/MM/DD` path segment
+ * names, or `null` when the segment is not part of codex's date layout at this
+ * depth. `parts` are the numeric segments already descended through.
+ */
+function dateDirEndMs(parts: readonly number[], name: string): number | null {
+  const depth = parts.length;
+  if (depth > 2) return null;
+  const shape = depth === 0 ? /^\d{4}$/ : /^\d{2}$/;
+  if (!shape.test(name)) return null;
+  const n = Number(name);
+  if (depth === 0) return Date.UTC(n + 1, 0, 1);
+  // JS months are 0-based; `n` as a 1-based month is therefore already the
+  // NEXT month's index, and day `n` + 1 is the next day.
+  if (depth === 1) return n >= 1 && n <= 12 ? Date.UTC(parts[0]!, n, 1) : null;
+  return n >= 1 && n <= 31 ? Date.UTC(parts[0]!, parts[1]! - 1, n + 1) : null;
+}
+
 async function collectSessionFiles(
   dir: string,
   cutoffMs: number,
   out: SessionFile[],
   expired: () => boolean,
+  dateParts: readonly number[] | null = [],
 ): Promise<void> {
   if (expired()) throw new DeadlineExceeded();
   const entries = await readdir(dir, { withFileTypes: true });
@@ -367,7 +399,17 @@ async function collectSessionFiles(
     // symlink cycle under the sessions root cannot loop it. Real directories
     // only, which is also why no depth bound is needed: a real tree is finite.
     if (entry.isDirectory()) {
-      await collectSessionFiles(path, cutoffMs, out, expired);
+      // Layout-aware pruning (#998), only while every ancestor has matched the
+      // date layout — a stray `archive/2020/01/01` is walked like any directory.
+      const endMs = dateParts === null ? null : dateDirEndMs(dateParts, entry.name);
+      if (endMs !== null && endMs <= cutoffMs - DATE_DIR_PRUNE_SLACK_MS) continue;
+      await collectSessionFiles(
+        path,
+        cutoffMs,
+        out,
+        expired,
+        endMs === null || dateParts === null ? null : [...dateParts, Number(entry.name)],
+      );
       continue;
     }
     if (!entry.isFile()) continue;

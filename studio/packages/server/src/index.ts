@@ -103,6 +103,7 @@ import {
   codexQuotaSourcePresent,
   createCodexAccountQuotaReader,
 } from './quota/codex-quota.js';
+import type { AccountQuotaReaders } from './quota/registry.js';
 import { createLastKnownQuotaRecorder } from './quota/last-known.js';
 import { registerStaticWeb } from './routes/static-web.js';
 import type { GitProvider } from './git/provider.js';
@@ -698,7 +699,13 @@ export async function buildApp(opts?: BuildAppOptions) {
         : (await codexQuotaSourcePresent())
           ? createCodexAccountQuotaReader()
           : null;
-  fastify.decorate('codexAccountQuota', codexAccountQuota);
+  // #998 — the display registry, built once. Claude's entry is the SAME reader
+  // the guard route and the sampler use (recorder-wrapped), so the surfaces
+  // cannot disagree; the guard and recorder wiring above stays claude-only.
+  fastify.decorate('accountQuotaReaders', {
+    claude: claudeAccountQuota,
+    codex: codexAccountQuota,
+  } satisfies AccountQuotaReaders);
 
   // #765 — the sampler's flag + cadence are resolved and VALIDATED here, before
   // any timer anywhere in this function is armed, so a mistyped value can only

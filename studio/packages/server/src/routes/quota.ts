@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { type AccountQuotaDisplayState, type AccountQuotaState } from '@autonomy-studio/shared';
 import type { AccountQuotaReading } from '../quota/claude-quota.js';
-import type { CodexAccountQuotaReading } from '../quota/codex-quota.js';
+import { buildDisplayAccounts } from '../quota/registry.js';
 
 /**
  * #440 (C1) — `GET /api/quota`, the machine-readable account-quota surface.
@@ -131,7 +131,7 @@ export const quotaRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/quota/display', async (request): Promise<AccountQuotaDisplayState> => {
     const state = await liveState(request);
 
-    // #990 — codex, and ONLY on this route.
+    // #990/#998 — every provider beyond claude, and ONLY on this route.
     //
     // Not on `/api/quota` for the reason #990 states outright: the spend guard
     // reads claude and should keep doing so. The mechanical half matters more
@@ -142,32 +142,26 @@ export const quotaRoutes: FastifyPluginAsync = async (fastify) => {
     // (`AccountQuotaStateSchema`) is a documented compat contract; it gains
     // nothing here.
     //
-    // `null` means codex is ABSENT from this host — the key is then omitted
-    // from `account` entirely rather than sent as `null`, because `null` on
-    // this surface means "present but unreadable" and claiming a failed read
-    // for software that was never installed puts a fault on the operator's
-    // panel that they cannot act on.
-    const account: AccountQuotaDisplayState['account'] = { claude: state.account.claude };
-    const unavailable: NonNullable<AccountQuotaDisplayState['unavailable']> = {};
+    // A `null` registry entry means the provider is ABSENT from this host — the
+    // key is then omitted from `account` entirely rather than sent as `null`,
+    // because `null` on this surface means "present but unreadable" and claiming
+    // a failed read for software that was never installed puts a fault on the
+    // operator's panel that they cannot act on. Claude is skipped here: its
+    // reading was already taken by `liveState`, shared with the guard body.
+    const others = await buildDisplayAccounts(
+      fastify.accountQuotaReaders,
+      (obj, msg) => request.log.warn(obj, msg),
+      ['claude'],
+    );
+    const unavailable: NonNullable<AccountQuotaDisplayState['unavailable']> = {
+      ...others.unavailable,
+    };
     if (state.unavailable !== undefined) unavailable.claude = state.unavailable.claude;
-    if (fastify.codexAccountQuota !== null) {
-      let codex: CodexAccountQuotaReading = { value: null, unavailable: 'reader_error' };
-      try {
-        codex = await fastify.codexAccountQuota.read();
-      } catch (err) {
-        // Same totality as claude's: this route's whole value is that it
-        // answers, and one provider's failure must not take the other's
-        // reading off the operator's panel with it.
-        request.log.warn({ err }, 'codex account-quota read failed; reporting UNREADABLE');
-      }
-      account.codex = codex.value;
-      if (codex.value === null) unavailable.codex = codex.unavailable ?? 'reader_error';
-    }
     // Omitted rather than sent empty — the schema refuses `{}`, for the same
     // #825 reason `unavailable` is omitted rather than nulled on the guard body.
     const withCodex: AccountQuotaDisplayState = {
       generated_at: state.generated_at,
-      account,
+      account: { claude: state.account.claude, ...others.account },
       ...(Object.keys(unavailable).length > 0 ? { unavailable } : {}),
     };
 
