@@ -167,7 +167,7 @@ test.describe('#1139 — copy-node authoring', () => {
     // that made #1167's 23 -> 24 bump show up here rather than only in the
     // shared package's own tests. Importing `CATALOG_VERSION` would make this
     // assert that two copies of one constant agree, which is not the claim.
-    expect(latest.catalogVersion).toBe(96); // #830 — connection outputFormat
+    expect(latest.catalogVersion).toBe(97); // #1753 — Delete Log mode
 
     await expectQuiet(page, problems);
   });

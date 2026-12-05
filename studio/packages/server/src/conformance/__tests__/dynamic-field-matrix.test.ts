@@ -75,6 +75,7 @@ export const DYNAMIC_VALUES: Record<string, FieldCell> = {
   'copy_files.wildcard': { value: '*.txt' },
   'delete.logFolder': { value: folder },
   'delete.logLevel': { value: 'warning' },
+  'delete.logMode': { value: 'reliable' },
   'delete.logTo': { value: 'run' },
   'delete.modifiedEnd': { value: AT },
   'delete.modifiedStart': { value: AT },

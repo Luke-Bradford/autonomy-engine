@@ -82,6 +82,7 @@ Studio: Delete (delete).
 | --- | --- | --- | --- | --- |
 | dataset, recursive, wildcard | Supported | Path type, Path, Wildcard, Recursive |  | [`fs/activity:delete`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`dynamic/delete.wildcard`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
 | enableLogging, logStorageSettings | Supported | Logging, to the run or to a folder |  | [`dynamic/delete.logTo`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts)<br>[`dynamic/delete.logFolder`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
+| enableReliableLogging | Supported | Log mode: Best effort or Reliable |  | [`dynamic/delete.logMode`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
 | maxConcurrentConnections | Supported | Max concurrent connections |  | [fs-delete.test.ts](../packages/server/src/connectors/__tests__/fs-delete.test.ts) |
 
 ## Script
