@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
-import type { Node, RefSuggestion } from '@autonomy-studio/shared';
+import type { Container, Node, RefSuggestion } from '@autonomy-studio/shared';
 import { Toolbar } from '../../lib/PageHeader';
 import { CheckboxField } from '../../lib/form/CheckboxField';
 import {
@@ -101,6 +101,12 @@ export type FieldPicker = {
  */
 export type PickerTarget = {
   place: (node: Readonly<Node>, value: string) => Node;
+  /**
+   * The same position on a CONTAINER, for a site that is a row of one of its
+   * lists (#1814: a user property's value). Absent, a container site's
+   * candidate is the container with its one whole field set.
+   */
+  placeContainer?: (container: Readonly<Container>, value: string) => Container;
   baseline: 'stored' | 'probed';
   /**
    * The field takes a WHOLE `${}` or a literal, never a splice — for a reason
