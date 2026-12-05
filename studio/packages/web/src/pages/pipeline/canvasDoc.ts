@@ -107,6 +107,11 @@ export function validateCanvas(
   // #844 GL3 — `globals` (the workspace's) is required for the same reason: the
   // server's gate is handed the owner's globals, and any badge blocks Save.
   // #1669 — `advisories`, when passed, collects the warnings that never block.
+  // #1236 — no `selfId` / `resolvePipeline`, on purpose: a save mints a fresh
+  // version id, so no node can name the version being authored (the server's own
+  // `selfId` can never match either), and the loaded version is an older one a
+  // call may legally target. The call-graph DEPTH check needs a resolver — see
+  // the #1236 PR for why that is not built here.
   return validatePipelineDoc(
     { params, nodes, edges, containers, variables },
     { ...globalTypes(globals), ...(advisories !== undefined ? { advisories } : {}) },
