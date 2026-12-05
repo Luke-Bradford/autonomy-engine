@@ -40,7 +40,7 @@ import { createReseedService } from './run/reseed.js';
 import { cancelLiveChildren, createRunCanceller } from './run/cancel-service.js';
 import { createRunCancels } from './run/cancel.js';
 import { deriveExternalWaitToken } from './webhooks/external-wait-token.js';
-import type { DocResolver, RetryAlarms } from './run/driver.js';
+import type { DocResolver, Executor, RetryAlarms } from './run/driver.js';
 import {
   LOGGED_URL_REDACT_PATHS,
   censorLoggedUrl,
@@ -385,6 +385,16 @@ export interface BuildAppOptions {
    * fetch that reads it. Left unset, the probes run the real commands.
    */
   integrations?: { exec?: ProbeExec; latestUrl?: string | null; fetchImpl?: LatestFetch };
+  /**
+   * #912 — test seam: the executor every drive in this app runs through (the run
+   * launcher, the retry/wait alarms, rerun, the external-wait completer, the boot
+   * reconciler). Defaults to the real connector-facing executor. A test hands it a
+   * slow or release-on-demand one (`run/__tests__/stub-executor.ts`) so a run's
+   * TIMING is observable end to end: with the production wiring a one-node run
+   * settles within microtasks, so "answers before / after the downstream work"
+   * cannot be told apart. Call-time only, for test isolation.
+   */
+  executor?: Executor;
   /** #3 G2 — test seam: a `GitProvider` override (e.g. a real `CliGitProvider` pointed at a missing binary to exercise the 503 path). Defaults to a real CLI provider. */
   workspaceGitProvider?: GitProvider;
   /** #3 G9b — the operator-env GitHub token for auto-opening PRs. Overrides `process.env.GH_TOKEN`/`GITHUB_TOKEN`. Call-time only, for test isolation (`process.env` is shared across concurrent test files). `null`/absent = no token → guided-manual PRs. */
@@ -746,25 +756,27 @@ export async function buildApp(opts?: BuildAppOptions) {
     'storeProbeLimiter',
     createRateLimiter(opts?.storeProbeRateLimit ?? STORE_PROBE_RATE_LIMIT),
   );
-  const executor = createExecutor({
-    db,
-    masterKey: masterKeyResolution.key,
-    // #1600 OR41 C11c — the base of a Web *Wait for callback*'s `callBackUri`.
-    publicBaseUrl:
-      opts?.publicBaseUrl ?? resolvePublicBaseUrl(process.env.AUTONOMY_PUBLIC_URL, HOST, PORT),
-    resolveDoc,
-    adapters: connectors,
-    // #796 (P3b) — the `call_pipeline` spawn seam, closed LAZILY over `childRuns`
-    // below for the same reason `alarms.arm` is closed over `alarmClock`: the
-    // wiring is genuinely mutually recursive (the executor spawns a child, which
-    // is driven by the driver, which calls the executor), and these closures only
-    // ever run long after this function body has returned.
-    childRuns: {
-      ensure: (command, parentRunId) => childRuns.ensure(command, parentRunId),
-      kick: (run) => childRuns.kick(run),
-      result: (childRunId) => childRuns.result(childRunId),
-    },
-  });
+  const executor: Executor =
+    opts?.executor ??
+    createExecutor({
+      db,
+      masterKey: masterKeyResolution.key,
+      // #1600 OR41 C11c — the base of a Web *Wait for callback*'s `callBackUri`.
+      publicBaseUrl:
+        opts?.publicBaseUrl ?? resolvePublicBaseUrl(process.env.AUTONOMY_PUBLIC_URL, HOST, PORT),
+      resolveDoc,
+      adapters: connectors,
+      // #796 (P3b) — the `call_pipeline` spawn seam, closed LAZILY over `childRuns`
+      // below for the same reason `alarms.arm` is closed over `alarmClock`: the
+      // wiring is genuinely mutually recursive (the executor spawns a child, which
+      // is driven by the driver, which calls the executor), and these closures only
+      // ever run long after this function body has returned.
+      childRuns: {
+        ensure: (command, parentRunId) => childRuns.ensure(command, parentRunId),
+        kick: (run) => childRuns.kick(run),
+        result: (childRunId) => childRuns.result(childRunId),
+      },
+    });
 
   // #5 S1 + #1 F2c: the ALARM CLOCK, and its first consumer — node retries.
   //

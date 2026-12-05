@@ -399,8 +399,9 @@ describe('external-wait routes', () => {
        So this pins the route's own seam instead: hand it a completer whose `drive`
        is still pending, and assert the response has not been produced. That is the
        exact property — "answers only once the run came to rest" — and it is the
-       only level at which it is observable without a deliberately slow executor
-       (which the app wiring does not currently allow injecting; #912). */
+       only level at which it is observable with the instant stub. #912 added the
+       injectable executor, and `drive-timing.test.ts` pins the same property
+       against a REAL slow run; this one stays as the cheap seam-level proof. */
     let releaseDrive!: () => void;
     const drive = new Promise<void>((resolve) => {
       releaseDrive = resolve;
