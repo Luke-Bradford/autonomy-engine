@@ -66,8 +66,8 @@ export async function buildTestAppWithContext(
   return { app, tmpDir, workspaceGitRoot: overrides?.workspaceGitRoot ?? workspaceGitRoot };
 }
 
-/** The original shape most suites use — just the app. */
-export async function buildTestApp(): Promise<FastifyInstance> {
-  const { app } = await buildTestAppWithContext();
+/** The original shape most suites use — just the app, optionally with `buildApp` overrides (#912: `{ executor }`). */
+export async function buildTestApp(overrides?: Partial<BuildAppOptions>): Promise<FastifyInstance> {
+  const { app } = await buildTestAppWithContext(overrides);
   return app;
 }

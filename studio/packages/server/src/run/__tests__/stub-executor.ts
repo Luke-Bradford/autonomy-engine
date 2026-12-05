@@ -174,3 +174,75 @@ export function makeStubExecutor(opts: StubExecutorOptions = {}): RecordingExecu
     },
   };
 }
+
+/** A {@link makeStubExecutor} whose dispatches are HELD until the test lets them go. */
+export interface GatedExecutor extends RecordingExecutor {
+  /** How many dispatches have reached the gate (in flight, `node.dispatched` already yielded). */
+  readonly held: () => number;
+  /** Resolves once at least `n` dispatches are held at the gate. */
+  whenHeld(n?: number): Promise<void>;
+  /** Lets every held dispatch — and any later one — finish. Idempotent. */
+  release(): void;
+}
+
+/**
+ * #912 — a stub executor that holds EVERY node dispatch in flight until
+ * `release()`, for tests of a route's TIMING (answers before / after the
+ * downstream drive). Pass it as `buildTestApp({ executor })`: the production
+ * wiring settles a one-node run within microtasks, so an HTTP route that awaits
+ * the drive and one that discards it are indistinguishable against it.
+ *
+ * Each dispatch yields `node.dispatched` (folded + durable) and then waits, so the
+ * run is genuinely mid-flight, not unstarted. A test MUST `release()` in a
+ * `finally`/`afterEach`: a held dispatch keeps its drive (and `app.close()`) open.
+ */
+export function makeGatedExecutor(opts: StubExecutorOptions = {}): GatedExecutor {
+  let held = 0;
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const waiters: Array<{ n: number; resolve: () => void }> = [];
+  const base = makeStubExecutor(opts);
+
+  return {
+    get dispatched() {
+      return base.dispatched;
+    },
+    get startedChildren() {
+      return base.startedChildren;
+    },
+    held: () => held,
+    whenHeld: (n = 1) =>
+      held >= n ? Promise.resolve() : new Promise<void>((resolve) => waiters.push({ n, resolve })),
+    release: open,
+    async *perform(command: ExecutorCommand, runId: string): AsyncGenerator<EngineEvent> {
+      if (command.type !== 'dispatchNode') {
+        yield* base.perform(command, runId);
+        return;
+      }
+      // A per-dispatch stub carrying the caller's plan for this node plus the latch.
+      const plan = opts.nodes?.[command.nodeId] ?? {};
+      const stub = makeStubExecutor({
+        ...opts,
+        nodes: {
+          ...opts.nodes,
+          [command.nodeId]: {
+            ...plan,
+            onStart: () => {
+              plan.onStart?.();
+              held += 1;
+              for (const w of waiters.filter((x) => held >= x.n)) w.resolve();
+            },
+            gate: async () => {
+              await plan.gate?.();
+              await opened;
+            },
+          },
+        },
+      });
+      base.dispatched.push(command.attemptId);
+      yield* stub.perform(command, runId);
+    },
+  };
+}
