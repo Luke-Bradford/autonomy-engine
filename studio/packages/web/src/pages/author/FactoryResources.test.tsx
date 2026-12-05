@@ -8,6 +8,7 @@ import { ApiError } from '../../api/client';
 import { createPipelinesStore } from '../../stores/pipelinesStore';
 import { renderWithRouter } from '../../testing/renderWithRouter';
 import { answerConfirm, pressInConfirm, setConfirmName } from '../../testing/confirmDialog';
+import type { PreferenceStorage } from '../../stores/uiStore';
 import { hubById } from '../../shell/hubs';
 import * as pipelinesApi from '../../api/pipelines';
 import * as downloadApi from '../../api/download';
@@ -71,11 +72,11 @@ function LocationProbe() {
 }
 
 /** Mount the pane content against its OWN store, so cases cannot bleed. */
-function renderPane(initialPath = '/author/pipelines') {
+function renderPane(initialPath = '/author/pipelines', storage?: PreferenceStorage) {
   const store = createPipelinesStore();
   const view = renderWithRouter(
     <>
-      <FactoryResources hub={AUTHOR} store={store} />
+      <FactoryResources hub={AUTHOR} store={store} storage={storage} />
       <LocationProbe />
     </>,
     initialPath,
@@ -956,5 +957,47 @@ describe('FactoryResources — row actions', () => {
 
     await waitFor(() => expect(deleteMock).toHaveBeenCalled());
     expect(screen.getByTestId('location').textContent).toBe('/author/pipelines/pl_2');
+  });
+});
+
+describe('FactoryResources — sort (#732)', () => {
+  const memory = (): PreferenceStorage => {
+    const data = new Map<string, string>();
+    return {
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => void data.set(k, v),
+    };
+  };
+  const order = () =>
+    tree()
+      .getAllByRole('link')
+      .map((a) => a.textContent);
+
+  it('sorts with a native select and keeps the choice across a remount', async () => {
+    const user = userEvent.setup();
+    const storage = memory();
+    listMock.mockResolvedValue([
+      pipeline({ id: 'a', name: 'Alpha', updatedAt: 1 }),
+      pipeline({ id: 'b', name: 'Beta', updatedAt: 5 }),
+      pipeline({ id: 'c', name: 'Gamma', updatedAt: 3 }),
+    ]);
+    const first = renderPane('/author/pipelines', storage);
+    await screen.findByRole('link', { name: 'Alpha' });
+    expect(order()).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+    const select = screen.getByRole('combobox', { name: 'Sort pipelines' });
+    // A native <select>: the keyboard operates it with no custom handling.
+    await user.selectOptions(select, 'Name Z to A');
+    expect(select).toHaveValue('name-desc');
+    expect(order()).toEqual(['Gamma', 'Beta', 'Alpha']);
+    await user.selectOptions(select, 'Last modified');
+    expect(select).toHaveValue('modified');
+    expect(order()).toEqual(['Beta', 'Gamma', 'Alpha']);
+
+    first.unmount();
+    renderPane('/author/pipelines', storage);
+    await screen.findByRole('link', { name: 'Alpha' });
+    expect(screen.getByRole('combobox', { name: 'Sort pipelines' })).toHaveValue('modified');
+    expect(order()).toEqual(['Beta', 'Gamma', 'Alpha']);
   });
 });

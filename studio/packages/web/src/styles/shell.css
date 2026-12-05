@@ -539,6 +539,12 @@
   padding: 0 var(--space-3) var(--space-2);
 }
 
+.factory-resources__sort {
+  /* #732 — one native select; shrinks with the pane like the filter. */
+  min-width: 0;
+  width: 100%;
+}
+
 .factory-resources__filter {
   /* The pane can be dragged down to `PANE_MIN_WIDTH`, so the field has to be
      able to shrink: a text input's INTRINSIC minimum width is its `size`
