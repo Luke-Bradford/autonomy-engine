@@ -184,25 +184,35 @@ describe('GET /api/home (#1399 OR8)', () => {
   });
 
   it('lists the soonest armed fires with their pipeline, soonest first', async () => {
-    const p = createPipeline(app.db, { ownerId: 'local', name: 'Nightly report' });
-    const v = version(p.id);
-    const hourly = await trigger(v.id, { name: 'Hourly', schedule: '17 * * * *' });
-    const nightly = await trigger(v.id, { name: 'Nightly' });
-    await trigger(v.id, { name: 'Off', enabled: false });
-    await trigger(v.id, { name: 'By hand', mode: 'manual', schedule: null });
+    // Pin the clock: the default Nightly (`17 2 * * *`) and Hourly (`17 * * * *`)
+    // both next fire at 02:17 whenever the wall clock is between 01:17 and 02:17,
+    // so on a real clock the order tied for an hour a day. At 10:00 the hourly's
+    // next fire (10:17) is strictly before the nightly's (02:17 tomorrow).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-01T10:00:00Z'));
+    try {
+      const p = createPipeline(app.db, { ownerId: 'local', name: 'Nightly report' });
+      const v = version(p.id);
+      const hourly = await trigger(v.id, { name: 'Hourly', schedule: '17 * * * *' });
+      const nightly = await trigger(v.id, { name: 'Nightly' });
+      await trigger(v.id, { name: 'Off', enabled: false });
+      await trigger(v.id, { name: 'By hand', mode: 'manual', schedule: null });
 
-    const h = await home();
-    expect(h.nextFires.map((f) => f.triggerName)).toEqual(['Hourly', 'Nightly']);
-    expect(h.nextFires[0]).toEqual({
-      triggerId: hourly,
-      triggerName: 'Hourly',
-      at: pendingTicks(app.db, hourly)[0]!.dueAt,
-      pipelineId: p.id,
-      pipelineName: 'Nightly report',
-    });
-    expect(h.nextFires[1]!.triggerId).toBe(nightly);
-    // Every trigger counts toward the checklist, manual ones included.
-    expect(h.setup.trigger).toBe(true);
+      const h = await home();
+      expect(h.nextFires.map((f) => f.triggerName)).toEqual(['Hourly', 'Nightly']);
+      expect(h.nextFires[0]).toEqual({
+        triggerId: hourly,
+        triggerName: 'Hourly',
+        at: pendingTicks(app.db, hourly)[0]!.dueAt,
+        pipelineId: p.id,
+        pipelineName: 'Nightly report',
+      });
+      expect(h.nextFires[1]!.triggerId).toBe(nightly);
+      // Every trigger counts toward the checklist, manual ones included.
+      expect(h.setup.trigger).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lists recently edited live pipelines, newest change first, capped', async () => {
