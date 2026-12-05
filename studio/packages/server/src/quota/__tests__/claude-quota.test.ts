@@ -1081,6 +1081,45 @@ describe('fetchUsage — the provider path', () => {
     expect(cancelled).toBe(true);
   });
 
+  // #919: the status is the evidence, and the body drain is housekeeping. A
+  // drain that rejects, or never settles (a slow 429 whose body stalls until the
+  // abort timer), must not turn an observed 429 into `null` = provider_error.
+  it('still reports RATE_LIMITED when draining the 429 body rejects', async () => {
+    const res = {
+      status: 429,
+      body: {
+        cancel: async () => {
+          throw new Error('stream errored');
+        },
+      },
+    } as unknown as Response;
+    await expect(fetchUsage('t', (async () => res) as unknown as typeof fetch)).resolves.toBe(
+      RATE_LIMITED,
+    );
+  });
+
+  it('still reports RATE_LIMITED when draining the 429 body never settles', async () => {
+    const res = {
+      status: 429,
+      body: { cancel: () => new Promise<void>(() => {}) },
+    } as unknown as Response;
+    await expect(fetchUsage('t', (async () => res) as unknown as typeof fetch)).resolves.toBe(
+      RATE_LIMITED,
+    );
+  });
+
+  it('the reader surfaces rate_limited, not provider_error, for a slow-draining 429', async () => {
+    const res = {
+      status: 429,
+      body: { cancel: () => new Promise<void>(() => {}) },
+    } as unknown as Response;
+    const reader = createClaudeAccountQuotaReader({
+      tokenReader: async () => 'tok',
+      fetcher: (token) => fetchUsage(token, (async () => res) as unknown as typeof fetch),
+    });
+    await expect(reader.read()).resolves.toEqual({ value: null, unavailable: 'rate_limited' });
+  });
+
   it('returns null on any OTHER non-200 and drains the body', async () => {
     let cancelled = false;
     const res = drainableRes(500, () => (cancelled = true));
