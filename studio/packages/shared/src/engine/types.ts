@@ -86,6 +86,13 @@ export interface SubstitutionContext {
   trigger: Record<string, unknown>;
   variables: Record<string, unknown>;
   globals: Record<string, unknown>;
+  /**
+   * #450 E5b — what `utcNow()` returns: the node's first-dispatch stamp. ABSENT
+   * everywhere but a connector-dispatched node's config (control, trigger and
+   * call expressions), where `utcNow()` is refused; `null` for a log that
+   * carries no stamp, where it fails rather than guess.
+   */
+  utcNow?: string | null;
 }
 
 /**
@@ -270,6 +277,12 @@ export const NodeRunStateSchema = z.object({
   status: NodeRunStatusSchema,
   attempts: z.number().int().nonnegative(),
   currentAttemptId: z.string().optional(),
+  /**
+   * #450 E5b — the `lastEventAt` in force when this node FIRST dispatched: what
+   * `utcNow()` resolves to in its config. Kept across retries (a retry reuses
+   * the first attempt's stamp); removed when a loop round resets the node.
+   */
+  dispatchStamp: z.string().optional(),
   /**
    * RS4 — set ONLY on a `call_pipeline` node COPIED by `run.reseeded`: the child
    * run (in the source run's lineage) that produced its copied outputs. A copied
@@ -578,6 +591,16 @@ export const CancelSourceSchema = z.discriminatedUnion('kind', [
 ]);
 export type CancelSource = z.infer<typeof CancelSourceSchema>;
 
+/**
+ * #450 E5b — the driver-stamped time an event was appended, ISO-8601 UTC. Spread
+ * into every event variant. It lives in the PAYLOAD (not the envelope `ts`)
+ * because `reduce` folds payloads only, exactly like `run.started.startedAt`.
+ * The reducer folds it to `RunState.lastEventAt`; `utcNow()` binds a node's
+ * first-dispatch stamp from it. OPTIONAL for durable back-compat: a row
+ * appended before this field folds to `null`. Deliberately NOT `.datetime()`.
+ */
+export const EVENT_AT = { at: z.string().optional() } as const;
+
 export const RunStateSchema = z.object({
   runId: z.string(),
   pipelineVersionId: z.string(),
@@ -587,6 +610,12 @@ export const RunStateSchema = z.object({
    * carried (see `run.started.startedAt`), and pre-seed.
    */
   startedAt: z.string().nullable(),
+  /**
+   * #450 E5b — the `at` of the latest event folded that carried one (`run.started`
+   * falls back to its `startedAt`); `null` for a log that carries none. The fact
+   * `utcNow()` binds for a node's first dispatch (`NodeRunState.dispatchStamp`).
+   */
+  lastEventAt: z.string().nullable(),
   params: z.record(z.string(), z.unknown()),
   status: RunLifecycleStatusSchema,
   /**
@@ -1327,6 +1356,7 @@ export const RecordedUserPropertiesSchema = z.array(ResolvedUserPropertySchema).
 export const EngineEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('run.started'),
+    ...EVENT_AT,
     runId: z.string(),
     pipelineVersionId: z.string(),
     /**
@@ -1383,6 +1413,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
   // durable-back-compat reason as `run.started.startedAt`.
   z.object({
     type: z.literal('run.triggerContext'),
+    ...EVENT_AT,
     runId: z.string(),
     // Non-nullable: the driver appends this ONLY for a trigger-launched run and
     // always with `trigger.id`. A run with no trigger emits no event at all, so a
@@ -1414,6 +1445,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
   // parses unchanged.
   z.object({
     type: z.literal('run.reseeded'),
+    ...EVENT_AT,
     runId: z.string(),
     /** The source run `R1` this reseed copies from (provenance). */
     sourceRunId: z.string(),
@@ -1463,6 +1495,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('node.dispatched'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1539,6 +1572,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('node.succeeded'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1557,6 +1591,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * monitor has a timestamped row and a doc-free fold can tell it apart.
      */
     type: z.literal('node.inactive'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1565,6 +1600,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('node.failed'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1682,6 +1718,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * ignored exactly as `node.succeeded` is.
      */
     type: z.literal('condition.evaluated'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1704,6 +1741,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * so a stale event (a pre-restart evaluation) is ignored.
      */
     type: z.literal('switch.evaluated'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1726,6 +1764,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * cannot carry `policy.secureInput`/`secureOutput` (`validateSecurePolicy`).
      */
     type: z.literal('variable.set'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1743,6 +1782,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * driver-own handshake, trust and staleness rules as `variable.set`.
      */
     type: z.literal('variable.append'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1775,6 +1815,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * not already carry this event for the same `childRunId`.
      */
     type: z.literal('call.started'),
+    ...EVENT_AT,
     runId: z.string(),
     callNodeId: z.string(),
     attemptId: z.string(),
@@ -1803,6 +1844,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * node's claim is "the child was started", and a refusal falsifies it.
      */
     type: z.literal('call.detached'),
+    ...EVENT_AT,
     runId: z.string(),
     callNodeId: z.string(),
     attemptId: z.string(),
@@ -1815,6 +1857,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
     // like any attempt-bearing result: an `attemptId` that is not the call
     // node's current attempt is ignored (a pre-restart child result).
     type: z.literal('call.returned'),
+    ...EVENT_AT,
     runId: z.string(),
     callNodeId: z.string(),
     attemptId: z.string(),
@@ -1832,6 +1875,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('run.finished'),
+    ...EVENT_AT,
     runId: z.string(),
     outcome: RunOutcomeSchema,
     reason: z.string().optional(),
@@ -1854,6 +1898,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
   z.object({
     // Observability/streaming ONLY — never enters `outputs` or substitution.
     type: z.literal('node.output'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     name: z.string(),
@@ -1895,6 +1940,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * price) remains a conscious deferral — the event extends to it additively too.
      */
     type: z.literal('activity.metered'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -1971,6 +2017,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * in with `captureReasoning` (which needs `capture: 'full'`).
      */
     type: z.literal('activity.captured'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -2055,6 +2102,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * output/exitCode/summary; stdout is what maps to the `output` field).
      */
     type: z.literal('activity.agentTelemetry'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -2109,6 +2157,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * does `activity.captured`/`agentTelemetry`.
      */
     type: z.literal('activity.toolCalled'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -2166,6 +2215,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * minting one at reseed would manufacture a fresh claim out of copied data.
      */
     type: z.literal('activity.warned'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -2187,6 +2237,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('run.resumed'),
+    ...EVENT_AT,
     runId: z.string(),
     /**
      * WHICH recovery mechanism resumed the run — the two sanctioned callers of
@@ -2211,11 +2262,13 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * optional `nodeId` can be added later without breaking a durable log.
      */
     type: z.literal('run.waiting'),
+    ...EVENT_AT,
     runId: z.string(),
     reason: WaitingReasonSchema,
   }),
   z.object({
     type: z.literal('node.retryRequested'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     previousAttemptId: z.string(),
@@ -2248,6 +2301,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * computation, so a replayed arm logs the ORIGINAL due time.
      */
     type: z.literal('node.retryScheduled'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     /** The FAILED attempt this retry answers (the alarm's freshness handle). */
@@ -2266,6 +2320,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * `retry_pending`. Only this one consumes the policy's retry budget.
      */
     type: z.literal('node.retryDue'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     previousAttemptId: z.string(),
@@ -2293,6 +2348,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * "when does this wait end".
      */
     type: z.literal('timer.waitScheduled'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     /** The attempt this timer parks (the alarm's freshness handle). */
@@ -2314,6 +2370,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * A5 alarm but appends its own due event with its own transition.
      */
     type: z.literal('timer.due'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     previousAttemptId: z.string(),
@@ -2328,6 +2385,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * reducer stays clock- and config-free.
      */
     type: z.literal('node.notReady'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -2347,6 +2405,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * setting, frozen here so the reducer stays config-free.
      */
     type: z.literal('node.awaitingCallback'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     attemptId: z.string(),
@@ -2362,6 +2421,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * check, never recomputed at fold time.
      */
     type: z.literal('node.recheckScheduled'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     /** The not-ready attempt this alarm answers (its freshness handle). */
@@ -2376,6 +2436,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * attempt that does not spend the retry budget.
      */
     type: z.literal('node.recheckDue'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     previousAttemptId: z.string(),
@@ -2403,6 +2464,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * `external_wait_pending` node always has a live expiry alarm.
      */
     type: z.literal('externalWait.created'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     /** The attempt this external wait parks (the alarm/correlation freshness handle). */
@@ -2442,6 +2504,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * version so a hand-crafted event cannot inject an undeclared refable key.
      */
     type: z.literal('externalWait.completed'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     previousAttemptId: z.string(),
@@ -2472,6 +2535,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * alarm for a node that already completed / reset, folds as a no-op).
      */
     type: z.literal('externalWait.expired'),
+    ...EVENT_AT,
     runId: z.string(),
     nodeId: z.string(),
     previousAttemptId: z.string(),
@@ -2495,6 +2559,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * records this event always has a live alarm.
      */
     type: z.literal('container.timeoutScheduled'),
+    ...EVENT_AT,
     runId: z.string(),
     containerId: z.string(),
     dueAt: z.number().int(),
@@ -2514,6 +2579,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
      * folds as a no-op (the second layer behind the handler's own `active` guard).
      */
     type: z.literal('container.timedOut'),
+    ...EVENT_AT,
     runId: z.string(),
     containerId: z.string(),
   }),
@@ -2525,6 +2591,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
     // `pending`, `running` or `waiting` run (it un-parks, see `UNPARK_EVENTS`); a
     // second one, or one on a terminal run, folds to a no-op.
     type: z.literal('run.cancelRequested'),
+    ...EVENT_AT,
     runId: z.string(),
     source: CancelSourceSchema,
   }),
@@ -2538,6 +2605,7 @@ export const EngineEventSchema = z.discriminatedUnion('type', [
     // `RunState.status` becomes `interrupted`, so the projection and the
     // durable log never disagree (the projection is never patched out-of-band).
     type: z.literal('run.interrupted'),
+    ...EVENT_AT,
     runId: z.string(),
     reason: z.string(),
   }),

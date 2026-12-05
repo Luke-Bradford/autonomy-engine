@@ -268,8 +268,8 @@ describe('purity', () => {
   // the spec's line-75 list names but that are NOT here each fail a
   // non-negotiable, and their absence is pinned so re-adding one is a deliberate
   // act with a decision behind it, not an accident.
-  it('has no utcNow — it needs a dispatch stamp that does not exist yet (E5b)', () => {
-    expect(listFunctions()).not.toContain('utcNow');
+  it('has utcNow — bound to a logged dispatch stamp, never a clock (E5b)', () => {
+    expect(listFunctions()).toContain('utcNow');
   });
 
   it('has no ticks — it cannot be exact in a float (E5a deviation)', () => {

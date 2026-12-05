@@ -849,6 +849,7 @@ describe('reconcileOnBoot — a run held on a node retry', () => {
         nodeId: 'a',
         attemptId: 'a#0',
         nextAttemptAt: pending[0]!.dueAt,
+        at: expect.any(String) as string,
       },
     ]);
     expect(getRun(db, run.id)!.status).toBe('running');
@@ -2393,6 +2394,7 @@ describe('reconcileOnBoot — #1053 a crash-surviving child of a TERMINAL parent
         type: 'run.cancelRequested',
         runId: child.id,
         source: { kind: 'parent_terminal', parentRunId: parent.id },
+        at: expect.any(String) as string,
       },
     ]);
     expect(log.find((e) => e.type === 'node.failed')).toMatchObject({
@@ -2483,7 +2485,12 @@ describe('reconcileOnBoot — #1053 a crash-surviving child of a TERMINAL parent
     expect(report.finalized).toEqual([child.id]);
     const folded = loadEngineEvents(db, child.id).filter((e) => e.type === 'run.cancelRequested');
     expect(folded).toEqual([
-      { type: 'run.cancelRequested', runId: child.id, source: { kind: 'operator' } },
+      {
+        type: 'run.cancelRequested',
+        runId: child.id,
+        source: { kind: 'operator' },
+        at: expect.any(String) as string,
+      },
     ]);
     expect(cancels.pending(child.id)).toBe(false);
   });
@@ -2517,6 +2524,7 @@ describe('reconcileOnBoot — #1053 a crash-surviving child of a TERMINAL parent
       type: 'run.interrupted',
       runId: child.id,
       reason: `doc_unresolvable:${child.pipelineVersionId}`,
+      at: expect.any(String) as string,
     });
   });
 

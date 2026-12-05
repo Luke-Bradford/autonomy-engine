@@ -19,6 +19,9 @@ function ctx(): SubstitutionContext {
     trigger: {},
     variables: {},
     globals: {},
+    // #450 E5b — `utcNow()` is bound only at a connector dispatch; its doc example
+    // runs against this stamp.
+    utcNow: '2026-03-05T10:00:00.000Z',
   };
 }
 

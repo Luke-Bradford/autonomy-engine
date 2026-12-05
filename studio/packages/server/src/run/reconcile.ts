@@ -34,6 +34,7 @@ import { runCancelledFailure, type RunCancels } from './cancel.js';
 import { detachVerdict } from './child.js';
 import {
   appendAndFold,
+  stampEvent,
   appendEngineEvent,
   hasRunStartedFact,
   loadEngineEvents,
@@ -1339,7 +1340,7 @@ export async function reconcileOne(
   // AND regenerating the ephemeral `finishRun` a crash between a terminal node
   // event and `run.finished` would have dropped — then a `node.retryRequested`
   // per idempotent in-flight node re-dispatches it under a NEW attempt.
-  const reconcileEvents: EngineEvent[] = [
+  const unstamped: EngineEvent[] = [
     { type: 'run.resumed', runId: run.id, reason },
     ...inFlight.map(({ id, attemptId }): EngineEvent => ({
       type: 'node.retryRequested',
@@ -1349,6 +1350,8 @@ export async function reconcileOne(
       reason,
     })),
   ];
+  // #450 E5b — folded before it is appended, so stamped here, not at the append.
+  const reconcileEvents = unstamped.map((ev) => stampEvent(ev));
   let next = state;
   const commands = [];
   // #497 — HELD per event, to be recorded against the `seq` each is appended at

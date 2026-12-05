@@ -699,6 +699,16 @@ Returns the day of the week in UTC, from 0 for Sunday to 6 for Saturday.
 
 - `${dayOfWeek('2026-03-05T00:00:00Z')}` → `4`
 
+### `utcNow`
+
+```text
+utcNow() → string
+```
+
+Returns the UTC time stamped at this activity's first dispatch; a retry and a replay keep it.
+
+- `${utcNow()}` → `"2026-03-05T10:00:00.000Z"`
+
 ### `dayOfMonth`
 
 ```text
