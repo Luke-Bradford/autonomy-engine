@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
-import { fireManualTrigger, seedVersion } from './support/seedDoc';
+import { fireManualTrigger, seedVersion, type SeedDoc } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
 import { activityRowById } from './support/panels';
 
@@ -35,7 +35,7 @@ import { activityRowById } from './support/panels';
  * helper: a parked run never reaches a terminal status, so `fireAndSettle` would
  * simply time out on it.
  */
-const APPROVAL_DOC = {
+const APPROVAL_DOC: SeedDoc = {
   nodes: [
     {
       id: 'approve',
@@ -46,7 +46,20 @@ const APPROVAL_DOC = {
       config: { timeoutSeconds: '${600}', outputs: [{ name: 'decision', type: 'string' }] },
       position: { x: 0, y: 0 },
     },
+    {
+      id: 'record-decision',
+      type: 'set_variable',
+      // The callback's declared output must be available to downstream engine
+      // evaluation, not merely retained for the monitor to render.
+      config: {
+        variable: 'approvalDecision',
+        value: '${default(nodes.approve.output.decision, "missing callback output")}',
+      },
+      position: { x: 240, y: 0 },
+    },
   ],
+  edges: [{ from: 'approve', to: 'record-decision', on: 'success' }],
+  variables: [{ name: 'approvalDecision', type: 'string', default: '' }],
 };
 
 /** A `wait` node parks the run too — on a TIMER, which owes no callback. */
@@ -198,6 +211,20 @@ test('#901 — an operator completes the wait from the app, sending no token', a
   await expect(panel.locator('#node-detail-output-values')).toHaveText(
     JSON.stringify({ decision: 'approved in-app' }, null, 2),
   );
+
+  /* #916 — REFABLE, not merely legible. The callback event and monitor fold can
+     agree while the reducer's immutable-version output filter diverges. A real
+     downstream Set variable forces the driver to evaluate the reference from
+     reducer state; its durable write is the run-level proof that the callback
+     body crossed that boundary. Do not replace this with the callback event's
+     payload — that would only repeat the panel's legibility assertion above. */
+  const events = (await (
+    await page.request.get(`/api/runs/${encodeURIComponent(runId)}/events`)
+  ).json()) as { type: string; payload: Record<string, unknown> }[];
+  expect(events.find((event) => event.type === 'variable.set')?.payload).toMatchObject({
+    name: 'approvalDecision',
+    value: 'approved in-app',
+  });
 
   /* The one allowed console line is the browser's own network entry for the 422
      this spec PROVOKES — the contract refusal above is the behaviour under test,
