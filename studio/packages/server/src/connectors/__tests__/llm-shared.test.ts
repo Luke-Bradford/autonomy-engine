@@ -468,7 +468,7 @@ describe('fingerprintHex', () => {
   it('buildCapture stores the keyed hash and never the key or its master', () => {
     setFingerprintKey(masterKey);
     const cap = buildCapture({
-      provider: 'anthropic',
+      provider: 'anthropic_api',
       model: 'm',
       latencyMs: 1,
       turns: [{ role: 'user', content: 'hello' }],
