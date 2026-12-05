@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { captureConfirm, expectNoConfirm } from './support/confirmDialog';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
-import { openSeededCanvas } from './support/seedDoc';
+import { openPipelineCanvas, openSeededCanvas, seedLegacyVersion } from './support/seedDoc';
 import { properties } from './support/panels';
 
 /**
@@ -302,38 +302,39 @@ test.describe('U23 — container config editing', () => {
   });
 
   /**
-   * A field that is DEAD on this container's kind cannot be MINTED at all.
+   * A field that is DEAD on this container's kind cannot be MINTED any more, but
+   * a version minted BEFORE the refusal existed is immutable and still opens
+   * (reads never validate). The panel renders the carried field so that CLEARING
+   * it is the way out of a doc that cannot otherwise be saved.
    *
-   * This spec used to walk the panel's repair path (`ContainerPanel`'s
-   * render-the-illegal-field + clear-only rule, #860) on a seeded `stage` +
-   * `maxRounds` doc. That combination was the only illegal one a seed could
-   * mint, because `validateDoc` refused every other and forgot this one — the
-   * hole filed as #859.
-   *
-   * #859 is now closed, which REMOVED this spec's subject rather than broke it.
-   * `support/seedDoc.ts` mints through the real write gate on purpose ("a seed
-   * that bypassed validation could put the canvas in a state nothing else can
-   * reach, and the spec would be guarding a fiction"), and there is no longer
-   * any illegal container field that gate will accept — so the old seed does
-   * not fail an assertion, it 400s at setup.
-   *
-   * So this asserts what is now true and operator-visible, at the same boundary:
-   * the mint is REFUSED, naming the field and both kinds. The repair path itself
-   * still matters — versions minted before the refusal existed are immutable and
-   * still openable, since reads never validate — and is covered by
-   * `ContainerPanel.test.tsx`, which mounts the panel on such a container
-   * directly. Restoring browser-level coverage of it would need a seed that
-   * bypasses the write gate, which is a deliberate decision this ticket does not
-   * take: **#939**.
+   * Seeded with `seedLegacyVersion`, the one seed that bypasses the write gate,
+   * and only for a doc the gate refuses: this population is real (#939).
    */
-  // No test here any more, deliberately, and this note is the reason rather than
-  // a placeholder. There is nothing to walk in a browser: `seedDoc.ts` mints
-  // through the real write gate on purpose, and after #859 that gate accepts no
-  // illegal container field at all — so the seed 400s at setup. The refusal is a
-  // WIRE contract now (`routes/__tests__/pipelines.test.ts`, the #444 block) and
-  // a rule (`validate-doc.test.ts`); the panel's repair path, which still serves
-  // versions minted BEFORE the refusal, is covered by `ContainerPanel.test.tsx`.
-  // Getting it back into a browser needs a gate-bypassing seed — that is #939.
+  test('a legacy stage carrying maxRounds is repaired by clearing it', async ({ page }) => {
+    const problems = collectPageProblems(page);
+    const doc = {
+      nodes: [{ id: 'n_a', position: AT }],
+      containers: [{ id: 'st_1', kind: 'stage' as const, children: ['n_a'] }],
+    };
+    const { pipelineId } = await seedLegacyVersion(page, 'u23 legacy', doc, [
+      { id: 'st_1', kind: 'stage', children: ['n_a'], maxRounds: 3 },
+    ]);
+    await openPipelineCanvas(page, pipelineId, doc);
+
+    await page.getByRole('button', { name: 'Configure Stage 1' }).click();
+    await expect(page.getByRole('heading', { name: 'Stage 1' })).toBeVisible();
+    await expect(page.getByLabel(/^Max rounds/)).toHaveValue('3');
+    await expect(page.getByText(/not valid on Stage 1/)).toBeVisible();
+
+    await page.getByLabel(/^Max rounds/).fill('');
+    await page.getByRole('button', { name: 'Apply container settings' }).click();
+    await page.getByRole('button', { name: 'Save version' }).click();
+    await expect(page.locator('.notice')).toHaveText('Saved v3.');
+
+    const [saved] = await savedContainers(page, pipelineId);
+    expect(saved).toEqual({ id: 'st_1', kind: 'stage', children: ['n_a'] });
+    await expectQuiet(page, problems);
+  });
 });
 
 /**
