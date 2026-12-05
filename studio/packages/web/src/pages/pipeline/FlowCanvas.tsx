@@ -981,13 +981,17 @@ export function FlowCanvas({
    * so it needs no dependency wiring to stay in step, and it covers every
    * programmatic writer at once instead of each one remembering to signal.
    *
-   * It cannot fire mid-drag either — `onNodesChange` commits `moveNode` only
-   * once a drag settles (`c.dragging !== true`), so the domain position is
-   * unchanged for the whole gesture, and at drag-end the domain position IS the
-   * view position, making the hatch a no-op exactly when the carry-forward
-   * matters.
+   * A domain write CAN arrive from elsewhere while a pointer is held: Undo is
+   * the reachable case. `draggingNodeIds` and `deferredDomainPositions` below
+   * hold that write until React Flow reports the drag's terminal change, then
+   * replace its stale position with the DOMAIN position. That lets the domain
+   * remain authoritative without fighting the library's in-flight delta.
    */
   const lastDomainPositions = useRef(new Map<string, DomainPosition>());
+  /** Nodes React Flow has reported as actively dragged in this gesture. */
+  const draggingNodeIds = useRef(new Set<string>());
+  /** DOMAIN positions that arrived while React Flow was still dragging. */
+  const deferredDomainPositions = useRef(new Map<string, DomainPosition>());
 
   // Reconcile store → view: rebuild the view array from the domain nodes,
   // carrying forward each surviving node's live position and measured size so
@@ -1007,6 +1011,11 @@ export function FlowCanvas({
         })
         .map((n) => n.id),
     );
+    for (const node of nodes) {
+      if (domainMoved.has(node.id) && draggingNodeIds.current.has(node.id)) {
+        deferredDomainPositions.current.set(node.id, node.position);
+      }
+    }
     lastDomainPositions.current = new Map(nodes.map((n) => [n.id, n.position]));
 
     setFlowNodes((prev) => {
@@ -2006,10 +2015,32 @@ export function FlowCanvas({
        pins an implementation detail rather than a behaviour — a test that cannot
        fail for the right reason is worse than none. */
     if (own.length === 0) return;
+
+    /* An external DOMAIN move during a physical drag (currently Undo) must not
+       be replaced by React Flow's stale terminal drag delta. Feed the restored
+       position back through RF's OWN change handler so it also clears its
+       `dragging` state; omitting the change would leave its gesture state live. */
+    const suppressedMoves = new Set<string>();
+    const reconciled = own.map((change): NodeChange => {
+      if (change.type === 'position' && change.dragging === true) {
+        draggingNodeIds.current.add(change.id);
+        return change;
+      }
+      if (change.type === 'position' && change.dragging !== true) {
+        draggingNodeIds.current.delete(change.id);
+        const restored = deferredDomainPositions.current.get(change.id);
+        if (restored) {
+          deferredDomainPositions.current.delete(change.id);
+          suppressedMoves.add(change.id);
+          return { ...change, position: restored };
+        }
+      }
+      return change;
+    });
     // Apply every change to the view first (this is where React Flow records
     // measured dimensions, the in-progress drag position, and its own node
     // selection).
-    onNodesChangeRaw(own);
+    onNodesChangeRaw(reconciled);
     const st = store.getState();
 
     /* U21 — a group drag arrives as ONE batch carrying a `position` change per
@@ -2019,8 +2050,8 @@ export function FlowCanvas({
        operator never authored. Mid-drag ticks are still dropped: the
        `dragging !== true` filter gates the whole group at once, so the domain
        graph does not churn while dragging. */
-    const moves = own.flatMap((c) =>
-      c.type === 'position' && c.position && c.dragging !== true
+    const moves = reconciled.flatMap((c) =>
+      c.type === 'position' && c.position && c.dragging !== true && !suppressedMoves.has(c.id)
         ? [{ id: c.id, position: c.position }]
         : [],
     );
