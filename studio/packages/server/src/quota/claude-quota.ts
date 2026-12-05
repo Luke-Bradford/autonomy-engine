@@ -494,7 +494,17 @@ export async function fetchUsage(token: string, fetchImpl: typeof fetch = fetch)
       // Drain the body so keep-alive does not hold the socket. The 429 path is
       // ROUTINE here, not exceptional: the provider rate-limits this endpoint
       // and penalises bursts, so this branch is taken often enough to matter.
-      await res.body?.cancel();
+      //
+      // NOT awaited, and its failure swallowed (#919): the status is already the
+      // evidence. Awaiting the drain inside this `try` let a stalled or rejecting
+      // body stream turn a 429 we had SEEN into `null` — reported as
+      // `provider_error`, which the C3 rubric reads as evidence against studio
+      // about what was in fact a contended account.
+      try {
+        void Promise.resolve(res.body?.cancel()).catch(() => {});
+      } catch {
+        // A synchronous throw from `cancel` is housekeeping failing, same as above.
+      }
       // 429 is reported DISTINCTLY (#765): the limit is sticky, so it is the one
       // failure whose correct response is to poll less, not to retry on the TTL.
       //
