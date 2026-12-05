@@ -68,6 +68,8 @@ import {
   withArticle,
   routingChangeBetween,
   routingSentence,
+  routingNamer,
+  IMPLICIT_CHAIN_PREVIEW,
 } from './containerRules';
 import { useConfirm } from '../../lib/confirm/useConfirm';
 import { hasCanvasDragType, readActivityDragType, readContainerDragKind } from './activityDnd';
@@ -536,16 +538,6 @@ const nodeTypes = { activity: ActivityNode, container: ContainerNode };
 /* Module-level for the same reason `nodeTypes` is: a new object each render
    re-mounts every edge. */
 const edgeTypes = { spread: SpreadEdge };
-
-/**
- * How many activity ids the #788 implicit-chain advisory spells out before it
- * summarises the rest. An advisory that grows without bound stops being an
- * advisory and becomes an occlusion: a panel naming forty nodes across the top
- * of the canvas is worse than the silence it replaces. Six is enough to make the
- * ORDER concrete (the surprising part is that there is one at all), and the
- * count in the same sentence keeps the total honest when the list is cut.
- */
-const IMPLICIT_CHAIN_PREVIEW = 6;
 
 /**
  * Canvas CHROME that must not accept a toolbox drop (U5).
@@ -1151,8 +1143,10 @@ export function FlowCanvas({
   const confirmDeleteContainer = useCallback(
     async (id: string, kind: ContainerKind) => {
       const state = store.getState();
+      const after = { ...state, ...cascadeDeleteContainer(state, id) };
       const routing = routingSentence(
-        routingChangeBetween(state, { ...state, ...cascadeDeleteContainer(state, id) }),
+        routingChangeBetween(state, after),
+        routingNamer(after.nodes, after.containers),
       );
       // #883 — the container is named the way its box now is. Naming the button
       // "Delete Until 2 container" and then asking "Delete this loop container?"
