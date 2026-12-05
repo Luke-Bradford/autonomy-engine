@@ -1,8 +1,8 @@
 import { useId, type ReactNode } from 'react';
 import { AboutHelp } from '../../lib/HelpDisclosure';
 import type { FieldPicker, PickerTarget } from './ConfigFieldControl';
-import { ExpressionPicker } from './ExpressionPicker';
-import { fieldPickerProps, useCaretInsert } from './useCaretInsert';
+import { FieldFlyout } from './FieldFlyout';
+import { useCaretInsert } from './useCaretInsert';
 
 /**
  * One text input that can take the U8a flyout. A component rather than inline
@@ -80,12 +80,14 @@ export function PickableInput({
           {about.note}
         </AboutHelp>
       )}
-      {picker && target && (
-        <ExpressionPicker
-          fieldName={pickerName}
-          {...fieldPickerProps({ insert, functionOptions }, picker, target, value, onChange)}
-        />
-      )}
+      <FieldFlyout
+        caret={{ insert, functionOptions }}
+        picker={picker}
+        target={target}
+        text={value}
+        onChange={onChange}
+        fieldName={pickerName}
+      />
     </div>
   );
 }

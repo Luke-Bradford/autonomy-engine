@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { isUnhandledEscape } from '../../lib/escape';
 import { FLUENT_ROOT_CLASS } from '../../theme/fluentTheme';
 import type { FieldPicker, PickerTarget } from './ConfigFieldControl';
-import { ExpressionPicker } from './ExpressionPicker';
-import { fieldPickerProps, useCaretInsert } from './useCaretInsert';
+import { FieldFlyout } from './FieldFlyout';
+import { useCaretInsert } from './useCaretInsert';
 
 /**
  * #1694 OR42 F10 — ⤢: a config field opened in a full-size editor. A field
@@ -203,12 +203,14 @@ function EditorDialog({
         onSelect={onSelect}
         onChange={(e) => edit(e.target.value)}
       />
-      {picker !== undefined && target !== undefined && (
-        <ExpressionPicker
-          fieldName={fieldName}
-          {...fieldPickerProps({ insert, functionOptions }, picker, target, draft, edit)}
-        />
-      )}
+      <FieldFlyout
+        caret={{ insert, functionOptions }}
+        picker={picker}
+        target={target}
+        text={draft}
+        onChange={edit}
+        fieldName={fieldName}
+      />
       <div className="expression-editor-actions">
         {/* The confirm dialog's order: Cancel, then the primary act, at the right. */}
         <button type="button" onClick={() => onDone(null)}>
