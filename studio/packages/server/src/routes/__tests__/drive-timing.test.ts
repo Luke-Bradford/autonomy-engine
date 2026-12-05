@@ -16,6 +16,7 @@ import { STUB_SAVE_CATALOG } from '../../__tests__/stub-catalog.js';
 import { until } from '../../__tests__/poll-until.js';
 import { startRun, type DocResolver, type DriveDeps } from '../../run/driver.js';
 import { createRunDrives } from '../../run/drives.js';
+import { stubAlarms } from '../../run/__tests__/stub-alarms.js';
 import { makeGatedExecutor, makeStubExecutor } from '../../run/__tests__/stub-executor.js';
 import { deriveExternalWaitToken } from '../../webhooks/external-wait-token.js';
 import { createAlarmClock } from '../../scheduler/alarms.js';
@@ -159,7 +160,7 @@ describe('route timing against a slow executor (#912)', () => {
     expect(getRun(app.db, runId)!.status).toBe('running');
 
     executor.release();
-    await until(() => getRun(app.db, runId)!.status === 'success');
+    await until(() => getRun(app.db, runId)!.status === 'success', 'the resumed run finishes');
   });
 
   it('rerun-from-failed answers 202 while the rerun is still in flight', async () => {
@@ -189,8 +190,7 @@ describe('route timing against a slow executor (#912)', () => {
         db: app.db,
         resolveDoc: resolveDoc(),
         executor: makeStubExecutor({ nodes: { b: { outcome: 'failure' } } }),
-        alarms: { arm: () => undefined as never, find: () => null },
-        drives: createRunDrives(),
+        alarms: stubAlarms(),
       },
       source,
     );
@@ -207,6 +207,6 @@ describe('route timing against a slow executor (#912)', () => {
     expect(getRun(app.db, runId)!.status).toBe('running');
 
     executor.release();
-    await until(() => getRun(app.db, runId)!.status === 'success');
+    await until(() => getRun(app.db, runId)!.status === 'success', 'the resumed run finishes');
   });
 });
