@@ -287,7 +287,12 @@ describe('buildCapture', () => {
         messageCount: 2,
         system: { chars: 8, contentHash: fingerprintHex('be terse'), text: 'be terse' },
         messages: [
-          { role: 'user', chars: 11, contentHash: fingerprintHex('hello world'), text: 'hello world' },
+          {
+            role: 'user',
+            chars: 11,
+            contentHash: fingerprintHex('hello world'),
+            text: 'hello world',
+          },
           { role: 'assistant', chars: 2, contentHash: fingerprintHex('hi'), text: 'hi' },
         ],
       });
@@ -432,7 +437,9 @@ describe('sha256Hex', () => {
   it('is a deterministic lowercase-hex sha256 of the utf8 input', () => {
     // Known-answer vector: sha256('') — locks the algorithm + encoding.
     expect(sha256Hex('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
-    expect(sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(sha256Hex('abc')).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
   });
 });
 

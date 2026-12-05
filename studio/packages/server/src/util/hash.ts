@@ -26,7 +26,9 @@ let fingerprintKey: Buffer = randomBytes(32);
  * used directly. The derived key is held in memory only and never logged.
  */
 export function setFingerprintKey(masterKey: Uint8Array): void {
-  fingerprintKey = createHmac('sha256', masterKey).update('autonomy:content-fingerprint:v1').digest();
+  fingerprintKey = createHmac('sha256', masterKey)
+    .update('autonomy:content-fingerprint:v1')
+    .digest();
 }
 
 /**
