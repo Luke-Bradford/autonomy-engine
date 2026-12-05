@@ -742,7 +742,7 @@ export function routingNamer(
   nodes: readonly Node[],
   containers: readonly Container[],
 ): (id: string) => string {
-  const nodeLabels = activityLabels(nodes);
+  const nodeLabels = activityLabels([...nodes]);
   const containerNames = containerLabels([...containers]);
   return (id) => nodeLabels.get(id) ?? containerNames.get(id) ?? id;
 }
