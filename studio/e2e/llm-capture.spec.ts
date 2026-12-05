@@ -277,6 +277,18 @@ test('#605 — a tool-using node shows every round, with the calls and results i
   expect(events.find((e) => e.type === 'run.finished')?.payload).toMatchObject({
     outcome: 'success',
   });
+  /* #892 — establish the UI's premise from the durable event stream: the
+     provider's tool-use block became a real activity fact before the monitor
+     folded and rendered it. */
+  expect(events.filter((e) => e.type === 'activity.toolCalled').map((e) => e.payload)).toEqual([
+    expect.objectContaining({
+      round: 0,
+      toolName: 'adder',
+      argsChars: 15,
+      resultChars: 2,
+      isError: false,
+    }),
+  ]);
   const caps = events
     .filter((e) => e.type === 'activity.captured')
     .map(
@@ -300,6 +312,19 @@ test('#605 — a tool-using node shows every round, with the calls and results i
   expect(caps[1]!.completion).toMatchObject({ text: TOOL_ANSWER });
 
   const panel = await openDrillIn(page, runId);
+  /* #892 — the real tool loop must feed the node-level operational summary,
+     not merely the full-capture transcript below. Ollama sends no call id, so
+     this also covers the table key's positional fallback. */
+  const toolCalls = panel.getByRole('group', { name: 'Tool calls' });
+  await expect(toolCalls).toBeVisible();
+  await expect(toolCalls.getByText('1 call.', { exact: true })).toBeVisible();
+  await expect(toolCalls.getByRole('columnheader', { name: 'Round', exact: true })).toBeVisible();
+  await expect(toolCalls.getByRole('columnheader', { name: 'Tool', exact: true })).toBeVisible();
+  await expect(toolCalls.getByRole('cell', { name: 'adder', exact: true })).toBeVisible();
+  await expect(toolCalls.getByRole('cell', { name: '15 chars', exact: true })).toBeVisible();
+  await expect(toolCalls.getByRole('cell', { name: '2 chars', exact: true })).toBeVisible();
+  await expect(toolCalls.getByText('error', { exact: true })).toHaveCount(0);
+
   const section = panel.getByRole('group', { name: 'Prompt & completion' });
   const second = section.locator('details', {
     has: page.locator('summary', { hasText: /^Exchange 2\b/ }),
