@@ -240,7 +240,10 @@ describe('routingSentence', () => {
   });
 
   it('states routing ceasing to be inferred, if a caller ever produces that', () => {
-    const msg = routingSentence({ from: { kind: 'chain', order: ['n_a', 'n_b'] }, to: null }, (id) => id);
+    const msg = routingSentence(
+      { from: { kind: 'chain', order: ['n_a', 'n_b'] }, to: null },
+      (id) => id,
+    );
     expect(msg).toContain('no longer inferred');
     expect(msg).toContain('Saving mints');
   });

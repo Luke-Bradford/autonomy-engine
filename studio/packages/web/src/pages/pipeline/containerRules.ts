@@ -861,10 +861,7 @@ export function consequenceMessage(
   recovery: string,
 ): string | null {
   const parts: string[] = [];
-  const routing = routingSentence(
-    consequence.routingChange,
-    routingNamer(nodes, nextContainers),
-  );
+  const routing = routingSentence(consequence.routingChange, routingNamer(nodes, nextContainers));
   if (routing !== null) parts.push(routing);
 
   if (consequence.newIssues.length > 0) {
