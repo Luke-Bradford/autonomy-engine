@@ -193,6 +193,16 @@ export function ContainerPanel({
     { kind: 'container', containerId: container.id, field: 'items' },
     nodeNames,
   );
+  const userPropertiesPicker = useExpressionPicker(
+    nodes,
+    edges,
+    containers,
+    params,
+    variables,
+    globals,
+    { kind: 'container', containerId: container.id, field: 'userProperties' },
+    nodeNames,
+  );
   const pickers: Partial<Record<string, FieldPicker>> = {
     exitWhen: exitWhenPicker,
     items: itemsPicker,
@@ -460,10 +470,25 @@ export function ContainerPanel({
           markAs={inactiveMarkAs(container)}
           onMarkAs={(markAs) => onGeneral({ markAs })}
         />
-        {/* #1673 — no ƒx flyout yet: a typed `${}` is checked by the save. */}
+        {/* #1814 — a value's ƒx flyout, scoped as the save checks it. */}
         <UserPropertiesSection
           rows={container.userProperties ?? NO_USER_PROPERTIES}
           write={onUserProperties}
+          pick={{
+            picker: userPropertiesPicker,
+            // Rows write through on every keystroke, so the stored doc holds
+            // this position: the picker probes it in place.
+            targetFor: (i) => ({
+              place: (n) => n,
+              placeContainer: (c, text) => ({
+                ...c,
+                userProperties: (c.userProperties ?? []).map((r, j) =>
+                  j === i ? { ...r, value: text } : r,
+                ),
+              }),
+              baseline: 'stored',
+            }),
+          }}
         />
       </>
     ),

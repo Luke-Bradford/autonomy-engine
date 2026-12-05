@@ -288,6 +288,12 @@ export const ADF_PARITY: readonly ParityActivity[] = [
         cells: ['dynamic/delete.logTo', 'dynamic/delete.logFolder'],
       },
       {
+        property: 'enableReliableLogging',
+        status: 'supported',
+        studio: 'Log mode: Best effort or Reliable',
+        cells: ['dynamic/delete.logMode'],
+      },
+      {
         property: 'maxConcurrentConnections',
         status: 'supported',
         studio: 'Max concurrent connections',

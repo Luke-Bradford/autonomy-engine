@@ -85,7 +85,8 @@ export type SessionLogMode = z.infer<typeof logModeSchema>;
  * (https://learn.microsoft.com/azure/data-factory/copy-activity-log): Reliable
  * writes the folder log after each file or row batch and stops the copy if it
  * cannot; Best effort writes it in 64 KiB batches and keeps copying if it
- * cannot. Copy's only: Delete writes its log once, at the end.
+ * cannot. #1753 — Delete has it too: its log is appended as each item is
+ * deleted, the same way.
  *
  * Reliable by default, unlike ADF's: a node saved before C6c-2 has no mode, and
  * its copy failed when its log could not be written. Best effort as the default
