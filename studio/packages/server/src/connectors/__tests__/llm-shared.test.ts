@@ -28,7 +28,8 @@ import {
   toolCallTelemetry,
   TRUNCATION_STOP_REASONS,
 } from '../llm-shared.js';
-import { sha256Hex } from '../../util/hash.js';
+import { createHmac } from 'node:crypto';
+import { fingerprintHex, setFingerprintKey, sha256Hex } from '../../util/hash.js';
 import type { LlmToolDef, LlmTurn, StructuredCallOutcome, ToolCallResult } from '../llm-shared.js';
 import type { ActivityContext, ActivityEvent, LlmCapture, LlmUsage } from '../types.js';
 
@@ -185,13 +186,13 @@ describe('buildCapture', () => {
       latencyMs: 42,
       request: {
         messageCount: 2,
-        system: { chars: 8, contentHash: sha256Hex('be terse') },
+        system: { chars: 8, contentHash: fingerprintHex('be terse') },
         messages: [
-          { role: 'user', chars: 11, contentHash: sha256Hex('hello world') },
-          { role: 'assistant', chars: 2, contentHash: sha256Hex('hi') },
+          { role: 'user', chars: 11, contentHash: fingerprintHex('hello world') },
+          { role: 'assistant', chars: 2, contentHash: fingerprintHex('hi') },
         ],
       },
-      completion: { chars: 10, contentHash: sha256Hex('the answer') },
+      completion: { chars: 10, contentHash: fingerprintHex('the answer') },
     });
     // Defence in depth: no field anywhere holds the plaintext.
     const blob = JSON.stringify(cap);
@@ -216,7 +217,7 @@ describe('buildCapture', () => {
     const cap = buildCapture({ provider: 'openai_api', model: 'm', latencyMs: 5, turns });
     expect(cap).not.toHaveProperty('completion');
     // The empty-string hash must NOT appear — an absent completion is absent.
-    expect(JSON.stringify(cap)).not.toContain(sha256Hex(''));
+    expect(JSON.stringify(cap)).not.toContain(fingerprintHex(''));
   });
 
   it('is a stable drift fingerprint: identical content ⇒ identical hash, a change flips it', () => {
@@ -258,7 +259,7 @@ describe('buildCapture', () => {
       turns,
       completionText: '',
     });
-    expect(cap.completion).toEqual({ chars: 0, contentHash: sha256Hex('') });
+    expect(cap.completion).toEqual({ chars: 0, contentHash: fingerprintHex('') });
   });
 
   // #605 L9b — `captureMode: 'full'` keeps the TEXT too, under a budget.
@@ -284,15 +285,15 @@ describe('buildCapture', () => {
       });
       expect(cap.request).toStrictEqual({
         messageCount: 2,
-        system: { chars: 8, contentHash: sha256Hex('be terse'), text: 'be terse' },
+        system: { chars: 8, contentHash: fingerprintHex('be terse'), text: 'be terse' },
         messages: [
-          { role: 'user', chars: 11, contentHash: sha256Hex('hello world'), text: 'hello world' },
-          { role: 'assistant', chars: 2, contentHash: sha256Hex('hi'), text: 'hi' },
+          { role: 'user', chars: 11, contentHash: fingerprintHex('hello world'), text: 'hello world' },
+          { role: 'assistant', chars: 2, contentHash: fingerprintHex('hi'), text: 'hi' },
         ],
       });
       expect(cap.completion).toStrictEqual({
         chars: 10,
-        contentHash: sha256Hex('the answer'),
+        contentHash: fingerprintHex('the answer'),
         text: 'the answer',
       });
     });
@@ -307,7 +308,7 @@ describe('buildCapture', () => {
       const cap = buildCapture({ ...base, turns, completionText: long, captureMode: 'full' });
       expect(cap.completion).toStrictEqual({
         chars: long.length,
-        contentHash: sha256Hex(long),
+        contentHash: fingerprintHex(long),
         text: long.slice(0, LLM_CAPTURE_FIELD_MAX_CHARS),
         truncated: true,
       });
@@ -367,7 +368,7 @@ describe('buildCapture', () => {
       });
       expect(cap.reasoning).toStrictEqual({
         chars: 12,
-        contentHash: sha256Hex('I weighed it'),
+        contentHash: fingerprintHex('I weighed it'),
         text: 'I weighed it',
       });
     });
@@ -417,7 +418,7 @@ describe('buildCapture', () => {
       const withIt = buildCapture({ ...args, captureReasoning: true, reasoningText: long });
       expect(withIt.reasoning).toStrictEqual({
         chars: long.length,
-        contentHash: sha256Hex(long),
+        contentHash: fingerprintHex(long),
         text: long.slice(0, f),
         truncated: true,
       });
@@ -431,9 +432,45 @@ describe('sha256Hex', () => {
   it('is a deterministic lowercase-hex sha256 of the utf8 input', () => {
     // Known-answer vector: sha256('') — locks the algorithm + encoding.
     expect(sha256Hex('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
-    expect(sha256Hex('abc')).toBe(
-      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
-    );
+    expect(sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  });
+});
+
+// #605 — the run-log content fingerprint is a keyed HMAC, not a bare sha256.
+describe('fingerprintHex', () => {
+  const masterKey = new Uint8Array(32).fill(7);
+  afterEach(() => setFingerprintKey(new Uint8Array(32).fill(0)));
+
+  it('is HMAC-SHA256 under a key derived from the master key, not sha256', () => {
+    setFingerprintKey(masterKey);
+    const derived = createHmac('sha256', masterKey)
+      .update('autonomy:content-fingerprint:v1')
+      .digest();
+    const expected = createHmac('sha256', derived).update('hello', 'utf8').digest('hex');
+    expect(fingerprintHex('hello')).toBe(expected);
+    expect(fingerprintHex('hello')).not.toBe(sha256Hex('hello'));
+  });
+
+  it('differs per key, so a guessed prompt cannot be checked without the secret', () => {
+    setFingerprintKey(masterKey);
+    const a = fingerprintHex('hello');
+    setFingerprintKey(new Uint8Array(32).fill(8));
+    expect(fingerprintHex('hello')).not.toBe(a);
+  });
+
+  it('buildCapture stores the keyed hash and never the key or its master', () => {
+    setFingerprintKey(masterKey);
+    const cap = buildCapture({
+      provider: 'anthropic',
+      model: 'm',
+      latencyMs: 1,
+      turns: [{ role: 'user', content: 'hello' }],
+      completionText: 'hi',
+    });
+    expect(cap.request.messages[0]?.contentHash).toBe(fingerprintHex('hello'));
+    const json = JSON.stringify(cap);
+    expect(json).not.toContain(Buffer.from(masterKey).toString('hex'));
+    expect(json).not.toContain(Buffer.from(masterKey).toString('base64'));
   });
 });
 
@@ -635,7 +672,7 @@ describe('runStructuredWithRepair', () => {
     const [cap] = capturesOf(events);
     expect(cap!.completion).toEqual({
       chars: '{"category":"bug"}'.length,
-      contentHash: sha256Hex('{"category":"bug"}'),
+      contentHash: fingerprintHex('{"category":"bug"}'),
     });
     expect(cap!.request.messages[0]).not.toHaveProperty('text');
   });
@@ -1313,9 +1350,9 @@ describe('runTextWithTools (#2 L10b — bounded loop + telemetry + cancellation)
         toolName: 'adder',
         callId: 't1',
         argsChars: args1.length,
-        argsHash: sha256Hex(args1),
+        argsHash: fingerprintHex(args1),
         resultChars: 1, // '3'
-        resultHash: sha256Hex('3'),
+        resultHash: fingerprintHex('3'),
         isError: false,
       },
       {
@@ -1323,9 +1360,9 @@ describe('runTextWithTools (#2 L10b — bounded loop + telemetry + cancellation)
         toolName: 'nope',
         callId: 't2',
         argsChars: 2, // '{}'
-        argsHash: sha256Hex('{}'),
+        argsHash: fingerprintHex('{}'),
         resultChars: "unknown tool 'nope'".length,
-        resultHash: sha256Hex("unknown tool 'nope'"),
+        resultHash: fingerprintHex("unknown tool 'nope'"),
         isError: true,
       },
     ]);

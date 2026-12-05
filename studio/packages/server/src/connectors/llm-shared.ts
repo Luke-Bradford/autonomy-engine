@@ -33,7 +33,7 @@ import type {
 } from './types.js';
 import { exchangeDeadline, fetchFailure } from './http-shared.js';
 import { redactSecrets } from './redact.js';
-import { sha256Hex } from '../util/hash.js';
+import { fingerprintHex } from '../util/hash.js';
 
 // #2 L1 — the `llm_call` config schema + its normalization are the SSOT in
 // `@autonomy-studio/shared`; re-exported here so each adapter imports its LLM
@@ -918,8 +918,7 @@ export function executeToolCalls(
  * order-sensitive; unserializable args measure 0), the result over the
  * verbatim `resultText` (error results included — the model sees them). Hashes
  * are OMITTED at 0 chars — fail-closed, never `hash('')` (the #473 lesson);
- * they are `sha256` FINGERPRINTS, not a redaction guarantee (see the
- * `activity.toolCalled` schema doc; #605's keyed-HMAC hardening covers them).
+ * they are keyed-HMAC FINGERPRINTS (`fingerprintHex`), not a redaction guarantee.
  * `toolName` is the EXECUTED name (`''` for a nameless malformed call).
  */
 export function toolCallTelemetry(
@@ -933,9 +932,9 @@ export function toolCallTelemetry(
     toolName: result.name,
     ...(call.id !== null ? { callId: call.id } : {}),
     argsChars: argsJson.length,
-    ...(argsJson.length > 0 ? { argsHash: sha256Hex(argsJson) } : {}),
+    ...(argsJson.length > 0 ? { argsHash: fingerprintHex(argsJson) } : {}),
     resultChars: result.resultText.length,
-    ...(result.resultText.length > 0 ? { resultHash: sha256Hex(result.resultText) } : {}),
+    ...(result.resultText.length > 0 ? { resultHash: fingerprintHex(result.resultText) } : {}),
     isError: result.isError,
   };
 }
@@ -1538,11 +1537,11 @@ export function meterUsage(
  * provider response, mirroring `meterUsage`/`activity.metered`.
  *
  * METADATA BY DEFAULT — each message/system/completion yields `{ chars,
- * contentHash }` (length + `sha256` fingerprint), the spec's "log
+ * contentHash }` (length + keyed-HMAC fingerprint), the spec's "log
  * hash/length/token-count, not text" default. `chars` is UTF-16 string length (a
  * length metric, not a grapheme count); the token-count half lives on
  * `activity.metered`. `contentHash` is a drift/reproducibility fingerprint, NOT a
- * redaction guarantee (see `sha256Hex`).
+ * redaction guarantee (see `fingerprintHex`).
  *
  * #605 L9b — `captureMode: 'full'` adds each field's `text`, under
  * `allocateCaptureText`'s budget. `chars`/`contentHash` always describe the WHOLE
@@ -1588,7 +1587,7 @@ export function buildCapture(args: {
   const texts = captureMode === 'full' ? allocateCaptureText(priority) : undefined;
   const measured = (text: string, kept: { text: string; truncated?: true } | undefined) => ({
     chars: text.length,
-    contentHash: sha256Hex(text),
+    contentHash: fingerprintHex(text),
     ...kept,
   });
   const field = (text: string, slot: number): CapturedContent => measured(text, texts?.[slot]);

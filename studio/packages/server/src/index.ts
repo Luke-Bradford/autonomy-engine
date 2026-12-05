@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { buildDedupeKey, HelloSchema, type Hello } from '@autonomy-studio/shared';
 import { DEFAULT_DB_PATH, openDb } from './db/client.js';
 import { appMeta } from './db/schema.js';
+import { setFingerprintKey } from './util/hash.js';
 import { masterKeyStatusOf, resolveMasterKey } from './secrets/secrets.js';
 import { createSupervisor } from './workers/process-supervisor.js';
 import { drainSettledWakeups, getWakeupByKey } from './repo/scheduled-wakeups.js';
@@ -577,6 +578,7 @@ export async function buildApp(opts?: BuildAppOptions) {
   const { db, sqlite } = openDb(dbPath);
   fastify.decorate('db', db);
   fastify.decorate('masterKey', masterKeyResolution.key);
+  setFingerprintKey(masterKeyResolution.key);
 
   // One process supervisor PER app instance (not a module global), so this
   // app's graceful-shutdown reap tree-kills ONLY the `agent_cli` subprocesses
