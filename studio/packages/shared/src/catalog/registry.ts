@@ -1049,6 +1049,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
           'logLevel',
           'logTo',
           'logFolder',
+          'logMode',
         ],
       },
     ],
@@ -1059,6 +1060,8 @@ const ENTRIES: ActivityCatalogEntry[] = [
       deleteEmptyFolders: [{ field: 'recursive', in: ['true'] }],
       logTo: [{ field: 'logLevel', in: ['warning', 'info'] }],
       logFolder: [{ field: 'logTo', in: ['folder'] }],
+      // #1753 — the Log mode, for Folder.
+      logMode: [{ field: 'logTo', in: ['folder'] }],
     },
     idempotent: false,
     connectionKinds: ['fs', 's3', 'azure_blob'],

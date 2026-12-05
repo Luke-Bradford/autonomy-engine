@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { optionTitles, presented, singleLine } from '../schemas/field-presentation.js';
 import { instant, modifiedWindowIssue, wildcardIssue } from './file-selection.js';
-import { sessionLogConfigFields, sessionLogIssues } from './session-log.js';
+import { sessionLogConfigFields, sessionLogIssues, sessionLogModeField } from './session-log.js';
 
 /**
  * #1600 OR41 C9a — Delete's config (catalogue §4.4), the SINGLE SOURCE OF TRUTH
@@ -74,6 +74,8 @@ export const deleteConfigSchema = z
     }),
     // C9c — the session log (§4.4: the same options as Copy's).
     ...sessionLogConfigFields,
+    // #1753 — Reliable or Best effort, as Copy's.
+    logMode: sessionLogModeField,
   })
   .superRefine((cfg, ctx) => {
     // As in `copyFilesConfigSchema`: refuse a setting that would be ignored,

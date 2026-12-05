@@ -34,6 +34,31 @@
   word-break: break-all;
 }
 
+/* A contract-derived callback body replaces the one raw JSON editor with a
+   fieldset. It remains an editor: every control spans the card's usable width,
+   so a decision is as easy to scan and complete as the old text box was. */
+.external-wait-complete > fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.external-wait-complete > fieldset > p,
+.external-wait-complete > fieldset .labelled-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.external-wait-complete > fieldset :is(input, select, .json-editor) {
+  box-sizing: border-box;
+  width: 100%;
+}
+
 /* #900 — the run monitor's pending external waits. A list because it genuinely is
    one (a run can park several nodes on callbacks at once), but unbulleted: each
    item is a stacked block of prose, a reveal control and — once asked for — a

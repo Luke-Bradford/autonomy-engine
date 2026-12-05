@@ -80,7 +80,8 @@ test.describe('#1600 C3a — Copy Write behaviour', () => {
         'Truncate then insert',
         'Upsert',
       ]);
-      const keys = pane.getByRole('textbox', { name: 'Key columns' });
+      // #1768 — a choice of the mapped sink columns, none ticked reading as the primary key.
+      const keys = pane.getByRole('group', { name: 'Key columns' });
       // Key columns are read only by Upsert, so the other behaviours hide them.
       await expect(keys).toHaveCount(0);
       await behaviour.selectOption('upsert');
@@ -88,7 +89,9 @@ test.describe('#1600 C3a — Copy Write behaviour', () => {
       // The whole Sink tab fits the dock at 1440x900, Key columns included.
       const box = await keys.boundingBox();
       expect(box!.y + box!.height).toBeLessThanOrEqual(900);
-      await keys.fill('id');
+      await expect(keys.getByRole('checkbox')).toHaveCount(2);
+      await expect(keys).toContainText('primary key');
+      await keys.getByRole('checkbox', { name: 'id', exact: true }).check();
       await pane.getByRole('button', { name: 'Apply config' }).click();
       await expect(nodeById(page, 'copy1')).toContainText('· upsert on id');
 

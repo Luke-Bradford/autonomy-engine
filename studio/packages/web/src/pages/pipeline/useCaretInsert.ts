@@ -151,4 +151,4 @@ export function fieldPickerProps(
   };
 }
 
-type CaretInsert = ReturnType<typeof useCaretInsert>;
+export type CaretInsert = ReturnType<typeof useCaretInsert>;

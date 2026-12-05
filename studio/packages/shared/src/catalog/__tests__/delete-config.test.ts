@@ -26,6 +26,7 @@ describe('delete config (#1600 OR41 C9a)', () => {
       // C9c — §4.1's session log default: warnings, to the run log.
       logLevel: 'warning',
       logTo: 'run',
+      logMode: 'reliable',
     });
   });
 
@@ -125,5 +126,16 @@ describe('delete config (#1600 OR41 C9a)', () => {
       'logFolder: only read when the session log is written to a folder',
     ]);
     expect(issuesOf({ path: '/in', logLevel: 'everything' })).toHaveLength(1);
+  });
+
+  it('has a Log mode, Reliable by default, that only a folder log reads (#1753)', () => {
+    expect(deleteConfigSchema.parse({ path: '/in' }).logMode).toBe('reliable');
+    expect(
+      issuesOf({ path: '/in', logTo: 'folder', logFolder: '/logs', logMode: 'bestEffort' }),
+    ).toEqual([]);
+    expect(issuesOf({ path: '/in', logMode: 'bestEffort' })).toEqual([
+      'logMode: only read when the session log is written to a folder',
+    ]);
+    expect(issuesOf({ path: '/in', logMode: 'sometimes' })).toHaveLength(1);
   });
 });

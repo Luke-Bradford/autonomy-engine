@@ -110,7 +110,11 @@ export function useExpressionPicker(
         : validateCanvas(
             nodes,
             edges,
-            containers.map((c) => (c.id === subjectId ? { ...c, [field]: value } : c)),
+            containers.map((c) =>
+              c.id === subjectId
+                ? (target.placeContainer?.(c, value) ?? { ...c, [field]: value })
+                : c,
+            ),
             params,
             variables,
             globals,

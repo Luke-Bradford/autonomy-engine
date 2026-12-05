@@ -390,7 +390,8 @@ const SEEDED_HELP_LIMITS: Record<string, number> = {
   // #1600 OR41 C9a — Delete with every setting showing: the 14 above and
   // Delete empty folders', which says it never removes the folder at the path.
   // +3 for C9c's Session log, Write to and Log folder.
-  Delete: 18,
+  // +1 for #1753's Log mode, drawn for Folder.
+  Delete: 19,
   // #1600 OR41 C8a — the 8 above and Child items' four settings: Filter's
   // wildcard syntax, Child entries' All, and the window's UTC and folders.
   // +1 for C8e's Include subfolders: each item is then named by its path.

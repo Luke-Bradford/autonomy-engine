@@ -21,6 +21,7 @@ import {
   type Node,
   type ActivityBindingSlot,
   bindsSourceDataset,
+  COPY_ACTIVITY_TYPE,
   SCRIPT_ACTIVITY_TYPE,
 } from '@autonomy-studio/shared';
 import { InlineSourceEditor } from './InlineSourceEditor';
@@ -38,6 +39,7 @@ import { useExpressionPicker } from './useExpressionPicker';
 import { useCanvasGraph } from './canvasSelectors';
 import { ConfigEditor } from './ConfigEditor';
 import { useConfigEditor } from './useConfigEditor';
+import { KeyColumnsChoice } from './KeyColumnsChoice';
 import { autoMappableField, describeSkips } from './copyMappingAids';
 import { PanelHeader } from './PanelHeader';
 import { activityHelpPath } from '../help/guidePages';
@@ -1052,6 +1054,17 @@ export function NodePanel({
                   onChange={onChange}
                   picker={picker}
                   dialect={sqlDialectOf(sourceConnection?.kind)}
+                />
+              ) : nodeType === COPY_ACTIVITY_TYPE &&
+                field.name === 'keyColumns' &&
+                typeof value === 'string' &&
+                (mappedRows.length > 0 || value !== '') ? (
+                /* #1768 — Key columns as a choice of the mapped sink columns. */
+                <KeyColumnsChoice
+                  field={field}
+                  value={value}
+                  mapped={mappedRows.map((r) => r.sink)}
+                  onChange={onChange}
                 />
               ) : undefined
             }

@@ -6,7 +6,7 @@ import { CONTROL_H, DENSITIES, expectAppearance, preferAppearance } from './supp
 import { expectInlineRow, type InlineItem } from './support/inlineRow';
 import { seedVersion } from './support/seedDoc';
 import { expectOnRampWithEachHelp } from './support/typeRamp';
-import { disconnectWorkspaceGit, makeBareRepo } from './support/workspaceGit';
+import { disconnectWorkspaceGit, makeBareRepo, SYNC_SETTLES } from './support/workspaceGit';
 
 /**
  * #1594 OR40 S6c — the Git page on the design system, measured at 1440x900 in
@@ -133,7 +133,9 @@ for (const density of DENSITIES) {
       await commit.getByRole('button', { name: 'Check for changes' }).click();
       await expect(commit.getByRole('table')).toBeVisible();
       await incoming.getByRole('button', { name: 'Check for incoming' }).click();
-      await expect(incoming.getByLabel('Incoming changes')).toBeVisible();
+      // The check fetches the branch and previews an import over the whole shared
+      // workspace, so it settles like a sync: wait `SYNC_SETTLES`, not 5 s (#969).
+      await expect(incoming.getByLabel('Incoming changes')).toBeVisible(SYNC_SETTLES);
       await expect(incoming.getByRole('button', { name: 'Import' })).toBeVisible();
 
       await expectOnRampWithEachHelp(page, density);

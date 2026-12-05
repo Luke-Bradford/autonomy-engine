@@ -1,14 +1,9 @@
 import { useMemo } from 'react';
-import {
-  Menu,
-  MenuDivider,
-  MenuItem,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-} from '@fluentui/react-components';
+import { Menu, MenuDivider, MenuItem, MenuPopover, MenuTrigger } from '@fluentui/react-components';
 import { CONTAINER_KIND_LABELS, type ContainerKind } from '@autonomy-studio/shared';
 import type { CanvasCommand } from './canvasCommands';
+import { MainMenuList } from '../../shell/MainMenuList';
+import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
  * Where a context menu was asked for, in viewport pixels, and on what: the
@@ -37,6 +32,18 @@ export interface CanvasMenuMoves {
 /** Shown under a greyed Move into when there is nowhere to move to. */
 export const NO_CONTAINER_TO_MOVE_INTO =
   'No other container on this canvas. Add one from the Activities palette.';
+
+/**
+ * A press inside a submenu is "outside" the root menu: Fluent finds a portalled
+ * popup's parent through a virtual parent set on its mount node, and every menu
+ * here shares one (`main`), so the link is overwritten and the root menu closed
+ * (and unmounted) before the submenu item's click landed (#1636).
+ */
+function isInsideMainMenu(data: { type: string; event: Event | { target: EventTarget | null } }) {
+  if (data.type !== 'clickOutside') return false;
+  const target = data.event.target;
+  return target instanceof Element && target.closest(`.${MAIN_MENU_CLASS}`) !== null;
+}
 
 /** #1613 — the boxes Wrap in ▸ offers, in the palette's order. */
 const WRAP_KINDS: readonly ContainerKind[] = ['foreach', 'loop', 'stage'];
@@ -116,6 +123,12 @@ export function CanvasContextMenu({
     }),
     [x, y],
   );
+  const placement = useMemo(
+    () => ({ target: at, position: 'below', align: 'start' }) as const,
+    [at],
+  );
+  const mainMenu = useMainMenu(placement);
+  const subMenu = useMainMenu();
   if (request === null) return null;
   const disabled = disabledReason !== null;
   const subText = disabledReason ?? undefined;
@@ -123,15 +136,15 @@ export function CanvasContextMenu({
     request.target === 'pane' ? SELECTION_ITEMS.filter((i) => i.cmd === 'paste') : SELECTION_ITEMS;
   return (
     <Menu
+      {...mainMenu}
       open
       onOpenChange={(_, data) => {
-        if (!data.open) onClose();
+        if (!data.open && !isInsideMainMenu(data)) onClose();
       }}
-      positioning={{ target: at, position: 'below', align: 'start' }}
       closeOnScroll
     >
-      <MenuPopover>
-        <MenuList aria-label={request.target === 'pane' ? 'Canvas' : 'Selection'}>
+      <MenuPopover className={MAIN_MENU_CLASS}>
+        <MainMenuList aria-label={request.target === 'pane' ? 'Canvas' : 'Selection'}>
           {items.map((item) => (
             <MenuItem
               key={item.cmd}
@@ -146,7 +159,7 @@ export function CanvasContextMenu({
           {request.target === 'selection' && moves !== null && (
             <>
               <MenuDivider />
-              <Menu>
+              <Menu {...subMenu}>
                 <MenuTrigger disableButtonEnhancement>
                   <MenuItem
                     disabled={disabled || moves.into.length === 0}
@@ -157,30 +170,30 @@ export function CanvasContextMenu({
                     Move into
                   </MenuItem>
                 </MenuTrigger>
-                <MenuPopover>
-                  <MenuList aria-label="Move into">
+                <MenuPopover className={MAIN_MENU_CLASS}>
+                  <MainMenuList aria-label="Move into">
                     {moves.into.map((c) => (
                       <MenuItem key={c.id} disabled={disabled} onClick={() => onMove(c.id)}>
                         {c.label}
                       </MenuItem>
                     ))}
-                  </MenuList>
+                  </MainMenuList>
                 </MenuPopover>
               </Menu>
-              <Menu>
+              <Menu {...subMenu}>
                 <MenuTrigger disableButtonEnhancement>
                   <MenuItem disabled={disabled} subText={subText}>
                     Wrap in
                   </MenuItem>
                 </MenuTrigger>
-                <MenuPopover>
-                  <MenuList aria-label="Wrap in">
+                <MenuPopover className={MAIN_MENU_CLASS}>
+                  <MainMenuList aria-label="Wrap in">
                     {WRAP_KINDS.map((kind) => (
                       <MenuItem key={kind} disabled={disabled} onClick={() => onWrap(kind)}>
                         {CONTAINER_KIND_LABELS[kind]}
                       </MenuItem>
                     ))}
-                  </MenuList>
+                  </MainMenuList>
                 </MenuPopover>
               </Menu>
               {moves.removeFrom !== null && (
@@ -212,7 +225,7 @@ export function CanvasContextMenu({
               </MenuItem>
             </>
           )}
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );

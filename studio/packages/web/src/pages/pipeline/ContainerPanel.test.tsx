@@ -784,6 +784,36 @@ describe('ContainerPanel — the General tab (#1600 C0e)', () => {
   });
 });
 
+describe('ContainerPanel — the user-property ƒx flyout (#1814)', () => {
+  it('opens a flyout on a value cell and inserts a reference into that row', async () => {
+    const user = userEvent.setup();
+    const onUserProperties = vi.fn();
+    const container: Container = { ...LOOP, userProperties: [{ name: 'Batch', value: '' }] };
+    render(
+      <ContainerPanel
+        container={container}
+        nodes={NODES}
+        edges={[]}
+        containers={[container]}
+        params={[{ name: 'day', type: 'string', required: true }]}
+        variables={[]}
+        globals={[]}
+        onApply={() => {}}
+        onGeneral={() => {}}
+        onUserProperties={onUserProperties}
+        onCopy={() => {}}
+        onDuplicate={() => {}}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Insert reference into Batch' }));
+    await user.click(await screen.findByRole('button', { name: /day/ }));
+    expect(onUserProperties).toHaveBeenCalledWith(
+      [{ name: 'Batch', value: '${params.day}' }],
+      expect.any(String),
+    );
+  });
+});
+
 describe('ContainerPanel takes a focus request (#1613)', () => {
   function mountFocused(container: Container, field: string) {
     const onFocusDone = vi.fn();

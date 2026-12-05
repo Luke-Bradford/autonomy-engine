@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
-import type { Node, RefSuggestion } from '@autonomy-studio/shared';
+import type { Container, Node, RefSuggestion } from '@autonomy-studio/shared';
 import { Toolbar } from '../../lib/PageHeader';
 import { CheckboxField } from '../../lib/form/CheckboxField';
 import {
@@ -22,14 +22,10 @@ import {
   rowTitle,
 } from './configForm';
 import type { ConfigField, FieldInput, ObjectListRow } from './configForm';
-import {
-  ExpressionPicker,
-  type ExampleChoices,
-  type FieldOptions,
-  type FunctionOption,
-} from './ExpressionPicker';
+import type { ExampleChoices, FieldOptions, FunctionOption } from './ExpressionPicker';
+import { FieldFlyout } from './FieldFlyout';
 import type { WrapSpan } from './expressionInsert';
-import { fieldPickerProps, useCaretInsert } from './useCaretInsert';
+import { useCaretInsert } from './useCaretInsert';
 import { useRowMoves } from './useRowMoves';
 import { ExpressionEditor } from './ExpressionEditor';
 import { LabelledControl } from '../../lib/LabelledControl';
@@ -105,6 +101,12 @@ export type FieldPicker = {
  */
 export type PickerTarget = {
   place: (node: Readonly<Node>, value: string) => Node;
+  /**
+   * The same position on a CONTAINER, for a site that is a row of one of its
+   * lists (#1814: a user property's value). Absent, a container site's
+   * candidate is the container with its one whole field set.
+   */
+  placeContainer?: (container: Readonly<Container>, value: string) => Container;
   baseline: 'stored' | 'probed';
   /**
    * The field takes a WHOLE `${}` or a literal, never a splice — for a reason
@@ -768,7 +770,12 @@ export function ConfigFieldControl({
               <p className="page-hint config-field-choices-empty">{choices.emptyHint}</p>
             )}
           {picker && field.kind === 'text' && !field.literal && (
-            <ExpressionPicker
+            <FieldFlyout
+              caret={{ insert, functionOptions }}
+              picker={picker}
+              target={target ?? topLevelTarget(field.name)}
+              text={text}
+              onChange={onChange}
               // A cell's name opens with its list's title, which reads mid-sentence
               // in "Insert reference into column mapping row 1 expression".
               fieldName={cell ? midSentence(shown) : shown}
@@ -776,13 +783,6 @@ export function ConfigFieldControl({
               // stacked under every expression box were 44px a field.
               compact
               keepFocus={cell}
-              {...fieldPickerProps(
-                { insert, functionOptions },
-                picker,
-                target ?? topLevelTarget(field.name),
-                text,
-                onChange,
-              )}
               // #1694 OR42 F10 — ⤢ opens the field in a full-size editor. A
               // top-level field only: a cell's toggles show only while its box
               // has focus, and a row has no room for a third.

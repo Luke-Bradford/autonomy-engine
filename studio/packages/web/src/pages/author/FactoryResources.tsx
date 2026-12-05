@@ -28,6 +28,7 @@ import { existingFolderSpelling, folderNamesOf } from './pipelineFolders';
 import type { Hub } from '../../shell/hubs';
 import { useConfirm } from '../../lib/confirm/useConfirm';
 import { useBusyAction } from '../../hooks/useBusyAction';
+import { useFocusAfterRemoval } from '../../hooks/useFocusAfterRemoval';
 import { pipelineDeletePlan, readPipelineDependents } from '../pipelineDeleteConfirm';
 
 /** The tree's own ids — the disclosure's `aria-controls` must name a real one. */
@@ -152,6 +153,7 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(new Set());
   const folderIdPrefix = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const newPipelineButtonRef = useRef<HTMLButtonElement>(null);
   /**
    * Id of the control to hand focus back to when the DRAFT row closes.
    *
@@ -161,27 +163,12 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
    *
    * Written only by `openDraft`, consumed only by the effect below. Drafts are
    * singular — there is at most one open — so this slot has no concurrency to
-   * survive, which is exactly why the DELETE flow below does not share it.
+   * survive.
    */
   const draftReturnFocus = useRef<string | null>(null);
-  /**
-   * Id of the row whose delete is in flight, if any.
-   *
-   * The row id rather than a focus target or a flag, and that is the whole
-   * design: it makes the request SELF-INVALIDATING. The effect consumes it only
-   * once that row is genuinely absent from the list, so a delete that failed
-   * cannot be consumed by some later unrelated refresh — the row is still there.
-   *
-   * Deliberately NOT the save-and-restore-the-previous-value shape this started
-   * out as. One slot holding two flows' state, unwound by whichever handler
-   * happened to finish, produced three separate ordering bugs in review: a
-   * failed delete leaving the slot armed for an unrelated mutation to trip; a
-   * successful delete clobbering an open draft's target; and two concurrent
-   * deletes where the first one's failure unwound to a value that predated the
-   * second one's arming, stranding focus entirely. Two slots, one writer each,
-   * and no unwinding retires that whole class rather than the next interleaving.
-   */
-  const deletingRow = useRef<string | null>(null);
+  /* A draft owns focus while it is open. Its close branch forgets pending
+     removals before returning to the row that opened the draft. */
+  const pendingRemovalForgets = useRef(new Set<() => void>());
   /**
    * How many mutations are in flight — a COUNT, not a boolean.
    *
@@ -271,17 +258,13 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
   const grouped = useMemo(() => groupByFolder(visible), [visible]);
   /* Every folder in use, filter or not — what the move row offers to pick from. */
   const folderNames = useMemo(() => folderNamesOf(pipelines), [pipelines]);
+  const { restoreFocus: removalFocus, removing: removingRow } = useFocusAfterRemoval(
+    pipelines,
+    newPipelineButtonRef,
+  );
 
-  /* Focus lives INSIDE the row being unmounted, so closing the draft — or
-     deleting the row a menu was anchored to — would otherwise strand it on a
-     removed element: focus falls to `<body>` and Tab restarts from the top of
-     the document. The spec names focus restoration for panes explicitly, and
-     the command bar's collapse toggle guards the same failure.
-
-     An EFFECT rather than the handler, because React has not removed the row
-     yet when the handler runs. It depends on `pipelines` as well as `draft`:
-     a DELETE closes no draft, so the list changing is the only signal that the
-     row is gone. */
+  /* Focus lives inside the draft row being unmounted, so close it from an
+     effect after React has removed that row. */
   useEffect(() => {
     /* A draft owns focus for as long as it is open — it is where the user is
        looking, and its row still exists to hand focus back to. */
@@ -290,12 +273,10 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
     const target = draftReturnFocus.current;
     if (target !== null) {
       draftReturnFocus.current = null;
-      /* A draft closing SUPERSEDES a completed delete: the delete's target is
-         the `+` button, the draft's is the row it came from, and the latter is
-         where the user's attention actually is. Dropping the delete's request
-         rather than leaving it pending is what stops it firing later, on some
-         unrelated refresh, once its row is long gone. */
-      deletingRow.current = null;
+      /* A draft closing supersedes any completed delete: its source row is
+         where the user was working, so pending removal focus is forgotten. */
+      for (const forget of pendingRemovalForgets.current) forget();
+      pendingRemovalForgets.current.clear();
       /* ...but the row it came from may itself be GONE. Only a `rename` or `move`
          draft replaces its row; a `duplicate` leaves the source row live and deletable
          underneath the open draft, and `activeDraft` never nulls out for it
@@ -308,14 +289,6 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
       el?.focus();
       return;
     }
-
-    const deleted = deletingRow.current;
-    /* Consumed only once the row is REALLY gone. A delete that failed leaves its
-       row in the list, so this never fires for it — no unwinding needed, and no
-       stale request for a later unrelated refresh to trip over. */
-    if (deleted === null || pipelines.some((p) => p.id === deleted)) return;
-    deletingRow.current = null;
-    document.getElementById(NEW_PIPELINE_BUTTON_ID)?.focus();
   }, [activeDraft, pipelines]);
 
   const closeDraft = useCallback(() => {
@@ -423,7 +396,7 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
    */
   const { run: runRemove } = useBusyAction();
   const onDelete = useCallback(
-    (p: Pipeline) =>
+    (p: Pipeline, origin: Parameters<typeof removalFocus>[0]) =>
       runRemove(p.id, async () => {
         // #1397 — read what the delete takes with it, so the question names it.
         const plan = pipelineDeletePlan(p.name, await readPipelineDependents(p.id));
@@ -432,13 +405,14 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
           setActionError(plan.message);
           return;
         }
+        const restoreRemovalFocus = removalFocus(origin);
         const confirmed = await confirm({
           message: plan.message,
           confirmLabel: 'Delete',
           ...(plan.typeToConfirm !== undefined ? { typeToConfirm: plan.typeToConfirm } : {}),
           // The menu item that asked unmounts with its menu; Cancel lands back
           // on the row's ⋯ button, which is where the keyboard user came from.
-          restoreFocus: () => document.getElementById(rowMenuId(p.id)),
+          restoreFocus: () => (draftReturnFocus.current === null ? restoreRemovalFocus() : null),
         });
         if (!confirmed) return;
         /* The row — and the Fluent menu anchored to it — is about to be unmounted
@@ -448,18 +422,15 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
          Recorded BEFORE the await, not after: `run` refreshes the list as part
          of succeeding, so by the time it returns, the change the effect watches
          has already been committed. */
-        deletingRow.current = p.id;
+        const forget = removingRow(p.id, origin);
+        pendingRemovalForgets.current.add(forget);
         const ok = await run(
           () => deletePipeline(p.id),
           (err) => describeDeleteFailure(p.name, err),
         );
         if (!ok) {
-          /* Compare-and-clear, never a blind reset: with two deletes in flight the
-           second one's id is in the slot, and clearing it outright would strand
-           the focus IT is waiting on. Leaving a stale id would be harmless
-           anyway — the effect ignores a row that is still listed — but dropping
-           our own keeps the slot honest. */
-          if (deletingRow.current === p.id) deletingRow.current = null;
+          forget();
+          pendingRemovalForgets.current.delete(forget);
           return;
         }
         /* Leaving the canvas mounted on a pipeline that no longer exists would
@@ -476,7 +447,7 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
          lands on "Pipeline not found". */
         if (editing === p.id) await navigate(section?.path ?? hub.path, { replace: true });
       }),
-    [confirm, editing, hub.path, navigate, run, runRemove, section],
+    [confirm, editing, hub.path, navigate, removalFocus, removingRow, run, runRemove, section],
   );
 
   /** One pipeline's row — or the draft standing in for it (rename, move). */
@@ -536,7 +507,7 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
             },
             { label: 'Export', onSelect: () => void onExport(p), disabled: exporting.has(p.id) },
           ]}
-          destructive={{ label: 'Delete', onSelect: () => void onDelete(p) }}
+          destructive={{ label: 'Delete', onSelect: (origin) => void onDelete(p, origin) }}
         />
       </li>
     );
@@ -559,6 +530,7 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
             tooltip for sighted pointer/keyboard users. */}
         <Tooltip content="New pipeline" relationship="label" positioning="below">
           <button
+            ref={newPipelineButtonRef}
             id={NEW_PIPELINE_BUTTON_ID}
             type="button"
             className="icon-button factory-resources__icon-button"

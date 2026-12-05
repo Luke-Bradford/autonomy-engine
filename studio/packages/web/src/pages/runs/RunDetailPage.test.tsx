@@ -2760,6 +2760,71 @@ describe('RunDetailPage — #900 waiting on a callback', () => {
     expect(await screen.findByText(/must be JSON supplying “decision” \(string\)/)).toBeVisible();
   });
 
+  it('#914 — composes declared callback outputs as fields and counts down to expiry', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: 1_700_000_890_000 });
+    try {
+      listExternalWaitsMock.mockResolvedValue([WAIT]);
+      await mountParked(
+        'waiting_external',
+        approvalDoc([
+          { name: 'decision', type: 'string' },
+          { name: 'score', type: 'number', optional: true },
+          { name: 'approved', type: 'boolean' },
+          { name: 'metadata', type: 'json', optional: true },
+        ]),
+      );
+
+      await userEvent.click(await screen.findByRole('button', { name: /^Complete wait for / }));
+      expect(screen.getByRole('textbox', { name: 'decision' })).toBeVisible();
+      expect(screen.getByRole('textbox', { name: 'score' })).toHaveAttribute(
+        'inputmode',
+        'decimal',
+      );
+      expect(screen.getByRole('combobox', { name: 'approved' })).toBeVisible();
+      expect(screen.getByRole('textbox', { name: 'metadata' })).toBeVisible();
+      expect(screen.getByText('expires in 10s')).toBeVisible();
+
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(screen.getByText('expires in 9s')).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('#914 — sends typed field values, while retaining raw JSON as an escape hatch', async () => {
+    listExternalWaitsMock.mockResolvedValue([WAIT]);
+    completeExternalWaitMock.mockResolvedValue(undefined);
+    await mountParked(
+      'waiting_external',
+      approvalDoc([
+        { name: 'decision', type: 'string' },
+        { name: 'score', type: 'number', optional: true },
+        { name: 'approved', type: 'boolean' },
+        { name: 'metadata', type: 'json', optional: true },
+      ]),
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Complete wait for / }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'decision' }), 'approve');
+    await userEvent.type(screen.getByRole('textbox', { name: 'score' }), '2.5');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'approved' }), 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Complete this wait' }));
+    await vi.waitFor(() =>
+      expect(completeExternalWaitMock).toHaveBeenCalledWith('run_1', {
+        nodeId: 'approve',
+        attemptId: 'approve#0',
+        payload: { decision: 'approve', score: 2.5, approved: true },
+      }),
+    );
+
+    // The form is a convenience, never a lossy restriction on debugging input.
+    await userEvent.click(screen.getByRole('button', { name: /^Complete wait for / }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use raw JSON instead' }));
+    expect(screen.getByRole('textbox', { name: /Callback body/ })).toBeVisible();
+  });
+
   it('says a no-outputs webhook discards whatever body it is sent', async () => {
     listExternalWaitsMock.mockResolvedValue([WAIT]);
     await mountParked();
