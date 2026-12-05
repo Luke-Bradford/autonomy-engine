@@ -11,8 +11,10 @@ import {
   type DatasetAddress,
   type DatasetKind,
   type FileCompression,
+  type StoreIdentityUnavailable,
   DEFAULT_MAX_LIST_ENTRIES,
 } from '@autonomy-studio/shared';
+import { storeIdentityUnavailableReason } from './store-identity.js';
 import { CONFINED_READ_FLAGS, resolveWithinRoots, resolveWithinRootsOrMissing } from './confine.js';
 import { DatasetIoError } from './dataset-io-error.js';
 import { byName, noWildcardMatch, wildcardPathOf, type WildcardPath } from './file-wildcard.js';
@@ -755,15 +757,24 @@ export async function resolveDelimitedDatasetAddress(args: {
   );
 
   let storeIdentity: string | null = null;
+  let storeIdentityUnavailable: StoreIdentityUnavailable | undefined;
   try {
     const stats = await stat(path);
     storeIdentity = `${stats.dev}:${stats.ino}`;
-  } catch {
+  } catch (err) {
+    // #1202 — the null is explained by a fixed code, never by the errno text.
+    storeIdentityUnavailable = storeIdentityUnavailableReason(err);
     // Unidentifiable — recorded as such, never a refusal and never a FALSE
     // identity. See the docblock's uniform-across-errno argument.
   }
 
-  return { kind: 'fs', store: path, storeIdentity, object: path };
+  return {
+    kind: 'fs',
+    store: path,
+    storeIdentity,
+    ...(storeIdentityUnavailable === undefined ? {} : { storeIdentityUnavailable }),
+    object: path,
+  };
 }
 
 /**

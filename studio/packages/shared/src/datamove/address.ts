@@ -24,6 +24,10 @@ import { ConnectionKindSchema } from '../schemas/connection.js';
  * future networked store (M10's postgres) records host/database/table and not
  * its password.
  */
+export const STORE_IDENTITY_UNAVAILABLE_REASONS = ['privilege', 'error'] as const;
+export const StoreIdentityUnavailableSchema = z.enum(STORE_IDENTITY_UNAVAILABLE_REASONS);
+export type StoreIdentityUnavailable = z.infer<typeof StoreIdentityUnavailableSchema>;
+
 export const DatasetAddressSchema = z.object({
   /** The store's connection kind — the vocabulary the two fields below are in. */
   kind: ConnectionKindSchema,
@@ -66,6 +70,20 @@ export const DatasetAddressSchema = z.object({
    * the role can read and write perfectly well.
    */
   storeIdentity: z.string().min(1).nullable(),
+  /**
+   * #1202 — WHY `storeIdentity` is `null`, when it is. Without it a revoked grant
+   * (the case the fail-open fallback is designed for) and a systemic bug that
+   * fails identification for everyone are indistinguishable in the run log, and
+   * the second would silently degrade the self-copy gate to `store` comparison.
+   *
+   * A FIXED CODE ONLY, never error text and never anything derived from a secret
+   * (the address travels verbatim into `node.dispatched`): `privilege` for a
+   * permission refusal, `error` for any other failure. Absent when the identity
+   * resolved, and on every event written before this field existed, so no
+   * migration is needed. Informational like the rest of the address: the
+   * comparison does not read it.
+   */
+  storeIdentityUnavailable: StoreIdentityUnavailableSchema.optional(),
   /**
    * The object WITHIN the store, normalised for comparison: for a `table`
    * dataset the schema-qualified name, `nocaseFold`ed, with an unqualified name

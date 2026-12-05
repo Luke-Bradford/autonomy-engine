@@ -14,7 +14,9 @@ import {
   type DatasetAddress,
   type DatasetKind,
   type SqlParameterValue,
+  type StoreIdentityUnavailable,
 } from '@autonomy-studio/shared';
+import { storeIdentityUnavailableReason } from './store-identity.js';
 import { rawCellBytes } from './lookup-bounds.js';
 import { COPY_BATCH_ROWS, SQLITE_BATCH_BYTES, SQLITE_BUSY_TIMEOUT_MS } from '../limits.js';
 // #1196 — the store leaf and the sink, lifted out so `copy-sink.ts` can reach
@@ -623,10 +625,13 @@ async function resolveSqliteDatasetAddress(args: {
   const dbPath = await confineStorePath(cfg.data.roots, cfg.data.path);
 
   let storeIdentity: string | null = null;
+  let storeIdentityUnavailable: StoreIdentityUnavailable | undefined;
   try {
     const stats = await stat(dbPath);
     storeIdentity = `${stats.dev}:${stats.ino}`;
-  } catch {
+  } catch (err) {
+    // #1202 — the null is explained by a fixed code, never by the errno text.
+    storeIdentityUnavailable = storeIdentityUnavailableReason(err);
     // Unidentifiable — recorded as such. This must never become a refusal, and
     // never a FALSE identity either.
     //
@@ -652,7 +657,13 @@ async function resolveSqliteDatasetAddress(args: {
           return `${nocaseFold(target.schema)}.${nocaseFold(target.table)}`;
         })();
 
-  return { kind: 'sqlite', store: dbPath, storeIdentity, object };
+  return {
+    kind: 'sqlite',
+    store: dbPath,
+    storeIdentity,
+    ...(storeIdentityUnavailable === undefined ? {} : { storeIdentityUnavailable }),
+    object,
+  };
 }
 
 // ---------------------------------------------------------------------------

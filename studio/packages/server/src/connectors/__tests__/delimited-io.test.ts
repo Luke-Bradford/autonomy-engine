@@ -661,7 +661,17 @@ describe('where a delimited dataset physically is', () => {
     // it, with a message about the store. Minting a `permanent` here would
     // report an address problem for a store problem.
     const address = await resolve(join(root, 'not-here.csv'));
-    expect(address).toMatchObject({ store: join(root, 'not-here.csv'), storeIdentity: null });
+    expect(address).toMatchObject({
+      store: join(root, 'not-here.csv'),
+      storeIdentity: null,
+      // #1202 — the null leaves a trace, as a fixed code and never the errno text.
+      storeIdentityUnavailable: 'error',
+    });
+  });
+
+  it('#1202 — leaves storeIdentityUnavailable absent when the file is identified', async () => {
+    const path = await seed('b.csv', 'id\n1\n');
+    expect('storeIdentityUnavailable' in (await resolve(path))).toBe(false);
   });
 
   it('#1743 — a file in a folder that does not exist yet has an address, unidentified', async () => {
@@ -672,6 +682,7 @@ describe('where a delimited dataset physically is', () => {
       kind: 'fs',
       store: where,
       storeIdentity: null,
+      storeIdentityUnavailable: 'error',
       object: where,
     });
   });
