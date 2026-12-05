@@ -337,9 +337,20 @@ describe('#1119 M4 — config keys no per-dispatch override may set', () => {
     );
   });
 
+  it('fixes credential destinations and secret execution controls', () => {
+    for (const kind of ['anthropic_api', 'openai_api', 'http'] as const) {
+      expect(isNonOverridableConnectionConfigKey(kind, 'baseUrl')).toBe(true);
+    }
+    for (const key of ['command', 'secretEnv', 'cwd', 'env']) {
+      expect(isNonOverridableConnectionConfigKey('agent_cli', key)).toBe(true);
+    }
+  });
+
   it('leaves ordinary settings overridable', () => {
     expect(isNonOverridableConnectionConfigKey('anthropic_api', 'model')).toBe(false);
-    expect(isNonOverridableConnectionConfigKey('http', 'baseUrl')).toBe(false);
+    expect(isNonOverridableConnectionConfigKey('http', 'timeoutMs')).toBe(false);
+    expect(isNonOverridableConnectionConfigKey('agent_cli', 'args')).toBe(false);
+    expect(isNonOverridableConnectionConfigKey('ollama', 'baseUrl')).toBe(false);
     expect(isNonOverridableConnectionConfigKey('fs', 'maxBytes')).toBe(false);
   });
 });
