@@ -9,7 +9,7 @@ import type { ReseedService } from './run/reseed.js';
 import type { RunCanceller } from './run/cancel-service.js';
 import type { Scheduler } from './scheduler/scheduler.js';
 import type { ClaudeAccountQuotaReader } from './quota/claude-quota.js';
-import type { CodexAccountQuotaReader } from './quota/codex-quota.js';
+import type { AccountQuotaReaders } from './quota/registry.js';
 import type { LastKnownQuota } from './quota/last-known.js';
 import type { RateLimiter } from './routes/rate-limit.js';
 
@@ -90,13 +90,12 @@ declare module 'fastify' {
      * after a failed read; see `quota/last-known.ts` for why the split is in the
      * contract rather than in the reader. Nothing may GATE on this. */
     claudeAccountQuotaLastKnown: () => LastKnownQuota | null;
-    /** #990 — this app instance's CODEX account-quota reader, backing the codex
-     * half of `GET /api/quota/display`. `null` when codex is ABSENT from this
-     * host, which is why the decoration is nullable rather than falling back to
-     * an always-UNREADABLE reader as claude's does: absent and unreadable are
-     * different facts on this surface, and only a `null` decoration can express
-     * "omit the key" rather than "report a failed read". DISPLAY ONLY — the
-     * guard's `GET /api/quota` never reads it. */
-    codexAccountQuota: CodexAccountQuotaReader | null;
+    /** #998 — the provider registry behind `GET /api/quota/display`: one reader
+     * per `AccountQuotaProvider`, built once at boot. A `null` entry means that
+     * provider is ABSENT from this host (key omitted from the body), which is
+     * why entries are nullable rather than falling back to an always-UNREADABLE
+     * reader. DISPLAY ONLY — the guard's `GET /api/quota` reads `claudeAccountQuota`
+     * alone and never this. */
+    accountQuotaReaders: AccountQuotaReaders;
   }
 }
