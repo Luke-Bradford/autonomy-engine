@@ -17,7 +17,12 @@ const BASE: ActivityRun = activityRun({
   durationMs: 1234,
 });
 
-function show(rows: ActivityRun[] | null, error: string | null = null, url = '/') {
+function show(
+  rows: ActivityRun[] | null,
+  error: string | null = null,
+  url = '/',
+  warningCounts: ReadonlyMap<string, number> = new Map(),
+) {
   render(
     <MemoryRouter initialEntries={[url]}>
       <ActivityRunsTable
@@ -28,6 +33,7 @@ function show(rows: ActivityRun[] | null, error: string | null = null, url = '/'
         nameOf={(id) => ({ a: 'Copy 1', w: 'HTTP request 1' })[id] ?? null}
         typeOf={(id) => ({ a: 'Copy', w: 'HTTP request' })[id] ?? null}
         containerNameOf={() => null}
+        warningCounts={warningCounts}
       />
     </MemoryRouter>,
   );
@@ -75,6 +81,26 @@ describe('#1484 M2 ActivityRunsTable', () => {
     });
     expect(cells.Start).toMatch(/^\d\d:\d\d:07\.123$/);
     expect(cells.End).toMatch(/^\d\d:\d\d:08\.357$/);
+  });
+
+  it('marks warned activities in the status cell without marking other activities', () => {
+    show(
+      [
+        BASE,
+        { ...BASE, key: 'w#0', nodeId: 'w', activityId: 'w', attemptId: 'w#0' },
+        { ...BASE, key: 'b#0', nodeId: 'b', activityId: 'b', attemptId: 'b#0' },
+      ],
+      null,
+      '/',
+      new Map([
+        ['a', 2],
+        ['w', 1],
+      ]),
+    );
+    const [copy, request, plain] = screen.getAllByRole('row').slice(1);
+    expect(cellsOf(copy!).Status).toBe('success · 2 warnings');
+    expect(cellsOf(request!).Status).toBe('success · 1 warning');
+    expect(cellsOf(plain!).Status).toBe('success');
   });
 
   it("states an item's place in its ForEach, the branch taken, and a failure with its class", () => {

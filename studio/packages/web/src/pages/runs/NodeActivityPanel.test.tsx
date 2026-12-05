@@ -36,6 +36,7 @@ function row(over: Partial<NodeActivity> & { nodeId: string }): NodeActivity {
     toolCalls: [],
     captures: [],
     status: 'pending',
+    warningCount: 0,
     attempts: 0,
     outputs: 0,
     lastOutputName: undefined,

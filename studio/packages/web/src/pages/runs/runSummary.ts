@@ -116,6 +116,12 @@ export interface NodeActivity {
   nodeId: string;
   status: NodeRunStatus;
   /**
+   * Non-fatal advisory events recorded for this node. Warnings do not decide
+   * status or create a row; this count only makes an existing row discoverable
+   * after the raw event feed has dropped older entries.
+   */
+  warningCount: number;
+  /**
    * How many times the node has been STARTED, and retries bump it.
    *
    * For an executed node that is its dispatch count. But SIX activity kinds are
@@ -765,6 +771,7 @@ export function deriveNodeActivity(events: RunEvent[]): NodeActivity[] {
       n = {
         nodeId,
         status: 'dispatched',
+        warningCount: 0,
         attempts: 0,
         outputs: 0,
         lastOutputName: undefined,
@@ -1551,8 +1558,8 @@ export function deriveNodeActivity(events: RunEvent[]): NodeActivity[] {
       //     #866 `activity.metered`/`activity.toolCalled` are folded too — into
       //     the cost/tool accumulators only, and ONLY onto a row that already
       //     exists — as, since #605, is `activity.captured`'s text.
-      //     `agentTelemetry`/`warned` remain wholly inert (#750 pins `warned`'s
-      //     inertness).
+      //     `agentTelemetry` remains wholly inert. `warned` increments only an
+      //     existing row's advisory count; it never decides status or makes a row.
       // #1746 — the one run-level event that settles node rows (`cancelled`).
       case 'run.cancelRequested': {
         // A repeat cancel finds nothing left to settle.
@@ -1588,8 +1595,13 @@ export function deriveNodeActivity(events: RunEvent[]): NodeActivity[] {
       case 'container.timeoutScheduled':
       case 'container.timedOut':
       case 'activity.agentTelemetry':
-      case 'activity.warned':
         break;
+
+      case 'activity.warned': {
+        const target = byNode.get(docNodeIdOf(e.nodeId));
+        if (target !== undefined) target.warningCount += 1;
+        break;
+      }
 
       /* #866 — SPEND. Attributed to an EXISTING row only: `node.dispatched`
          precedes every activity event the executor emits and the stream replays
@@ -1858,6 +1870,7 @@ export function blankNodeActivity(nodeId: string, status: NodeRunStatus): NodeAc
   return {
     nodeId,
     status,
+    warningCount: 0,
     attempts: 0,
     outputs: 0,
     lastOutputName: undefined,
