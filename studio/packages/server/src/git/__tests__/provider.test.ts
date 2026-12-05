@@ -15,7 +15,7 @@ import {
   GitPushRejectedError,
   GitUnavailableError,
 } from '../provider.js';
-import { fixtureGit, pushNewCommit, seedRemote } from './fixtures.js';
+import { fixtureGit, forkSeedRemote, pushNewCommit, seedRemote } from './fixtures.js';
 
 /**
  * #3 G2 — GitProvider tests against REAL git repos (fixtures in
@@ -62,6 +62,16 @@ describe('buildGitEnv', () => {
 });
 
 describe('CliGitProvider', () => {
+  it('forkSeedRemote gives a case its own writable remote without changing the seed', () => {
+    const seed = seedRemote(tmp());
+    const fork = forkSeedRemote(seed.remote, tmp());
+
+    pushNewCommit(fork.work, 'fork-only.md');
+
+    expect(fixtureGit(seed.work, ['rev-parse', 'HEAD']).trim()).toBe(seed.headSha);
+    expect(fixtureGit(fork.work, ['rev-parse', 'HEAD']).trim()).not.toBe(seed.headSha);
+  });
+
   it('version() reports a git version', async () => {
     const provider = new CliGitProvider();
     await expect(provider.version()).resolves.toMatch(/git version/);

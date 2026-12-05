@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+const FIXTURE_GIT_TIMEOUT_MS = 10_000;
+
 /**
  * #3 G2 — shared REAL-git test fixtures (no mocked git): a bare "remote"
  * seeded through a plumbing work clone, exactly the shape the managed
@@ -17,6 +19,7 @@ export function fixtureGit(cwd: string, args: string[]): string {
   return execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@test', ...args], {
     cwd,
     encoding: 'utf8',
+    timeout: FIXTURE_GIT_TIMEOUT_MS,
   });
 }
 
@@ -27,14 +30,41 @@ export function fixtureGit(cwd: string, args: string[]): string {
 export function seedRemote(baseDir: string): { remote: string; work: string; headSha: string } {
   const remote = join(baseDir, 'remote.git');
   const work = join(baseDir, 'work');
-  execFileSync('git', ['init', '--bare', remote], { encoding: 'utf8' });
-  execFileSync('git', ['init', '-b', 'main', work], { encoding: 'utf8' });
+  execFileSync('git', ['init', '--bare', remote], {
+    encoding: 'utf8',
+    timeout: FIXTURE_GIT_TIMEOUT_MS,
+  });
+  execFileSync('git', ['init', '-b', 'main', work], {
+    encoding: 'utf8',
+    timeout: FIXTURE_GIT_TIMEOUT_MS,
+  });
   writeFileSync(join(work, 'README.md'), 'hello\n');
   fixtureGit(work, ['add', '.']);
   fixtureGit(work, ['commit', '-m', 'first']);
   fixtureGit(work, ['remote', 'add', 'origin', remote]);
   fixtureGit(work, ['push', 'origin', 'main']);
   return { remote, work, headSha: fixtureGit(work, ['rev-parse', 'HEAD']).trim() };
+}
+
+/**
+ * Copies a read-only seed into a case-local bare remote and work clone. Cases
+ * may push to the returned remote without changing the file-scoped seed.
+ */
+export function forkSeedRemote(
+  seedRemote: string,
+  baseDir: string,
+): { remote: string; work: string } {
+  const remote = join(baseDir, 'remote.git');
+  const work = join(baseDir, 'work');
+  execFileSync('git', ['clone', '--bare', seedRemote, remote], {
+    encoding: 'utf8',
+    timeout: FIXTURE_GIT_TIMEOUT_MS,
+  });
+  execFileSync('git', ['clone', '--branch', 'main', remote, work], {
+    encoding: 'utf8',
+    timeout: FIXTURE_GIT_TIMEOUT_MS,
+  });
+  return { remote, work };
 }
 
 /** Commits a new file in the work clone and pushes `branch`; returns the new head sha. */

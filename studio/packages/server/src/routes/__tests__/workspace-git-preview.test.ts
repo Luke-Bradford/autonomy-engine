@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   CATALOG_VERSION,
   SCHEMA_VERSION,
@@ -17,7 +18,7 @@ import {
   deleteConnection,
   listOwnerGlobalParams,
 } from '../../repo/index.js';
-import { fixtureGit, seedRemote } from '../../git/__tests__/fixtures.js';
+import { fixtureGit, forkSeedRemote, seedRemote } from '../../git/__tests__/fixtures.js';
 import { buildTestAppWithContext, type TestApp } from '../../__tests__/build-test-app.js';
 
 /**
@@ -33,6 +34,17 @@ import { buildTestAppWithContext, type TestApp } from '../../__tests__/build-tes
 describe('workspace-git import-preview route', () => {
   let testApp: TestApp;
   let app: FastifyInstance;
+  let seedDir: string;
+  let seededRemote: string;
+
+  beforeAll(() => {
+    seedDir = mkdtempSync(join(tmpdir(), 'autonomy-studio-preview-seed-'));
+    seededRemote = seedRemote(seedDir).remote;
+  });
+
+  afterAll(() => {
+    rmSync(seedDir, { recursive: true, force: true });
+  });
 
   beforeEach(async () => {
     testApp = await buildTestAppWithContext();
@@ -78,7 +90,7 @@ describe('workspace-git import-preview route', () => {
     // there; deleting the connection afterwards is what makes the DB side
     // uncomparable. Without the fix the preview 500s; with only the DB side
     // excluded it would report `create` for a pipeline that plainly exists.
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
     const conn = createConnection(app.db, {
       ownerId: 'local',
@@ -122,7 +134,7 @@ describe('workspace-git import-preview route', () => {
   });
 
   it('previews the resources committed on the collaboration branch', async () => {
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
 
     const connection = createConnection(app.db, {
@@ -165,7 +177,7 @@ describe('workspace-git import-preview route', () => {
   });
 
   it('classifies a pipeline the workspace has authored PAST as superseded, and a DB-only pipeline as a proposed archive', async () => {
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
 
     const pipeline = createPipeline(app.db, { ownerId: 'local', name: 'Edited' });
@@ -213,7 +225,7 @@ describe('workspace-git import-preview route', () => {
     // ELSEWHERE and merged into the collaboration branch is a real incoming
     // change, and must keep saying so. Without this, "report superseded" and
     // "report nothing ever changes" look identical from the superseded test.
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
 
     const pipeline = createPipeline(app.db, { ownerId: 'local', name: 'Shared' });
@@ -255,7 +267,7 @@ describe('workspace-git import-preview route', () => {
   // BOTH the preview and the apply, left out of what either says it writes, and
   // does not refuse the rest of the import (spec GL-D6 drift rule 2).
   it('reports a retyped branch global in the preview and the import, and writes neither', async () => {
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
     createGlobalParam(app.db, {
       ownerId: 'local',
@@ -302,7 +314,7 @@ describe('workspace-git import-preview route', () => {
   });
 
   it('surfaces a malformed committed file as a diagnostic (not dropped, not a throw)', async () => {
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
 
     // A human commits garbage under a managed dir straight onto the collab branch.
@@ -321,7 +333,7 @@ describe('workspace-git import-preview route', () => {
   });
 
   it('#664 — an oversized committed file is a per-file diagnostic, not a whole-preview 502', async () => {
-    const { remote, work } = seedRemote(testApp.tmpDir);
+    const { remote, work } = forkSeedRemote(seededRemote, testApp.tmpDir);
     await connect(remote);
 
     // A managed .json larger than the provider's 1 MiB collected-output cap: a
