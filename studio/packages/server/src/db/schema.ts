@@ -288,6 +288,10 @@ export const pipelineVersions = sqliteTable(
     sourceBranch: text('source_branch'),
     sourceFilePath: text('source_file_path'),
     sourceBlobSha: text('source_blob_sha'),
+    // F10 audit metadata. Nullable is the truthful value for pre-F10 rows and
+    // versions minted by git/import, which have no authenticated author.
+    authorId: text('author_id'),
+    changeNote: text('change_note'),
   },
   (table) => [
     // #1395 — `debug` is in the key so saved versions and debug versions number

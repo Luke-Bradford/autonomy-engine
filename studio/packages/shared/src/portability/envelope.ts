@@ -139,6 +139,11 @@ export const PipelineVersionExportSchema = PipelineVersionSchema.omit({
   sourceBranch: true,
   sourceFilePath: true,
   sourceBlobSha: true,
+  // F10 audit metadata is local to an interactive save: an export/import has
+  // no authenticated principal, so it must mint a null audit record instead
+  // of carrying attribution or notes across workspaces.
+  authorId: true,
+  changeNote: true,
 }).extend({
   nodes: z.array(NodeExportSchema),
   resourceId: exportResourceId,

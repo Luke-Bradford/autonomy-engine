@@ -43,6 +43,55 @@ describe('pipelines routes', () => {
     await app.close();
   });
 
+  it('stamps an interactive version with its author and keeps its trimmed change note in history', async () => {
+    const pipeline = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/pipelines',
+        payload: { name: 'Audited' },
+      })
+    ).json();
+    const created = await app.inject({
+      method: 'POST',
+      url: `/api/pipelines/${pipeline.id}/versions`,
+      payload: { ...emptyVersionBody, changeNote: '  Explain the new route  ' },
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({
+      authorId: 'local',
+      changeNote: 'Explain the new route',
+    });
+
+    // A client that copied an already-normalized document sends null rather
+    // than omitting this optional field. That is the same intentional absence.
+    const withoutNote = await app.inject({
+      method: 'POST',
+      url: `/api/pipelines/${pipeline.id}/versions`,
+      payload: { ...versionBodyOn(created.json().id), changeNote: null },
+    });
+    expect(withoutNote.statusCode).toBe(201);
+    expect(withoutNote.json()).toMatchObject({ authorId: 'local', changeNote: null });
+
+    const history = await app.inject({
+      method: 'GET',
+      url: `/api/pipelines/${pipeline.id}/versions`,
+    });
+    expect(history.statusCode).toBe(200);
+    expect(history.json().items).toEqual([
+      expect.objectContaining({
+        id: created.json().id,
+        authorId: 'local',
+        changeNote: 'Explain the new route',
+      }),
+      expect.objectContaining({
+        id: withoutNote.json().id,
+        authorId: 'local',
+        changeNote: null,
+      }),
+    ]);
+  });
+
   it('full CRUD round-trip for Pipeline, owner-scoped', async () => {
     const createRes = await app.inject({
       method: 'POST',

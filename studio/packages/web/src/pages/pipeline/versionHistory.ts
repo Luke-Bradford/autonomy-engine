@@ -80,6 +80,8 @@ export function versionSummaryOf(v: PipelineVersion): PipelineVersionHistoryItem
     version: v.version,
     params: v.params,
     createdAt: v.createdAt,
+    authorId: v.authorId,
+    changeNote: v.changeNote,
     nodeCount: v.nodes.length,
     edgeCount: v.edges.length,
     containerCount: v.containers.length,
@@ -97,6 +99,8 @@ export interface VersionEntry {
   containerCount: number;
   paramCount: number;
   outputCount: number;
+  authorId: string | null;
+  changeNote: string | null;
   /** The newest version — what the canvas opens, and what a run binds to. */
   isHead: boolean;
   /** The version the canvas is currently based on (`canvasStore.loaded`). */
@@ -259,6 +263,8 @@ export function historyEntries(
       containerCount: v.containerCount,
       paramCount: v.params.length,
       outputCount: v.outputCount,
+      authorId: v.authorId,
+      changeNote: v.changeNote,
       isHead: v.version === head,
       isCurrent: currentVersion !== null && v.version === currentVersion,
       // By ID, never by version number: the pointer the server projects is a

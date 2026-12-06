@@ -1414,6 +1414,10 @@ export const PipelineVersionSchema = z.object({
   sourceBranch: z.string().min(1).nullable().default(null),
   sourceFilePath: z.string().min(1).nullable().default(null),
   sourceBlobSha: z.string().min(1).nullable().default(null),
+  /** The authenticated principal who saved this version, if it was saved interactively. */
+  authorId: z.string().min(1).nullable().default(null),
+  /** An optional, operator-authored explanation of this immutable version. */
+  changeNote: z.string().max(500).nullable().default(null),
 });
 export type PipelineVersion = z.infer<typeof PipelineVersionSchema>;
 
@@ -1436,6 +1440,10 @@ export const NewPipelineVersionSchema = PipelineVersionSchema.omit({
   sourceBranch: true,
   sourceFilePath: true,
   sourceBlobSha: true,
+  // F10 audit facts are stamped only by an interactive save route. Git/import
+  // mints remain honestly un-attributed rather than accepting client values.
+  authorId: true,
+  changeNote: true,
 }).extend({
   catalogVersion: z.number().int().default(CATALOG_VERSION),
   // The WRITE path is strict (#1 F13a) — `PipelineVersionSchema` above stays
@@ -1496,6 +1504,13 @@ export const CreatePipelineVersionBodySchema = NewPipelineVersionSchema.omit({
   pipelineId: true,
 }).extend({
   basedOnVersionId: z.string().min(1).nullable(),
+  changeNote: z
+    .string()
+    .trim()
+    .max(500, { message: 'the change note can be at most 500 characters' })
+    .nullable()
+    .optional()
+    .transform((value) => (value === undefined || value === null || value === '' ? null : value)),
 });
 export type CreatePipelineVersionBody = z.input<typeof CreatePipelineVersionBodySchema>;
 
@@ -1622,6 +1637,8 @@ export type PipelineVersionSummary = z.infer<typeof PipelineVersionSummarySchema
  */
 export const PipelineVersionHistoryItemSchema = PipelineVersionSummarySchema.extend({
   resourceId: z.string().min(1),
+  authorId: z.string().min(1).nullable(),
+  changeNote: z.string().max(500).nullable(),
   nodeCount: z.number().int().nonnegative(),
   edgeCount: z.number().int().nonnegative(),
   containerCount: z.number().int().nonnegative(),

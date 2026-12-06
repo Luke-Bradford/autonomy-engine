@@ -208,6 +208,8 @@ const version: PipelineVersion = {
   sourceBranch: null,
   sourceFilePath: null,
   sourceBlobSha: null,
+  authorId: null,
+  changeNote: null,
 };
 
 beforeEach(() => {

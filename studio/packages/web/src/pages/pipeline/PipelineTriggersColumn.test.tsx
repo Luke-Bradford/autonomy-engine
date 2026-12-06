@@ -92,6 +92,8 @@ function version(id: string, pipelineId: string, n: number): PipelineVersion {
     sourceBranch: null,
     sourceFilePath: null,
     sourceBlobSha: null,
+    authorId: null,
+    changeNote: null,
   };
 }
 
