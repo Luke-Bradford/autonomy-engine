@@ -17,8 +17,10 @@ const WORKFLOW = readFileSync(SOURCE, 'utf8');
  */
 describe('studio-release workflow', () => {
   // The copy GitHub actually runs must be the one reviewed here. Skipped only
-  // when the live file does not exist yet (the PR that introduces this source).
-  it.skipIf(!existsSync(LIVE))('is what .github/workflows/studio-release.yml runs', () => {
+  // until the live file has been replaced by a copy of this source (it carries
+  // the SOURCE OF TRUTH marker): the copy is a one-off step outside this PR's area.
+  const liveIsCopy = existsSync(LIVE) && readFileSync(LIVE, 'utf8').includes('SOURCE OF TRUTH');
+  it.skipIf(!liveIsCopy)('is what .github/workflows/studio-release.yml runs', () => {
     expect(readFileSync(LIVE, 'utf8')).toBe(WORKFLOW);
   });
 

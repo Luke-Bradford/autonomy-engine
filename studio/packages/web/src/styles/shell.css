@@ -321,7 +321,7 @@
   margin: var(--space-1) 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: var(--type-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .update-banner__error {
