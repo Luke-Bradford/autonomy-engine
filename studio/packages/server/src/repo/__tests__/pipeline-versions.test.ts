@@ -706,10 +706,10 @@ describe('pipeline-versions repo', () => {
     // fails HERE, forcing this test to be extended rather than silently
     // under-covering — the same class-guard shape as `schema-table-parity`.
     // `resourceId` (#3 G1) is server-minted like `id` — the write schema omits it.
-    // The #3 G6b provenance fields are likewise NOT authored via the write shape:
-    // they are stamped from `CreateResourceOptions` only on the workspace-git
-    // import mint, so a DB-authored version leaves them `null`. Their persistence
-    // is covered by the workspace-apply provenance test, not this round-trip.
+    // The #3 G6b provenance and F10 audit fields are likewise NOT authored via
+    // the generic write shape: provenance is stamped from `CreateResourceOptions`
+    // and audit facts come only from the authenticated save route. Their behavior
+    // is covered by the workspace-apply and route tests, not this round-trip.
     const SERVER_ASSIGNED = [
       'id',
       'resourceId',
@@ -719,6 +719,8 @@ describe('pipeline-versions repo', () => {
       'sourceBranch',
       'sourceFilePath',
       'sourceBlobSha',
+      'authorId',
+      'changeNote',
     ];
     const persistable = Object.keys(PipelineVersionSchema.shape).filter(
       (key) => !SERVER_ASSIGNED.includes(key),

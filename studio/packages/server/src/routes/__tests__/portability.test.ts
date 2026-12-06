@@ -58,15 +58,17 @@ describe('portability routes (export + import)', () => {
       // export keeps the bytes it had before folders existed.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { archived: _archived, folder: _folder, ...pipelineWithoutArchived } = pipeline;
-      // #3 G6b — git provenance is LOCAL derived state, stripped on export like
-      // `archived`. A version authored via the API has it all `null`; the export
-      // omits it, so the expected envelope version is the DB row MINUS provenance.
+      // #3 G6b provenance and F10 audit facts are LOCAL derived state, stripped
+      // on export like `archived`. The expected envelope version is the DB row
+      // minus those local fields.
       const {
         /* eslint-disable @typescript-eslint/no-unused-vars */
         sourceCommit: _sc,
         sourceBranch: _sb,
         sourceFilePath: _sfp,
         sourceBlobSha: _sbs,
+        authorId: _authorId,
+        changeNote: _changeNote,
         // #844 V1 — an EMPTY `variables` is omitted from an export, so every
         // pre-V1 file keeps its bytes (spec V-D2).
         variables: _vars,
