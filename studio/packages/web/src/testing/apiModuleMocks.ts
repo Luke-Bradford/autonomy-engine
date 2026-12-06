@@ -40,6 +40,17 @@ export function versionModuleMock(): typeof import('../api/version') {
       updateAvailable: false,
       notes: null,
     }),
+    // Not managed and idle: the banner has nothing to drive, and a test that
+    // is about the update flow says otherwise itself.
+    getUpdateProgress: vi.fn().mockResolvedValue({
+      managed: false,
+      phase: 'idle',
+      request: null,
+      result: null,
+      rollbackAvailable: false,
+    }),
+    applyUpdate: vi.fn().mockRejectedValue(new Error('applyUpdate not stubbed')),
+    rollbackUpdate: vi.fn().mockRejectedValue(new Error('rollbackUpdate not stubbed')),
   };
 }
 

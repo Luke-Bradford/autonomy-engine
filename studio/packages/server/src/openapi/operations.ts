@@ -75,6 +75,8 @@ import {
   TriggerResolvedVersionListSchema,
   TriggerWriteBodySchema,
   UpdateStatusSchema,
+  UpdateProgressSchema,
+  ApplyUpdateBodySchema,
   WorkspaceSettingsPutBodySchema,
   WorkspaceSettingsResponseSchema,
 } from '@autonomy-studio/shared';
@@ -776,6 +778,22 @@ export const API_OPERATIONS: Record<OperationKey, ApiOperation> = {
     summary: 'Whether a newer build is out',
     tag: 'Operations',
     response: UpdateStatusSchema,
+  },
+  'GET /api/update/status': {
+    summary: 'Progress of the last update or rollback request',
+    tag: 'Operations',
+    response: UpdateProgressSchema,
+  },
+  'POST /api/update/apply': {
+    summary: 'Ask the updater agent to install the latest release',
+    tag: 'Operations',
+    body: ApplyUpdateBodySchema,
+    status: 202,
+  },
+  'POST /api/update/rollback': {
+    summary: 'Ask the updater agent to restore the previous version',
+    tag: 'Operations',
+    status: 202,
   },
   'GET /api/backups': {
     summary: 'Backup settings, the backups on disk and any staged restore',

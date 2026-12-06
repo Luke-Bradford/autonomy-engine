@@ -210,6 +210,35 @@ and the key (`backup/__tests__/restore-clean-install.test.ts`):
 
 Try this once while nothing is wrong. A backup you have never restored is a guess.
 
+## Install and update on macOS (no terminal)
+
+A release publishes, per architecture (`arm64`, `x64`), a bundle with its own Node runtime, a checksum, and a
+`manifest-<arch>.json` carrying the patch notes. Two ways in:
+
+- **First install:** open `studio-<version>-<arch>.pkg`. It installs for the current user only (no admin
+  password) under `~/Library/Application Support/autonomy-studio/`, starts the service, waits for `/health`
+  and opens the browser. It refuses to run over an existing install: use the in-app update instead.
+- **Updating:** when a newer release exists the banner at the top of the app shows what changed and an
+  **Update now** button. The server never restarts itself. It writes `state/update-request.json`, a small
+  separate launchd agent notices, downloads the bundle, checks the checksum, swaps `app/` (keeping the old
+  one as `app-previous/`), restarts the service and polls `/health`. If the new build does not answer, the
+  agent puts the old one back and the banner says so. **Roll back** returns to `app-previous/` at any time.
+
+```text
+autonomy-studio/
+  app/             replaced wholesale by an update (bundled node, dist, web, manifest.json)
+  app-previous/    one generation, for rollback
+  state/           never touched by an update: app.sqlite, master.key, git/, update-request.json,
+                   update-result.json
+  updater/         the agent that replaces app/ (outside it, so it survives the swap)
+  logs/
+```
+
+Every request and its outcome is recorded in the workspace audit log (`update.requested`,
+`update.completed`). Installs that are not packaged (a dev checkout, Docker) have no `STUDIO_HOME`, so the
+update routes refuse there and the banner only links to the release. The updater agent itself is installed
+once by the `.pkg` and is not replaced by an update. Design: `docs/2026-07-30-packaging-and-updates.md`.
+
 ## API reference
 
 `GET /api/docs` returns an OpenAPI 3.1 document for every API route. Scripts

@@ -175,6 +175,27 @@ export function describeWorkspaceEvent(event: WorkspaceEvent): WorkspaceEventDes
       };
     }
 
+    // docs/2026-07-30-packaging-and-updates.md decision 5 — an app update or
+    // rollback: asked for, then finished by the updater agent.
+    case 'update.requested':
+      return {
+        summary:
+          event.action === 'rollback'
+            ? `Asked to roll back from ${event.from}`
+            : `Asked to update from ${event.from} to ${event.to ?? 'the latest release'}`,
+        detail: null,
+      };
+
+    case 'update.completed': {
+      const what = event.action === 'rollback' ? 'Rollback' : 'Update';
+      const route = `${event.from} to ${event.to ?? 'the previous version'}`;
+      return {
+        summary:
+          event.outcome === 'succeeded' ? `${what} finished: ${route}` : `${what} failed: ${route}`,
+        detail: event.message,
+      };
+    }
+
     default: {
       const unreachable: never = event;
       return unreachable;
