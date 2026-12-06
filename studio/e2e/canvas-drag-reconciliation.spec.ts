@@ -121,4 +121,55 @@ test.describe('canvas drag reconciliation (P5c invariant)', () => {
 
     await expectQuiet(page, problems);
   });
+
+  test('Undo during a held drag leaves the node at Undo’s restored position', async ({ page }) => {
+    const problems = collectPageProblems(page);
+    await openCanvas(page, 'e2e drag undo reconcile');
+
+    await addActivity(page, 'Web');
+    const node = canvasNodes(page).first();
+    await expect(node).toHaveClass(/\bdraggable\b/);
+    await page.locator('.react-flow__controls-fitview').click();
+    await viewportSettled(page);
+
+    const beforeMove = await nodeTransform(page, 0);
+    const firstBox = await node.boundingBox();
+    if (!firstBox) throw new Error('the node is not laid out');
+
+    // First, create the history entry that Undo will restore. This is a settled
+    // drag, so the domain position changes and the header control is enabled.
+    await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(firstBox.x + firstBox.width / 2 + 120, firstBox.y + 86, { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(() => nodeTransform(page, 0)).not.toBe(beforeMove);
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+
+    const secondBox = await node.boundingBox();
+    if (!secondBox) throw new Error('the node is not laid out after its first drag');
+
+    // Start another physical drag and keep its pointer down. Undo changes this
+    // same node in the DOMAIN while React Flow is tracking its drag delta.
+    await page.mouse.move(secondBox.x + secondBox.width / 2, secondBox.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(secondBox.x + secondBox.width / 2 + 20, secondBox.y + 16, { steps: 3 });
+    await expect(node).toHaveClass(/\bdragging\b/);
+    await page.mouse.move(secondBox.x + secondBox.width / 2 + 80, secondBox.y + 66, { steps: 8 });
+
+    await page.evaluate(() => {
+      const undo = [...document.querySelectorAll('button')].find(
+        (button) => button.getAttribute('aria-label') === 'Undo',
+      );
+      if (!undo) throw new Error('no Undo button');
+      (undo as HTMLButtonElement).click();
+    });
+
+    await expect.poll(() => nodeTransform(page, 0)).toBe(beforeMove);
+    await page.mouse.up();
+
+    // Releasing must not let React Flow’s stale drag delta overwrite the
+    // position Undo restored while the pointer was held.
+    await expect.poll(() => nodeTransform(page, 0)).toBe(beforeMove);
+    await expectQuiet(page, problems);
+  });
 });
