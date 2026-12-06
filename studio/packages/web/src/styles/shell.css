@@ -311,6 +311,23 @@
   font: var(--type-body);
 }
 
+.update-banner button {
+  margin-inline: var(--space-1);
+}
+
+/* The published patch notes: markdown source shown as written, wrapped so a long
+   line never forces the banner wider than the page. */
+.update-banner__notes pre {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--type-mono, monospace);
+}
+
+.update-banner__error {
+  color: var(--danger, inherit);
+}
+
 /* The Home hub's shortcuts to the other hubs (U15 slice 1, #1085), kept
    because `App.test.tsx` and `e2e/hub-nav.spec.ts` scope around Home naming
    the same hubs as the rail. #1594 OR40 S6 — plain links in a row, not cards:

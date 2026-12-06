@@ -77,6 +77,7 @@ import { settingsRoutes } from './routes/settings.js';
 import { demoRoutes } from './routes/demo.js';
 import { resolveDemoRoot } from './demo/demo-etl.js';
 import { versionRoutes } from './routes/version.js';
+import { updateRoutes, type UpdateRoutesOptions } from './routes/update.js';
 import { backupRoutes } from './routes/backups.js';
 import { docsRoutes } from './routes/docs.js';
 import type { RegisteredRoute } from './openapi/spec.js';
@@ -386,6 +387,12 @@ export interface BuildAppOptions {
    * `STUDIO_INTEGRATIONS_LATEST_URL`; `null` is off, as when airgapped) and the
    * fetch that reads it. Left unset, the probes run the real commands.
    */
+  /**
+   * Test seam for the app-update API: the install layout (`null` = not a managed
+   * install), the running build and the fetch that reads the release feed.
+   * Unset, the layout resolves from `STUDIO_HOME` and the feed is GitHub's.
+   */
+  update?: UpdateRoutesOptions;
   integrations?: { exec?: ProbeExec; latestUrl?: string | null; fetchImpl?: LatestFetch };
   /**
    * #912 — test seam: the executor every drive in this app runs through (the run
@@ -1407,6 +1414,7 @@ export async function buildApp(opts?: BuildAppOptions) {
   // is the only thing that strips the key material off the resolution.
   await fastify.register(settingsRoutes, { masterKey: masterKeyStatusOf(masterKeyResolution) });
   await fastify.register(versionRoutes);
+  await fastify.register(updateRoutes, opts?.update ?? {});
   await fastify.register(backupRoutes, { dbPath, settings: backupSettings, backupNow });
   await fastify.register(docsRoutes, { routes: apiRoutes });
 

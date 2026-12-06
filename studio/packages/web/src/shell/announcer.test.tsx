@@ -49,6 +49,7 @@ vi.mock('../api/pipelines', async (importActual) => ({
 vi.mock('../api/version', async (importActual) => ({
   ...(await importActual<typeof import('../api/version')>()),
   getUpdateStatus: vi.fn(),
+  getUpdateProgress: vi.fn(),
   getVersion: vi.fn(),
 }));
 
@@ -79,6 +80,13 @@ const version = PipelineVersionSchema.parse({
 describe('the shell announcer (#1249)', () => {
   it('is the ONLY role=status with the shell, an update banner and PipelineCanvas mounted', async () => {
     vi.mocked(versionApi.getVersion).mockResolvedValue(build('2026.07.29'));
+    vi.mocked(versionApi.getUpdateProgress).mockResolvedValue({
+      managed: false,
+      phase: 'idle',
+      request: null,
+      result: null,
+      rollbackAvailable: false,
+    });
     vi.mocked(versionApi.getUpdateStatus).mockResolvedValue({
       current: build('2026.07.29'),
       latest: build('2026.07.30'),
