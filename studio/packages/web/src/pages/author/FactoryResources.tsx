@@ -23,7 +23,15 @@ import { downloadPipelineExport } from '../../api/pipelineExport';
 import { InlineNameForm } from '../../lib/form/InlineNameForm';
 import { RowMoreMenu } from '../../lib/RowMoreMenu';
 import { pipelinesStore, type PipelinesStore } from '../../stores/pipelinesStore';
+import { ambientStorage, type PreferenceStorage } from '../../stores/uiStore';
 import { pipelinePath } from './pipelinePath';
+import {
+  FACTORY_SORTS,
+  readFactorySort,
+  sortPipelines,
+  writeFactorySort,
+  type FactorySort,
+} from './factorySort';
 import { existingFolderSpelling, folderNamesOf } from './pipelineFolders';
 import type { Hub } from '../../shell/hubs';
 import { useConfirm } from '../../lib/confirm/useConfirm';
@@ -107,6 +115,8 @@ interface FactoryResourcesProps {
   hub: Hub;
   /** Injected by tests; the app uses the shared singleton. */
   store?: PipelinesStore;
+  /** Injected by tests; the app uses the browser's local storage. */
+  storage?: PreferenceStorage | undefined;
 }
 
 /**
@@ -134,7 +144,11 @@ interface FactoryResourcesProps {
  * the single source of the pane's navigation, so the section still reaches the
  * list page and still supplies the breadcrumb.
  */
-export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourcesProps) {
+export function FactoryResources({
+  hub,
+  store = pipelinesStore,
+  storage = ambientStorage(),
+}: FactoryResourcesProps) {
   const [confirm, confirmDialog] = useConfirm();
   const navigate = useNavigate();
   const { key: locationKey } = useLocation();
@@ -148,6 +162,8 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
   const refresh = useStore(store, (s) => s.refresh);
 
   const [query, setQuery] = useState('');
+  /* #732 — kept in local storage, so it survives a reload. */
+  const [sort, setSort] = useState<FactorySort>(() => readFactorySort(storage));
   const [expanded, setExpanded] = useState(true);
   /* #1380 — folders are open unless closed, so a new folder is never hidden. */
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(new Set());
@@ -232,9 +248,10 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (needle === '') return pipelines;
-    return pipelines.filter((p) => p.name.toLowerCase().includes(needle));
-  }, [pipelines, query]);
+    const matching =
+      needle === '' ? pipelines : pipelines.filter((p) => p.name.toLowerCase().includes(needle));
+    return sortPipelines(matching, sort);
+  }, [pipelines, query, sort]);
 
   /**
    * The draft as far as rendering is concerned.
@@ -557,6 +574,23 @@ export function FactoryResources({ hub, store = pipelinesStore }: FactoryResourc
           </button>
         </Tooltip>
       </div>
+      <select
+        className="factory-resources__sort"
+        aria-label="Sort pipelines"
+        value={sort}
+        onChange={(e) => {
+          const next = FACTORY_SORTS.find((o) => o.id === e.target.value)?.id;
+          if (!next) return;
+          setSort(next);
+          writeFactorySort(next, storage);
+        }}
+      >
+        {FACTORY_SORTS.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
 
       <div className="factory-resources__group">
         <button
