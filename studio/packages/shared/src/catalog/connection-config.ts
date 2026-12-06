@@ -1057,8 +1057,8 @@ export const ROOT_CONFINED_CONNECTION_KINDS: ReadonlySet<ConnectionKind> = new S
  *
  * `Connection.parameters` (#2 L13b) lets an owner declare which config keys a
  * node may set per dispatch, and the executor merges the resolved values over
- * the stored config. That is right for a model name or a base URL. It is NOT
- * right for a SECURITY BOUNDARY: `fs`'s adapter docblock states its own trust
+ * the stored config. That is right for an ordinary operational setting such as
+ * a model name. It is NOT right for a SECURITY BOUNDARY: `fs`'s adapter docblock states its own trust
  * model as "the connection `config.roots` is ADMIN-authored, server-side, never
  * pipeline-supplied", and an allowlist the confined party can rewrite is not an
  * allowlist. With `roots` overridable, a node could dispatch `roots: ['/']` and
@@ -1075,11 +1075,17 @@ export const ROOT_CONFINED_CONNECTION_KINDS: ReadonlySet<ConnectionKind> = new S
  * of these keys — a gate that only guards new writes would not gate those.
  */
 export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, readonly string[]> = {
-  anthropic_api: [],
-  openai_api: [],
+  // An overridden base URL would send the API key to a server the connection's
+  // owner never named. The destination is fixed wherever this kind sends a
+  // decrypted credential.
+  anthropic_api: ['baseUrl'],
+  openai_api: ['baseUrl'],
   ollama: [],
-  agent_cli: [],
-  http: [],
+  // The command, its environment and its working directory jointly define the
+  // process that receives the secret. A node with USE of a connection must not
+  // select that process or secret injection point.
+  agent_cli: ['command', 'env', 'secretEnv', 'cwd'],
+  http: ['baseUrl'],
   // #1600 C1a — `writable` on sqlite's argument: a permission, not a setting.
   fs: ['roots', 'writable'],
   // `writable` joins the two path keys even though NOTHING consumes it yet (the
@@ -1093,8 +1099,8 @@ export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, read
   // a postgres connection's IDENTITY and its TRANSPORT are fixed by whoever
   // bound the credential; only how long it waits is a per-dispatch tunable.
   //
-  // This kind is the first where an override could move a DECRYPTED CREDENTIAL,
-  // which is what makes the line stricter than `sqlite`'s:
+  // Like every credential-bearing destination, this kind fixes where its
+  // decrypted credential can be sent. It also has database-specific boundaries:
   // - `host`/`port` are the destination. An overridable host sends the password
   //   to a server the connection's owner never named — straight exfiltration,
   //   authored from inside a pipeline that was only ever granted USE of the

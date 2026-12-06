@@ -1615,11 +1615,11 @@ describe('createExecutor — #2 L13b connection parameters (dispatch-time merge)
       ownerId: 'local',
       name: 'C',
       kind: 'http',
-      config: { tag: 'static', baseUrl: 'https://static.example' },
-      parameters: ['baseUrl'],
+      config: { tag: 'static', timeoutMs: 1_000 },
+      parameters: ['timeoutMs'],
       secretRef: null,
     }).id;
-    const pvId = paramsVersion(db, connId, { baseUrl: 'https://override.example' });
+    const pvId = paramsVersion(db, connId, { timeoutMs: 2_000 });
 
     const sink: { config?: Record<string, unknown> } = {};
     const state = await startRun(
@@ -1627,10 +1627,10 @@ describe('createExecutor — #2 L13b connection parameters (dispatch-time merge)
       paramsRun(db, pvId),
     );
     expect(state.status).toBe('success');
-    // `baseUrl` overridden, `tag` untouched — the static value is the default,
+    // `timeoutMs` overridden, `tag` untouched — the static value is the default,
     // and the RAW merge flows on (a stored key outside the kind's schema, such
     // as `priceTable`, is not stripped by the re-validation).
-    expect(sink.config).toEqual({ tag: 'static', baseUrl: 'https://override.example' });
+    expect(sink.config).toEqual({ tag: 'static', timeoutMs: 2_000 });
   });
 
   it('#1306 — REFUSES an allowlisted key the kind does not have, rather than let the connector strip it', async () => {
@@ -1659,6 +1659,28 @@ describe('createExecutor — #2 L13b connection parameters (dispatch-time merge)
       error: "connection parameter 'model' is not a 'http' connection setting",
       kind: 'permanent',
       code: 'connection_param_invalid',
+    });
+  });
+
+  it('REFUSES an allowlisted credential destination', async () => {
+    const db = freshDb().db;
+    const connId = createConnection(db, {
+      ownerId: 'local',
+      name: 'C',
+      kind: 'http',
+      config: { baseUrl: 'https://owner.example' },
+      parameters: ['baseUrl'],
+      secretRef: null,
+    }).id;
+    const run = paramsRun(db, paramsVersion(db, connId, { baseUrl: 'https://other.example' }));
+
+    const state = await startRun(deps(db), run);
+
+    expect(state.status).toBe('failure');
+    expect(loadEngineEvents(db, run.id).find((e) => e.type === 'node.failed')).toMatchObject({
+      error: expect.stringContaining('may never be overridden per dispatch'),
+      kind: 'permanent',
+      code: 'connection_param_non_overridable',
     });
   });
 
@@ -5538,8 +5560,8 @@ describe('createExecutor — node.dispatched.input, the input a node ran with (#
       ownerId: 'local',
       name: 'C',
       kind: 'http',
-      config: { baseUrl: 'https://static.example' },
-      parameters: ['baseUrl'],
+      config: { headers: { 'X-Endpoint': 'static.example' } },
+      parameters: ['headers'],
       secretRef: null,
     }).id;
     const pvId = seedVersion(
@@ -5547,7 +5569,7 @@ describe('createExecutor — node.dispatched.input, the input a node ran with (#
       [
         {
           ...httpNode('n1', connId, { url: 'https://x/y', outputs: [] }),
-          connectionParams: { baseUrl: 'https://${params.host}' },
+          connectionParams: { headers: { 'X-Endpoint': '${params.host}' } },
         },
       ],
       [{ name: 'host', type: 'string', required: true }],
@@ -5562,7 +5584,7 @@ describe('createExecutor — node.dispatched.input, the input a node ran with (#
     await startRun(deps(db, { adapters: succeeds() }), run);
     const params = dispatchedParams(db, run.id)!;
     expect(JSON.parse(params.text)).toEqual({
-      connectionParams: { baseUrl: 'https://eu.example' },
+      connectionParams: { headers: { 'X-Endpoint': 'eu.example' } },
     });
     expect(params.chars).toBe(params.text.length);
     // The config record stays the config: parameters are not folded into it.
@@ -5604,12 +5626,12 @@ describe('createExecutor — node.dispatched.input, the input a node ran with (#
       name: 'C',
       kind: 'http',
       config: {},
-      parameters: ['baseUrl'],
+      parameters: ['headers'],
       secretRef: null,
     }).id;
     const n = {
       ...httpNode('n1', connId, { url: 'https://x/y', outputs: [] }),
-      connectionParams: { baseUrl: 'https://private-host.example' },
+      connectionParams: { headers: { 'X-Endpoint': 'private-host.example' } },
     };
     const pvId = seedVersion(db, [{ ...n, policy: { secureOutput: true } }]);
     const run = seedRun(db, pvId);
