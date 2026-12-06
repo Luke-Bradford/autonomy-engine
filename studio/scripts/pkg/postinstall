@@ -1,0 +1,33 @@
+#!/bin/bash
+# After the payload is in place: install both launchd agents, start the service,
+# wait for it to answer, then open the browser. User domain throughout -- every
+# path is under $HOME and launchctl targets this user's gui/ domain, so there is
+# no admin prompt.
+set -eu
+
+PORT="${STUDIO_PORT:-8788}"
+STUDIO_HOME="${STUDIO_HOME:-$HOME/Library/Application Support/autonomy-studio}"
+APP="$STUDIO_HOME/app"
+AGENTS="${LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
+DOMAIN="gui/$(id -u)"
+
+export STUDIO_HOME STUDIO_PORT="$PORT" LAUNCH_AGENTS_DIR="$AGENTS"
+"$APP/node" "$APP/updater/install-agents.mjs"
+
+for label in com.autonomy.studio com.autonomy.studio-updater; do
+  # A previous load of the same label would make bootstrap fail; not an error.
+  launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
+  launchctl bootstrap "$DOMAIN" "$AGENTS/$label.plist"
+done
+
+attempts=0
+until curl -fsS --max-time 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; do
+  attempts=$((attempts + 1))
+  if [ "$attempts" -ge 60 ]; then
+    echo "Studio was installed but did not answer on http://127.0.0.1:$PORT/health. See $STUDIO_HOME/logs/service.err.log" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
+open "http://127.0.0.1:$PORT"

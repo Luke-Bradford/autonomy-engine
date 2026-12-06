@@ -255,3 +255,21 @@ exists, which is the point of doing 1–3 in this order.
    manifest later and is not needed while there is one operator.
 3. **Notes generation.** Squashed commit subjects since the previous tag are enough to start;
    curated notes can replace them without changing the manifest shape.
+
+## Implementation status (#792)
+
+Phases 1–3 are built; phase 4 (desktop shell) is still not specified, by design.
+
+- **Markers live in `state/`**, as the apply flow in decision 2 says (`state/update-request.json`,
+  `state/update-result.json`). The layout diagram above shows them beside `state/`; the flow text wins, because
+  the server already owns `state/` and so needs no write access to the install root.
+- **One manifest per architecture** (`manifest-arm64.json`, `manifest-x64.json`) plus the phase-1
+  `manifest.json` kept for already-installed builds. A manifest with no `sha256`/`url` (a phase-1 one) names
+  a version but cannot be applied; the server refuses it and the banner falls back to the release link.
+- **The updater is installed outside `app/`** (`updater/`, with its own copy of the bundled Node) because it
+  replaces `app/`. An update does not refresh it; replacing the replacer is a reinstall. Its protocol (the two
+  marker files) is the stable surface.
+- **A failed health check restores the previous build automatically** and the result says so; the explicit
+  rollback is for an update that started fine but turned out wrong.
+- **Version scheme (open question 1):** date-based tags, `studio-v2026.12.06`. **Channels (2):** only latest.
+  **Notes (3):** commit subjects since the previous `studio-v*` tag.
