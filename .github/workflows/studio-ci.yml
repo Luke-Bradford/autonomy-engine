@@ -42,6 +42,16 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      # #1404 (OR13) — an S3-compatible store for the cloud-storage live tests.
+      # MinIO no longer publishes images on Docker Hub, so this is Adobe's
+      # S3Mock, pinned to an exact release. It accepts any credentials and
+      # creates the test bucket at boot. It answers path-style requests only.
+      s3:
+        image: adobe/s3mock:5.2.3
+        env:
+          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: studio-test
+        ports:
+          - 9090:9090
 
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +91,16 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # S3Mock has no health command in its image, so wait for it from the runner.
+      - name: Wait for the S3 test store
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:9090/ >/dev/null && exit 0
+            sleep 2
+          done
+          echo "::error::S3Mock did not answer on port 9090 within 60 s"
+          exit 1
+
       - name: Test
         run: pnpm test
         env:
@@ -96,6 +116,10 @@ jobs:
           STUDIO_TEST_POSTGRES_DATABASE: studio_test
           STUDIO_TEST_POSTGRES_USER: studio
           STUDIO_TEST_POSTGRES_PASSWORD: studio_ci
+          STUDIO_TEST_S3_ENDPOINT: http://127.0.0.1:9090
+          STUDIO_TEST_S3_ACCESS_KEY: studio-ci
+          STUDIO_TEST_S3_SECRET_KEY: studio-ci-secret
+          STUDIO_TEST_S3_BUCKET: studio-test
 
       - name: Lint
         run: pnpm lint
