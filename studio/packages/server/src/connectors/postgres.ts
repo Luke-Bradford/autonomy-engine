@@ -13,7 +13,9 @@ import {
   type DatasetAddress,
   type DatasetKind,
   type SqlParameterValue,
+  type StoreIdentityUnavailable,
 } from '@autonomy-studio/shared';
+import { storeIdentityUnavailableReason } from './store-identity.js';
 import type { ActivityContext, ActivityEvent, ConnectorAdapter, ResolvedDataset } from './types.js';
 import { failed } from './activity-events.js';
 import { rawCellBytes } from './lookup-bounds.js';
@@ -1416,14 +1418,20 @@ export async function resolvePostgresDatasetAddress(args: {
     'cannot reach the postgres server to resolve the dataset address',
   );
   let storeIdentity: string | null = null;
+  let storeIdentityUnavailable: StoreIdentityUnavailable | undefined;
   let object: string | null = null;
   try {
     try {
       storeIdentity = await resolveStoreIdentity(client);
-    } catch {
+      // An empty identity row is a null without a throw, and just as unexplained.
+      if (storeIdentity === null) storeIdentityUnavailable = 'error';
+    } catch (err) {
       // Unidentifiable — recorded as such, never as a FALSE identity and never
       // as a refusal. `sameDatasetAddress` degrades to the `store` string, which
-      // is exactly where this stood before #1193.
+      // is exactly where this stood before #1193. #1202: the reason is recorded
+      // as a fixed code (never the message) so a revoked grant and a systemic
+      // fault are told apart in the run log.
+      storeIdentityUnavailable = storeIdentityUnavailableReason(err);
     }
     if (qualified !== null) {
       try {
@@ -1441,7 +1449,13 @@ export async function resolvePostgresDatasetAddress(args: {
     }
   }
 
-  return { kind: 'postgres', store, storeIdentity, object };
+  return {
+    kind: 'postgres',
+    store,
+    storeIdentity,
+    ...(storeIdentityUnavailable === undefined ? {} : { storeIdentityUnavailable }),
+    object,
+  };
 }
 
 export const postgresAdapter: ConnectorAdapter = createPostgresAdapter();

@@ -967,8 +967,42 @@ describe('resolvePostgresDatasetAddress (#1190 M10, credentialled by #1193)', ()
       addressArgs(dataset('table', { schema: 'public', table: 't' }), factory),
     );
     expect(address.storeIdentity).toBeNull();
+    // #1202 — the degradation leaves a trace: a fixed code, never the message.
+    expect(address.storeIdentityUnavailable).toBe('privilege');
     expect(address.object).toBe('public.t');
     expect(rec.ended).toBe(1);
+  });
+
+  it('records reason "error" for any other identity failure, and never the error text', async () => {
+    const { factory } = addressClient({
+      failOn: {
+        match: 'pg_control_system',
+        error: Object.assign(new Error('boom password=hunter2 host=10.0.0.9'), { code: 'XX000' }),
+      },
+    });
+    const address = await resolvePostgresDatasetAddress(
+      addressArgs(dataset('table', { schema: 'public', table: 't' }), factory),
+    );
+    expect(address.storeIdentity).toBeNull();
+    expect(address.storeIdentityUnavailable).toBe('error');
+    expect(JSON.stringify(address)).not.toContain('hunter2');
+    expect(JSON.stringify(address)).not.toContain('10.0.0.9');
+  });
+
+  it('records reason "error" when the identity row comes back empty', async () => {
+    const { factory } = addressClient({ identity: { sysid: null, dboid: null } });
+    const address = await resolvePostgresDatasetAddress(
+      addressArgs(dataset('table', { schema: 'public', table: 't' }), factory),
+    );
+    expect(address.storeIdentityUnavailable).toBe('error');
+  });
+
+  it('leaves the reason absent when the identity resolved', async () => {
+    const { factory } = addressClient();
+    const address = await resolvePostgresDatasetAddress(
+      addressArgs(dataset('table', { schema: 'public', table: 't' }), factory),
+    );
+    expect('storeIdentityUnavailable' in address).toBe(false);
   });
 
   it('degrades to a null object when to_regclass RAISES, rather than refusing', async () => {

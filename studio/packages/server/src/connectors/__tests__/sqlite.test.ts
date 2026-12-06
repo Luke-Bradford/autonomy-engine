@@ -816,7 +816,19 @@ describe('resolveDatasetAddress', () => {
       { kind: 'table', config: { table: 't' } },
     );
     expect(address.storeIdentity).toBeNull();
+    // #1202 — and the null is explained, with a fixed code (ENOENT is not a privilege).
+    expect(address.storeIdentityUnavailable).toBe('error');
     expect(address.object).toBe('main.t');
+  });
+
+  it('leaves storeIdentityUnavailable absent when the identity resolved (#1202)', async () => {
+    const root = tempRoot();
+    const path = seedDb(root, 1);
+    const address = await resolveAddress(
+      { roots: [root], path },
+      { kind: 'table', config: { table: 't' } },
+    );
+    expect('storeIdentityUnavailable' in address).toBe(false);
   });
 
   it('refuses a path outside the connection roots, permanently', async () => {

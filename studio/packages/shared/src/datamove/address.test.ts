@@ -90,6 +90,28 @@ describe('DatasetAddressSchema', () => {
     expect(DatasetAddressSchema.safeParse({ ...address(), store: '' }).success).toBe(false);
     expect(DatasetAddressSchema.safeParse({ ...address(), kind: 'nope' }).success).toBe(false);
   });
+
+  it('parses an old event with no storeIdentityUnavailable, and leaves it absent (#1202)', () => {
+    const parsed = DatasetAddressSchema.parse(address());
+    expect('storeIdentityUnavailable' in parsed).toBe(false);
+  });
+
+  it('accepts only the fixed reason codes (#1202)', () => {
+    for (const reason of ['privilege', 'error']) {
+      expect(
+        DatasetAddressSchema.parse({
+          ...address({ storeIdentity: null }),
+          storeIdentityUnavailable: reason,
+        }).storeIdentityUnavailable,
+      ).toBe(reason);
+    }
+    expect(
+      DatasetAddressSchema.safeParse({
+        ...address({ storeIdentity: null }),
+        storeIdentityUnavailable: 'permission denied for function pg_control_system',
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe('describeDatasetAddress', () => {
