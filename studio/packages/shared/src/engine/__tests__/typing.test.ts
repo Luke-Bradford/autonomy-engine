@@ -390,6 +390,8 @@ const RET_SAMPLES: Record<string, string> = {
   startOfMonth: "${startOfMonth('2026-01-02T03:04:05Z')}",
   dayOfWeek: "${dayOfWeek('2026-01-02T03:04:05Z')}",
   dayOfMonth: "${dayOfMonth('2026-01-02T03:04:05Z')}",
+  // E5b — bound to a dispatch stamp, supplied by the context below
+  utcNow: '${utcNow()}',
 };
 
 describe('the catalog’s declared `ret` is honest (E6 reads it)', () => {
@@ -409,6 +411,7 @@ describe('the catalog’s declared `ret` is honest (E6 reads it)', () => {
       trigger: {},
       variables: {},
       globals: {},
+      utcNow: '2026-03-05T10:00:00.000Z',
     });
     expect(
       matchesSig(value, spec.ret),

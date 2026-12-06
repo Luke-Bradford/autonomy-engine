@@ -761,6 +761,7 @@ function evalIn(env: Env): EvalIn {
     // A fresh child Env per element: `item` is rebound, never mutated, so a
     // nested array form shadows its parent and nothing leaks to a sibling arg.
     withItem: (e, item) => evalExpr(e, { ...env, item: { value: item }, inLambda: true }),
+    utcNow: () => env.ctx.utcNow,
   };
 }
 
@@ -1803,6 +1804,7 @@ export function validateRefs(
     const scope: ScanScope = {
       declared,
       variables,
+      utcNowOk: bindsUtcNow(node),
       ...g,
       guaranteed,
       settled,
@@ -5187,8 +5189,34 @@ function validateCallGraph(doc: CallGraphDoc, options: ValidateDocOptions): stri
   return errors;
 }
 
+/**
+ * #450 E5b — whether the reducer evaluates this node's `${}` through
+ * `prepDispatch` (which binds `utcNow()`): everything the engine does NOT
+ * evaluate itself. Mirrors `tryDispatchNode`'s control / variable / fail /
+ * filter / wait / webhook / call branches, which resolve through an unbound
+ * context and so refuse `utcNow()` at run time too.
+ */
+function bindsUtcNow(node: Node): boolean {
+  if (node.call !== undefined || isVariableWriterType(node.type)) return false;
+  return ![
+    IF_ACTIVITY_TYPE,
+    SWITCH_ACTIVITY_TYPE,
+    FAIL_ACTIVITY_TYPE,
+    FILTER_ACTIVITY_TYPE,
+    WAIT_ACTIVITY_TYPE,
+    WEBHOOK_ACTIVITY_TYPE,
+  ].includes(node.type);
+}
+
 interface ScanScope {
   declared: Map<string, Param>;
+  /**
+   * #450 E5b — `true` only where the reducer binds `utcNow()`: a connector-
+   * dispatched activity's config. Everywhere else (control, variable, wait,
+   * call, trigger binding, tool expression) it is refused at save, matching the
+   * run-time refusal that an unbound `ctx.utcNow` raises.
+   */
+  utcNowOk?: boolean;
   /**
    * #844 V2 — the declared pipeline variables, for `${vars.<name>}`. REQUIRED,
    * like `settled`: an omitted map would read as "none declared" and silently
@@ -5780,6 +5808,12 @@ function checkExprStatic(
       errors.push(
         `${where}: function '${expr.name}' arity: expected ${arityText(min, max)}, ` +
           `got ${expr.args.length}`,
+      );
+    }
+    if (expr.name === 'utcNow' && scope.utcNowOk !== true) {
+      errors.push(
+        `${where}: utcNow() is only available in an activity's configuration — ` +
+          'use ${run.startedAt} in a condition, variable, call or trigger expression',
       );
     }
     const lambdas = spec.lambdaArgs ?? [];

@@ -1575,7 +1575,7 @@ export function createEngine(doc: EngineDoc): Engine {
    * `startedAt` comes from the `run.started` FACT, so it is stable across the
    * whole run and identical on replay (`null` for a pre-E3 log).
    */
-  function buildCtx(state: RunState): SubstitutionContext {
+  function buildCtx(state: RunState & { utcNow?: string | null }): SubstitutionContext {
     const nodeStatuses: Record<string, NodeRunState['status']> = {};
     for (const [id, ns] of Object.entries(state.nodes)) nodeStatuses[id] = ns.status;
     // The CLOSED `${trigger.*}` field set (#5 S12), flattened from the durable
@@ -1602,6 +1602,7 @@ export function createEngine(doc: EngineDoc): Engine {
       trigger,
       variables: state.variables,
       globals: state.globals,
+      ...(state.utcNow !== undefined ? { utcNow: state.utcNow } : {}),
     };
   }
 
@@ -1891,7 +1892,14 @@ export function createEngine(doc: EngineDoc): Engine {
    * `scopedEvalState` overlay).
    */
   function prepDispatch(state: RunState, node: Node, sid: string = node.id): PreparedDispatch {
-    const es = scopedEvalState(state, sid);
+    // #450 E5b — `utcNow()` is bound HERE and nowhere else: the node's first
+    // dispatch stamp (`dispatchStamp`, kept across retries), or the triggering
+    // event's on a first dispatch. Every other `buildCtx` caller (control,
+    // trigger, call, variable, wait) leaves it unbound, so it is refused there.
+    const es = {
+      ...scopedEvalState(state, sid),
+      utcNow: state.nodes[sid]?.dispatchStamp ?? state.lastEventAt,
+    };
     const item = foreachItemOf(state, sid);
     // #1567 OR36 A2 — the resolutions below record their `${}` fields here.
     const into: ExpressionTrace = {};
@@ -2441,6 +2449,10 @@ export function createEngine(doc: EngineDoc): Engine {
       status: 'ready',
       attempts: ns.attempts + 1,
       currentAttemptId: attemptId,
+      // #450 E5b — fix the stamp at FIRST dispatch; a retry keeps it.
+      ...(ns.dispatchStamp === undefined && state.lastEventAt !== null
+        ? { dispatchStamp: state.lastEventAt }
+        : {}),
     });
     commands.push(dispatchNodeCommand(sid, attemptId, prepared));
     return { state: next, changed: true };
@@ -3512,6 +3524,7 @@ export function createEngine(doc: EngineDoc): Engine {
         retries: 0,
       };
       delete reset.skipReason;
+      delete reset.dispatchStamp; // #450 E5b — each round stamps its own first dispatch
       delete reset.inactive; // #1600 C0c — the same rule as the skip's reason
       // #1600 C8d — each round gets its own Wait until deadline. Settling already
       // drops the record; this covers a node abandoned while parked.
@@ -4045,6 +4058,9 @@ export function createEngine(doc: EngineDoc): Engine {
       // appended before E3 carried the stamp) folds to `null`, so replay of an
       // old run stays deterministic instead of throwing.
       startedAt: event.startedAt ?? null,
+      // #450 E5b — the stamp `utcNow()` binds for a root node; a log appended
+      // before `at` existed falls back to the run's own start fact.
+      lastEventAt: event.at ?? event.startedAt ?? null,
       params: { ...event.params },
       status: 'running',
       // #5 S3 — a freshly-started run is `running`, never parked; stated
@@ -5793,7 +5809,22 @@ export function createEngine(doc: EngineDoc): Engine {
     return settle(next, diagnostics);
   }
 
+  /**
+   * #450 E5b — fold an event. The event's driver-stamped `at` is folded into
+   * `lastEventAt` BEFORE the transition, so a dispatch this very fold emits
+   * binds the stamp of the event that triggered it (`utcNow()`). Pure: the
+   * stamp is a logged fact, never a clock read. `run.started` rebuilds the
+   * state from scratch and stamps itself (`onRunStarted`).
+   */
   function reduce(state: RunState, event: EngineEvent): ReduceResult {
+    const stamped =
+      event.at === undefined || event.type === 'run.started' || event.at === state.lastEventAt
+        ? state
+        : { ...state, lastEventAt: event.at };
+    return foldEvent(stamped, event);
+  }
+
+  function foldEvent(state: RunState, event: EngineEvent): ReduceResult {
     const diagnostics: string[] = [];
 
     if (event.type === 'run.started') return onRunStarted(state, event, diagnostics);
@@ -6057,6 +6088,7 @@ export function createEngine(doc: EngineDoc): Engine {
       runId: '',
       pipelineVersionId: '',
       startedAt: null,
+      lastEventAt: null,
       params: {},
       status: 'pending',
       waitingReason: null,

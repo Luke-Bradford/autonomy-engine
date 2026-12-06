@@ -84,6 +84,17 @@ code, no regex `eval`, no host functions. (Data-flow/mapping functions are out o
 
 ## Time & other dispatch-stamped values (replay-safe)
 
+> **E5b SHIPPED (#450, Option G).** Every engine event carries an optional driver-stamped `at`
+> (payload, like `run.started.startedAt`; absent on old rows, which fold to `null`). `reduce` folds it
+> to `RunState.lastEventAt`; a node's first dispatch fixes `NodeRunState.dispatchStamp` from it, and
+> `utcNow()` returns that — the stamp of the event that TRIGGERED the dispatch (the predecessor's
+> `node.succeeded`, `run.started`, `run.resumed`…), one fold before the dispatch, not a stamp on
+> `node.dispatched` itself. Fixed across retries (a retry reuses the first attempt's stamp) and
+> identical on replay; reset when a loop round resets the node. Bound ONLY in a connector-dispatched
+> activity's config (`prepDispatch`); control, variable, wait, call and trigger-binding expressions
+> refuse it at save and at run, so the prohibition is now a choice, not a hole. The amendment below
+> records the design as it stood at E5a.
+>
 > **AMENDED 2026-07-15 (E5a) — the dispatch stamp described below DOES NOT EXIST, and `utcNow()` is
 > NOT shipped.** `node.dispatched` carries `runId/nodeId/attemptId/idempotent` and **no timestamp
 > field** (`engine/types.ts`), and the reducer resolves node config in `prepInput` at the
@@ -291,9 +302,8 @@ Parser, eval, interpolation, and injection-inertness all held. The gaps are in T
 - **Deviations from the v1 catalog list, recorded (E5a) — three date fns are ABSENT**, each because
   it fails a NON-NEGOTIABLE, not because it was forgotten. Pinned by test in `functions.test.ts`, so
   re-adding one is a deliberate act with a decision behind it:
-  - **`utcNow`** → E5b / **#450**. The architecture cannot bind it yet (see the E5 row above). The
-    author-facing substitute is `${run.startedAt}` — which is already what the Round-2 rule above
-    directs authors to in exactly the places `utcNow()` is prohibited.
+  - ~~**`utcNow`**~~ → SHIPPED at E5b / **#450** (see the §Time note). `${run.startedAt}` stays the
+    run-stable substitute in the places `utcNow()` is refused.
   - **`ticks`** → SCOPED OUT. 100ns units since 0001-01-01 is ~6.4e17 today, far above
     `Number.MAX_SAFE_INTEGER` (~9.0e15). The trap is that it would **pass** the `number` signature
     (`Number.isFinite` holds) and then be silently WRONG below the second: `sub(ticks(b), ticks(a))`

@@ -556,6 +556,7 @@ describe('RS5 — reseedFrontier never copies a secure node', () => {
       runId: 'R1',
       pipelineVersionId: 'pv1',
       startedAt: null,
+      lastEventAt: null,
       params: {},
       status: 'failure',
       waitingReason: null,

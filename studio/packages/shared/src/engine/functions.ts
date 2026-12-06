@@ -30,8 +30,7 @@ import { SubstituteError } from './types.js';
 // access, no entropy — `guid`/`rand` are deliberately absent (spec #6 Round-2:
 // they have no logged fact to bind to, so they would break replay). The date
 // fns (E5a) hold that line by taking an EXPLICIT timestamp and working in UTC;
-// `utcNow()` is NOT here, because binding it to a `node.dispatched` stamp needs
-// a dispatch-handshake change (E5b) — see the catalog's date section.
+// `utcNow()` (E5b) reads a driver-stamped fact the run log carries, never a clock.
 // ---------------------------------------------------------------------------
 
 /**
@@ -119,6 +118,12 @@ export interface EvalIn {
   soft: (expr: Expr) => { ok: true; value: unknown } | { ok: false };
   /** Re-evaluate a LAMBDA arg's AST once per element, with `item` bound to it. */
   withItem: (expr: Expr, item: unknown) => unknown;
+  /**
+   * #450 E5b — the node's first-dispatch stamp, or `undefined` where none is
+   * bound (control / trigger / call expressions), where `utcNow()` is refused.
+   * `null` is a log that carries no stamp.
+   */
+  utcNow: () => string | null | undefined;
 }
 
 interface FnSpecBase {
@@ -1198,15 +1203,12 @@ export const FUNCTIONS: Readonly<Record<string, FnSpec>> = Object.freeze({
   // timezone, no tzdata — so the family is pure and replay-identical.
   // `${run.startedAt}` (E3) is the run-stable source.
   //
-  // THREE fns from spec #6's line-75 list are deliberately ABSENT, each because
+  // TWO fns from spec #6's line-75 list are deliberately ABSENT, each because
   // it fails a non-negotiable rather than because it was forgotten (recorded as
   // deviations in the spec, per the precedent E4 set for `slug`/`default`):
   //
-  //   - `utcNow()` — E5b. It must bind the driver-stamped `node.dispatched`
-  //     time, but the reducer resolves node config in `prepInput` at the
-  //     `pending→ready` transition, BEFORE any dispatch stamp exists (and
-  //     `node.dispatched` carries no timestamp field at all). Binding it needs a
-  //     change to the dispatch handshake, which is crash-safety-critical.
+  //   - `utcNow()` is NOT absent any more: E5b ships it below, bound to the
+  //     logged `at` stamp of the event that triggered the node's first dispatch.
   //   - `ticks()` — 100ns units since 0001-01-01 is ~6.4e17 today, far above
   //     `Number.MAX_SAFE_INTEGER`. It would PASS the `number` signature and then
   //     be silently wrong below the second (`sub(ticks(b), ticks(a))` over a 1ms
@@ -1295,6 +1297,26 @@ export const FUNCTIONS: Readonly<Record<string, FnSpec>> = Object.freeze({
     minArgs: 1,
     ret: 'number',
     impl: (a) => new Date(parseTs('dayOfWeek', a[0], 'argument 1')).getUTCDay(),
+  },
+  // #450 E5b — the ONLY zero-arg clock-shaped fn, and not a clock: it returns the
+  // stamp the driver logged on the event that triggered this node's FIRST
+  // dispatch (`NodeRunState.dispatchStamp`), so it is fixed across a retry and
+  // identical on replay. Bound ONLY in a connector-dispatched config.
+  utcNow: {
+    call: 'special',
+    args: [],
+    minArgs: 0,
+    ret: 'string',
+    run: (_args, ev) => {
+      const at = ev.utcNow();
+      if (at === undefined) {
+        throw new Error(
+          "utcNow() is only available in an activity's configuration — use ${run.startedAt} in a condition, variable, call or trigger expression",
+        );
+      }
+      if (at === null) throw new Error('utcNow() has no dispatch stamp in this run log');
+      return at;
+    },
   },
   dayOfMonth: {
     call: 'eager',
