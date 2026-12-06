@@ -55,6 +55,8 @@ const version = {
   sourceBranch: null,
   sourceFilePath: null,
   sourceBlobSha: null,
+  authorId: null,
+  changeNote: null,
 };
 
 /** #1410 OR19 — a version as `GET .../versions` lists it: no doc, its counts. */
@@ -71,6 +73,8 @@ function summaryOf<
     | 'edges'
     | 'containers'
     | 'outputs'
+    | 'authorId'
+    | 'changeNote'
   >,
 >(v: V) {
   return {
@@ -84,6 +88,8 @@ function summaryOf<
     edgeCount: v.edges.length,
     containerCount: v.containers.length,
     outputCount: v.outputs.length,
+    authorId: v.authorId,
+    changeNote: v.changeNote,
   };
 }
 

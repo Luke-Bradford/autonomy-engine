@@ -76,12 +76,11 @@ describe('toVersionBody', () => {
     expect(body.description).toBe('Nightly load');
     expect(body.annotations).toEqual(annotations);
 
-    // CLASS coverage. `catalogVersion` is the ONLY field `toVersionBody` omits
-    // on purpose — the server re-stamps the current catalog on save (asserted by
-    // the 'omits catalogVersion' test below). `pipelineId` is already absent from
-    // `PipelineVersionWriteSchema`. Any OTHER schema field missing from the body
-    // is the #485 defect.
-    const DELIBERATELY_OMITTED = ['catalogVersion'];
+    // CLASS coverage. `catalogVersion` is server-stamped, and `changeNote` is
+    // a save-request audit fact rather than canvas content. `pipelineId` is
+    // already absent from `PipelineVersionWriteSchema`. Any OTHER schema field
+    // missing from the body is the #485 defect.
+    const DELIBERATELY_OMITTED = ['catalogVersion', 'changeNote'];
     const carried = new Set(Object.keys(body));
     const missing = Object.keys(PipelineVersionWriteSchema.shape).filter(
       (key) => !DELIBERATELY_OMITTED.includes(key) && !carried.has(key),

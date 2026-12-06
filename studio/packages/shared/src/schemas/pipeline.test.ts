@@ -559,6 +559,8 @@ const pipelineVersion = {
   sourceBranch: null,
   sourceFilePath: null,
   sourceBlobSha: null,
+  authorId: null,
+  changeNote: null,
 };
 
 describe('PipelineVersionSchema', () => {

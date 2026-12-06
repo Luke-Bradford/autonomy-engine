@@ -119,6 +119,11 @@ const VERSION_VOLATILE = [
   'sourceBranch',
   'sourceFilePath',
   'sourceBlobSha',
+  // F10 audit facts belong to the local interactive save, never the portable
+  // authoring document. Stored rows have them while exports intentionally do
+  // not, so both content forms must exclude them.
+  'authorId',
+  'changeNote',
 ] as const;
 
 /**

@@ -1637,8 +1637,10 @@ export type PipelineVersionSummary = z.infer<typeof PipelineVersionSummarySchema
  */
 export const PipelineVersionHistoryItemSchema = PipelineVersionSummarySchema.extend({
   resourceId: z.string().min(1),
-  authorId: z.string().min(1).nullable(),
-  changeNote: z.string().max(500).nullable(),
+  // Existing API fixtures and versions minted before F10 have no audit fields.
+  // Defaulting them at the read boundary keeps that absence truthfully null.
+  authorId: z.string().min(1).nullable().default(null),
+  changeNote: z.string().max(500).nullable().default(null),
   nodeCount: z.number().int().nonnegative(),
   edgeCount: z.number().int().nonnegative(),
   containerCount: z.number().int().nonnegative(),

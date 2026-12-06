@@ -684,6 +684,10 @@ export const SERVER_SUPPLIED_WRITE_KEYS: ReadonlySet<string> = new Set([
   'sourceBranch',
   'sourceFilePath',
   'sourceBlobSha',
+  // F10 local audit facts: a git/import mint has no authenticated principal
+  // or operator note, so apply supplies their null values.
+  'authorId',
+  'changeNote',
   // Input-side.
   'ownerId',
   'secretRef',
