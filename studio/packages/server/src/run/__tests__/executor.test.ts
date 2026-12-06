@@ -52,6 +52,7 @@ import { DatasetIoError } from '../../connectors/dataset-io-error.js';
 import {
   createExecutor,
   INLINE_ROWS_ADDRESS_STORE,
+  MAX_ADAPTER_RESPONSE_BYTES,
   PREFLIGHT_STORE_CONCURRENCY,
 } from '../executor.js';
 import { loopbackCallbackWarning } from '../../webhooks/external-wait-token.js';
@@ -4143,6 +4144,49 @@ describe('createExecutor — config-sink secrets: dispatch resolution + redactio
     expect(ok?.outputs).toEqual({ echoed: { nested: '***' } });
     // Belt-and-braces: the plaintext appears NOWHERE in the durable log.
     expect(JSON.stringify(events)).not.toContain(PLAINTEXT);
+  });
+
+  it('refuses an over-cap adapter response before it reaches the redaction walker', async () => {
+    const db = freshDb().db;
+    const PLAINTEXT = 'sk-over-cap-value';
+    await seedNamedSecret(db, 'over-cap', PLAINTEXT);
+    const connId = await seedConnection(db, 'http', {}, null);
+    const { doc, run, runId } = seedMarkerRun(db, markerNode('over-cap', connId));
+    const adapters = fakeHttpAdapter(async function* (): AsyncIterable<ActivityEvent> {
+      yield {
+        type: 'succeeded',
+        outputs: { body: `${PLAINTEXT}${'x'.repeat(MAX_ADAPTER_RESPONSE_BYTES)}` },
+      };
+    });
+
+    const state = await startRun(depsForDoc(db, doc, { adapters }), run);
+
+    expect(state.status).toBe('failure');
+    const events = loadEngineEvents(db, runId);
+    expect(events.find((e) => e.type === 'node.succeeded')).toBeUndefined();
+    expect(events.find((e) => e.type === 'node.failed')).toMatchObject({
+      kind: 'permanent',
+      error: `adapter response exceeds the ${String(MAX_ADAPTER_RESPONSE_BYTES)}-byte limit`,
+    });
+    expect(JSON.stringify(events)).not.toContain(PLAINTEXT);
+  });
+
+  it('keeps an under-cap adapter response unchanged before redaction', async () => {
+    const db = freshDb().db;
+    const PLAINTEXT = 'sk-under-cap-value';
+    await seedNamedSecret(db, 'under-cap', PLAINTEXT);
+    const connId = await seedConnection(db, 'http', {}, null);
+    const { doc, run, runId } = seedMarkerRun(db, markerNode('under-cap', connId));
+    const adapters = fakeHttpAdapter(async function* (): AsyncIterable<ActivityEvent> {
+      yield { type: 'succeeded', outputs: { body: `safe ${PLAINTEXT}` } };
+    });
+
+    const state = await startRun(depsForDoc(db, doc, { adapters }), run);
+
+    expect(state.status).toBe('success');
+    expect(loadEngineEvents(db, runId).find((e) => e.type === 'node.succeeded')).toMatchObject({
+      outputs: { body: 'safe ***' },
+    });
   });
 
   it('redacts a resolved plaintext an adapter echoes into a node.failed error message', async () => {

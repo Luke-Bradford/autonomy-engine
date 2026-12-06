@@ -4,6 +4,7 @@ import pLimit from 'p-limit';
 import type { z } from 'zod';
 import {
   AGENT_CLI_CONNECTION_KIND,
+  DEFAULT_MAX_OUTPUT_BYTES,
   DEFAULT_WORKSPACE_SETTINGS,
   catalog as sharedCatalog,
   boundedJson,
@@ -92,6 +93,33 @@ import type {
 } from '../connectors/types.js';
 import type { DocResolver, Executor, ExecutorCommand } from './driver.js';
 import type { ChildRuns } from './child.js';
+
+/**
+ * The largest JSON response an adapter may hand to the executor. This boundary
+ * runs before emit-time redaction: once a value reaches that walker, a hostile
+ * proxy can make own-key enumeration expensive before its breadth ceiling sees
+ * the count. Ten MiB matches the existing supervised-process output budget and
+ * is well above ordinary structured activity results.
+ */
+export const MAX_ADAPTER_RESPONSE_BYTES = DEFAULT_MAX_OUTPUT_BYTES;
+
+/** Refuse an adapter value that cannot safely enter the redaction/persistence path. */
+function assertAdapterResponseWithinLimit(value: unknown): void {
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    throw new Error('adapter response could not be measured against the byte limit');
+  }
+  if (serialized === undefined) {
+    throw new Error('adapter response could not be measured against the byte limit');
+  }
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_ADAPTER_RESPONSE_BYTES) {
+    throw new Error(
+      `adapter response exceeds the ${String(MAX_ADAPTER_RESPONSE_BYTES)}-byte limit`,
+    );
+  }
+}
 
 /** #1600 OR41 C11c — a Web node set to *Wait for callback*. */
 function isCallbackWait(ctx: ActivityContext): boolean {
@@ -1426,6 +1454,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       let tokens: LlmTokenProgress = { responses: 0, inputTokens: 0, outputTokens: 0 };
       for await (const ev of adapter.runActivity(ctx, secret, secretFields, sinkSecret)) {
         if (ev.type === 'output') {
+          assertAdapterResponseWithinLimit(ev.value);
           emit({ type: 'node.output', runId, nodeId, name: ev.name, value: ev.value });
         } else if (ev.type === 'metered') {
           emit(meteredEvent(ev.usage));
@@ -1531,6 +1560,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             reason: ev.reason,
           });
         } else if (ev.type === 'succeeded') {
+          assertAdapterResponseWithinLimit(ev.outputs);
           // #750 — a non-fatal ADVISORY, ordered BEFORE the terminal exactly like
           // `activity.toolCalled`, and folded inert by the reducer. Read from the
           // adapter's RAW outputs (`withTranscript` only ever ADDS a `messages`
@@ -1558,6 +1588,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
           });
           return;
         } else if (ev.type === 'awaitCallback') {
+          assertAdapterResponseWithinLimit(ev.outputs);
           // #1600 OR41 C11c — the request succeeded; the engine parks the node
           // until its callback (`node.awaitingCallback`). Like `succeeded`, an
           // outcome the adapter reached stands even after the deadline fired.
