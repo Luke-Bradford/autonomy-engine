@@ -101,6 +101,8 @@ describe('the shell announcer (#1249)', () => {
         params: version.params,
         createdAt: version.createdAt,
         resourceId: version.resourceId,
+        authorId: null,
+        changeNote: null,
         nodeCount: 0,
         edgeCount: 0,
         containerCount: 0,

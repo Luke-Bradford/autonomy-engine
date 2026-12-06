@@ -57,6 +57,8 @@ describe('GET /api/pipelines/:id/versions — paged summaries (#1410 OR19)', () 
           version: 1,
           params: v1.params,
           createdAt: v1.createdAt,
+          authorId: null,
+          changeNote: null,
           nodeCount: 2,
           edgeCount: 0,
           containerCount: 0,

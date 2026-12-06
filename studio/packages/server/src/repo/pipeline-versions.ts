@@ -75,6 +75,9 @@ export class InvalidPipelineDocError extends Error {
  * this transaction.
  */
 export interface CreatePipelineVersionOptions extends CreateResourceOptions {
+  /** F10: audit facts supplied only by the authenticated interactive-save route. */
+  authorId?: string | null;
+  changeNote?: string | null;
   /**
    * #1395 OR4 — mint a DEBUG version (the editor's unsaved draft). It numbers in
    * its own sequence, never appears in a listing or as the head, and is deletable
@@ -183,6 +186,8 @@ export function createPipelineVersion(
       sourceBranch: opts?.sourceBranch ?? null,
       sourceFilePath: opts?.sourceFilePath ?? null,
       sourceBlobSha: opts?.sourceBlobSha ?? null,
+      authorId: opts?.authorId ?? null,
+      changeNote: opts?.changeNote ?? null,
     };
     tx.insert(pipelineVersions)
       .values({ ...row, globalReads: JSON.stringify(globalReads), debug })

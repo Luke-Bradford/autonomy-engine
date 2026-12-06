@@ -39,6 +39,8 @@ export function insertLegacyVersion(db: Db, input: NewPipelineVersion): Pipeline
     sourceBranch: null,
     sourceFilePath: null,
     sourceBlobSha: null,
+    authorId: null,
+    changeNote: null,
   };
   db.insert(pipelineVersions)
     .values({ ...row, globalReads: JSON.stringify([]), debug: false })

@@ -95,6 +95,8 @@ export function listPipelineVersionHistoryPage(
       version: pipelineVersions.version,
       params: pipelineVersions.params,
       createdAt: pipelineVersions.createdAt,
+      authorId: pipelineVersions.authorId,
+      changeNote: pipelineVersions.changeNote,
       nodeCount: sql<number>`json_array_length(${pipelineVersions.nodes})`,
       edgeCount: sql<number>`json_array_length(${pipelineVersions.edges})`,
       containerCount: sql<number>`json_array_length(${pipelineVersions.containers})`,

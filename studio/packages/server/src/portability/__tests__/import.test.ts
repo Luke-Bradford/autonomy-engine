@@ -830,9 +830,9 @@ describe('importEnvelope: pipeline', () => {
     // `resourceId` (#3 G1) is deliberately NOT preserved by PORTABLE import —
     // portable semantics mint a fresh identity (that IS the copy contract; the
     // workspace-git import #3 G4/G5 is the mode that preserves it). The #3 G6b
-    // git-provenance fields are LOCAL derived state, stripped on export
-    // (`PipelineVersionExportSchema`) and never round-tripped — so they are not
-    // preserved by any import path.
+    // git-provenance and F10 audit fields are LOCAL derived state, stripped on
+    // export (`PipelineVersionExportSchema`) and never round-tripped — so they
+    // are not preserved by any import path.
     const NOT_PRESERVED = [
       'id',
       'resourceId',
@@ -843,6 +843,8 @@ describe('importEnvelope: pipeline', () => {
       'sourceBranch',
       'sourceFilePath',
       'sourceBlobSha',
+      'authorId',
+      'changeNote',
     ];
     const preserved = Object.keys(PipelineVersionSchema.shape).filter(
       (key) => !NOT_PRESERVED.includes(key),

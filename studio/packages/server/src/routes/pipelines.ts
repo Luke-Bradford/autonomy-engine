@@ -488,7 +488,9 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
         'pipeline',
         request.params.id,
       );
-      const { basedOnVersionId, ...doc } = CreatePipelineVersionBodySchema.parse(request.body);
+      const { basedOnVersionId, changeNote, ...doc } = CreatePipelineVersionBodySchema.parse(
+        request.body,
+      );
       /* #907 — an archived pipeline refuses new versions, as publish already
          does on the same resource. Archive is a "stop editing this", not
          merely a "stop running this": it drops the pipeline off the default
@@ -552,7 +554,14 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
               : `stale save for pipeline "${pipeline.id}": it is now at v${String(head.version)}, which is not the version this save was based on — reload or save again from v${String(head.version)}`,
           );
         }
-        return createPipelineVersion(db, { ...doc, pipelineId: pipeline.id });
+        return createPipelineVersion(
+          db,
+          { ...doc, pipelineId: pipeline.id },
+          {
+            authorId: request.principal.id,
+            changeNote,
+          },
+        );
       });
       reply.status(201).send(created);
     },

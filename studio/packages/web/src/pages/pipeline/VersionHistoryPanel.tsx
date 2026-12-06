@@ -233,6 +233,8 @@ function VersionList({
                 <When ms={e.createdAt} />
               </span>
               <span className="version-history-shape">{shapeSummary(e)}</span>
+              {e.authorId !== null && <span>Author: {e.authorId}</span>}
+              {e.changeNote !== null && <span>Note: {e.changeNote}</span>}
             </button>
             {/* A sibling of the row, never inside it: a button cannot hold a button. */}
             <RowMoreMenu

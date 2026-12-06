@@ -78,6 +78,8 @@ function mount(param?: string) {
       params: version.params,
       createdAt: version.createdAt,
       resourceId: version.resourceId,
+      authorId: null,
+      changeNote: null,
       nodeCount: version.nodes.length,
       edgeCount: 0,
       containerCount: 0,
