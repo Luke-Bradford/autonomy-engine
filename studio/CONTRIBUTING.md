@@ -4,9 +4,9 @@ Thanks for your interest in improving Autonomy Studio. This guide covers the
 development setup, the local checks that gate every change, and the pull-request
 conventions the project follows.
 
-> Scope: this guide is for the `studio/` re-platform only. The bash/python
-> autonomy **engine** at the repository root is a separate, older prototype with
-> its own conventions — the two share no code, dependencies, or tooling.
+> Scope: this guide is for `studio/`, the repository's front door. The older
+> bash/python autonomy **engine**, set aside under `engine/` (kept, not deleted),
+> has its own conventions — the two share no code, dependencies, or tooling.
 
 ## Development setup
 

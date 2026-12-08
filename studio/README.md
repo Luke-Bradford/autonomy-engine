@@ -10,9 +10,11 @@ TypeScript end to end: a React + React Flow authoring UI, a Fastify API, and a
 Drizzle + SQLite store, in a pnpm workspace. MIT-licensed, with a
 permissive-only dependency tree enforced by `pnpm run audit:licenses`.
 
-> This is the `studio/` re-platform. The bash/python autonomy **engine** at the
-> repository root is a separate, older prototype with its own README — the two
-> do not share code or configuration.
+> Studio is this repository's front door: new work starts here. The older
+> bash/python autonomy **engine** has been set aside under [`engine/`](../engine/).
+> It is kept, not deleted, and still runs (`engine/start` from the repository
+> root; the repository's [README](../README.md) documents it). The two do not
+> share code or configuration.
 
 ## Self-host with Docker (recommended)
 
