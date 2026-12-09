@@ -15,6 +15,17 @@ import type { Db } from '../repo/types.js';
 import type { RunEventBus } from './event-bus.js';
 
 /**
+ * #450 E5b — give an event its driver-stamped `at` (ISO-8601 UTC) unless it
+ * already carries one. The reducer is clock-free, so this is the ONE place the
+ * time is read: at the append choke point, before the fold. A caller that folds
+ * BEFORE it appends (`reconcile.ts`) must stamp first, so the live fold and the
+ * log it replays from see the same stamp.
+ */
+export function stampEvent<E extends EngineEvent>(event: E, now: () => Date = () => new Date()): E {
+  return event.at === undefined ? { ...event, at: now().toISOString() } : event;
+}
+
+/**
  * The bridge between the engine's typed `EngineEvent` union and the generic
  * `run_events` envelope (P1a: `{ runId, type, payload }`, `seq`/`ts`/`id`
  * server-assigned). The engine (in `@autonomy-studio/shared`) is I/O-free and
@@ -54,7 +65,7 @@ export function appendEngineEvent(
   // Re-validate on the way in too: a driver/reconciler bug that hands us a
   // malformed event fails HERE (before it is durably appended) rather than
   // silently corrupting a run's log to be discovered only on replay.
-  const parsed = EngineEventSchema.parse(event);
+  const parsed = EngineEventSchema.parse(stampEvent(event));
   const record = appendRunEvent(db, { runId: parsed.runId, type: parsed.type, payload: parsed });
   // Publish AFTER the durable append: a subscriber must never see an event that
   // is not yet in the log. `publish` is synchronous and never throws (it

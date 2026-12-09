@@ -661,7 +661,17 @@ describe('where a delimited dataset physically is', () => {
     // it, with a message about the store. Minting a `permanent` here would
     // report an address problem for a store problem.
     const address = await resolve(join(root, 'not-here.csv'));
-    expect(address).toMatchObject({ store: join(root, 'not-here.csv'), storeIdentity: null });
+    expect(address).toMatchObject({
+      store: join(root, 'not-here.csv'),
+      storeIdentity: null,
+      // #1202 — the null leaves a trace, as a fixed code and never the errno text.
+      storeIdentityUnavailable: 'error',
+    });
+  });
+
+  it('#1202 — leaves storeIdentityUnavailable absent when the file is identified', async () => {
+    const path = await seed('b.csv', 'id\n1\n');
+    expect('storeIdentityUnavailable' in (await resolve(path))).toBe(false);
   });
 
   it('#1743 — a file in a folder that does not exist yet has an address, unidentified', async () => {
@@ -672,6 +682,7 @@ describe('where a delimited dataset physically is', () => {
       kind: 'fs',
       store: where,
       storeIdentity: null,
+      storeIdentityUnavailable: 'error',
       object: where,
     });
   });
@@ -782,5 +793,78 @@ describe('gzip (#1405)', () => {
     const err = await refusalOf(() => rowsOf(read(path, { compression: 'gzip' })));
     expect(err.kind).toBe('permanent');
     expect(err.message).toContain('not a whole gzip file');
+  });
+});
+
+describe('#1404 OR13 S2 — a wildcard file name reads every matching file', () => {
+  async function seedIn(folder: string, files: Record<string, string>): Promise<void> {
+    await mkdir(join(root, folder), { recursive: true });
+    for (const [name, body] of Object.entries(files)) {
+      await writeFile(join(root, folder, name), body);
+    }
+  }
+
+  it('reads the matching files in name order as one source, and nothing else', async () => {
+    await seedIn('in/2026', {
+      'b.csv': 'id,name\n3,cy\n',
+      'a.csv': 'id,name\n1,ada\n2,bo\n',
+      'c.txt': 'id,name\n9,not me\n',
+    });
+    await seedIn('in/2026/sub', { 'd.csv': 'id,name\n8,nor me\n' });
+    const rows = await rowsOf(read('in/2026/*.csv'));
+    expect(rows.map((r) => r['id'])).toEqual(['1', '2', '3']);
+  });
+
+  it('takes the columns from the first matching file', async () => {
+    await seedIn('in', { 'x1.csv': 'id,name\n1,a\n', 'x2.csv': 'id,name\n2,b\n' });
+    expect(await describeDelimitedDatasetColumns(read('in/x?.csv'))).toEqual(['id', 'name']);
+  });
+
+  it('refuses a match with columns that differ from the first file’s, naming both', async () => {
+    await seedIn('in', { 'a.csv': 'id,name\n1,a\n', 'b.csv': 'id,title\n2,b\n' });
+    const err = await refusalOf(() => rowsOf(read('in/*.csv')));
+    expect(err.kind).toBe('permanent');
+    expect(err.message).toContain('b.csv');
+    expect(err.message).toContain('a.csv');
+  });
+
+  it('refuses when no file matches, rather than reading zero rows', async () => {
+    await seedIn('in', { 'a.txt': 'id\n1\n' });
+    const err = await refusalOf(() => rowsOf(read('in/*.csv')));
+    expect(err.kind).toBe('permanent');
+    expect(err.message).toContain("no file matches '*.csv'");
+  });
+
+  it('refuses a wildcard in a folder name, before it lists anything', async () => {
+    await seedIn('in/2026', { 'a.csv': 'id\n1\n' });
+    const err = await refusalOf(() => rowsOf(read('in/*/a.csv')));
+    expect(err.kind).toBe('permanent');
+    expect(err.message).toContain('only the file name may hold a wildcard');
+  });
+
+  it('refuses a folder with more entries than the connection lists', async () => {
+    await seedIn('in', { 'a.csv': 'id\n1\n', 'b.csv': 'id\n2\n', 'c.csv': 'id\n3\n' });
+    const err = await refusalOf(() =>
+      rowsOf(read('in/*.csv', {}, { connectionConfig: { roots: [root], maxEntries: 2 } })),
+    );
+    expect(err.kind).toBe('permanent');
+    expect(err.message).toContain('2-entry list limit');
+  });
+
+  it('does not follow a symlink that matches', async () => {
+    await seedIn('in', { 'a.csv': 'id\n1\n' });
+    const target = join(outside, 'secret.csv');
+    await writeFile(target, 'id\n666\n');
+    await symlink(target, join(root, 'in', 'b.csv'));
+    const rows = await rowsOf(read('in/*.csv'));
+    expect(rows.map((r) => r['id'])).toEqual(['1']);
+  });
+
+  it('reads gzip matches, each inflated on its own', async () => {
+    await mkdir(join(root, 'gz'));
+    await writeFile(join(root, 'gz', 'a.csv.gz'), gzipSync('id\n1\n'));
+    await writeFile(join(root, 'gz', 'b.csv.gz'), gzipSync('id\n2\n'));
+    const rows = await rowsOf(read('gz/*.csv.gz', { compression: 'gzip' }));
+    expect(rows.map((r) => r['id'])).toEqual(['1', '2']);
   });
 });

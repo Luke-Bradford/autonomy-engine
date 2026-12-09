@@ -3,6 +3,7 @@ import {
   ConnectionPublicSchema,
   GlobalParamCreateBodySchema,
   ImportError,
+  STORAGE_EVENT_CONNECTION_KINDS,
   capIssueList,
   globalParamResourceId,
   TriggerPublicSchema,
@@ -11,6 +12,7 @@ import {
   parseBundle,
   windowBindingErrors,
   type Connection,
+  type ConnectionKind,
   type ExportEnvelope,
   type ImportAttentionItem,
   type ImportBundleResult,
@@ -18,6 +20,7 @@ import {
   type NewPipelineVersion,
   type Node,
   type NodeExport,
+  type StorageEventConfig,
 } from '@autonomy-studio/shared';
 import {
   createConnection,
@@ -278,6 +281,24 @@ function importConnectionEnvelope(
   return { kind: 'connection', connection: ConnectionPublicSchema.parse(created), attention };
 }
 
+/** #1408 OR17 — an imported trigger's storage watch, its connection resolved
+ * from the exported `resourceId` to the importer's own connection, or null. */
+function resolveImportedWatch(
+  db: Db,
+  ownerId: string,
+  watch: StorageEventConfig | null | undefined,
+): StorageEventConfig | null {
+  if (watch === null || watch === undefined) return null;
+  const connection = getConnectionByResourceId(db, ownerId, watch.connectionId);
+  if (
+    connection === null ||
+    !(STORAGE_EVENT_CONNECTION_KINDS as readonly ConnectionKind[]).includes(connection.kind)
+  ) {
+    return null;
+  }
+  return { ...watch, connectionId: connection.id };
+}
+
 function importTriggerEnvelope(
   db: Db,
   ownerId: string,
@@ -350,6 +371,11 @@ function importTriggerEnvelope(
     // null on any other mode, exactly as `event` above. A tumbling trigger
     // keeps its geometry verbatim (no secret in it).
     window: rest.mode === 'tumbling' ? (rest.window ?? null) : null,
+    // #1408 OR17 — the watch names its connection by resourceId (`exportTrigger`);
+    // resolved against the importer's own connections, owner-scoped. One with
+    // no such connection here, or one that cannot be watched, is dropped.
+    storageEvent:
+      rest.mode === 'storage_event' ? resolveImportedWatch(db, ownerId, rest.storageEvent) : null,
     enabled: false,
   });
 

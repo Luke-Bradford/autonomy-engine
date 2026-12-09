@@ -22,12 +22,16 @@ import {
   type PostgresClientOptions,
   type PostgresClient,
 } from '../postgres.js';
-import { readFailure } from '../postgres-session.js';
+import { readFailure, type PostgresCancelSender } from '../postgres-session.js';
 import { COPY_BATCH_ROWS } from '../../limits.js';
-import { sameDatasetAddress, type DatasetKind } from '@autonomy-studio/shared';
+import {
+  LOOKUP_ACTIVITY_TYPE,
+  sameDatasetAddress,
+  type DatasetKind,
+} from '@autonomy-studio/shared';
 import { liveSuiteMustRun } from './live-postgres.js';
 import { readSqliteDatasetBatches } from '../sqlite.js';
-import type { ResolvedDataset } from '../types.js';
+import type { ActivityContext, ActivityEvent, ResolvedDataset } from '../types.js';
 
 /** A `ResolvedDataset` with only the fields the address seam reads. */
 function dataset(kind: DatasetKind, config: Record<string, unknown>): ResolvedDataset {
@@ -452,6 +456,19 @@ describe('describePostgresDatasetColumns (#1190 M10)', () => {
     expect(rec.ended).toBe(1);
   });
 
+  it('describes a Query carrying the partition hooks as one read whole (C6f-3b)', async () => {
+    const { rec, factory } = readerFactory({ fields: ['a'] });
+    await describePostgresDatasetColumns({
+      ...READ_BASE,
+      datasetKind: 'query',
+      datasetConfig: { sql: 'select a from t where ?AdfDynamicRangePartitionCondition' },
+      createClient: factory,
+    });
+    expect(rec.queries.find((q) => q.startsWith('SELECT * FROM ('))).toBe(
+      'SELECT * FROM (select a from t where (TRUE)) "__studio_src" LIMIT 0',
+    );
+  });
+
   it('returns duplicate result columns UNCOLLAPSED, as sqlite does', async () => {
     // Measured: postgres reports `select a, a` as ['a','a'] while the row object
     // carries `a` once. The collapse is `indexSourceColumns` in
@@ -655,6 +672,29 @@ describe('readPostgresDatasetBatches (#1190 M10)', () => {
       ),
     ).toEqual([[{ a: 1 }]]);
     expect(rec.queries.filter((q) => q.startsWith('FETCH'))).toHaveLength(1);
+  });
+
+  it('fetches fewer rows once a batch holds more than batchBytes, then recovers (#1237)', async () => {
+    const big = (a: number) => ({ a, b: Buffer.alloc(600) });
+    const { rec, factory } = readerFactory({
+      fetches: [[big(1), big(2), big(3), big(4)], [big(5), big(6)], [big(7)], [{ a: 8 }]],
+    });
+    await drain(
+      readPostgresDatasetBatches({
+        ...READ_BASE,
+        createClient: factory,
+        batchRows: 4,
+        batchBytes: 1000,
+      }),
+    );
+    // 4 rows of 600 B overshoot 1000 B, so the next FETCH halves; 2 rows still
+    // overshoot, so it halves again; a 1-row batch of 600 B fits, so it doubles back.
+    expect(rec.queries.filter((q) => q.startsWith('FETCH'))).toEqual([
+      'FETCH FORWARD 4 FROM "__studio_copy"',
+      'FETCH FORWARD 2 FROM "__studio_copy"',
+      'FETCH FORWARD 1 FROM "__studio_copy"',
+      'FETCH FORWARD 2 FROM "__studio_copy"',
+    ]);
   });
 
   it('yields nothing for an empty source, and still closes cleanly', async () => {
@@ -927,8 +967,42 @@ describe('resolvePostgresDatasetAddress (#1190 M10, credentialled by #1193)', ()
       addressArgs(dataset('table', { schema: 'public', table: 't' }), factory),
     );
     expect(address.storeIdentity).toBeNull();
+    // #1202 — the degradation leaves a trace: a fixed code, never the message.
+    expect(address.storeIdentityUnavailable).toBe('privilege');
     expect(address.object).toBe('public.t');
     expect(rec.ended).toBe(1);
+  });
+
+  it('records reason "error" for any other identity failure, and never the error text', async () => {
+    const { factory } = addressClient({
+      failOn: {
+        match: 'pg_control_system',
+        error: Object.assign(new Error('boom password=hunter2 host=10.0.0.9'), { code: 'XX000' }),
+      },
+    });
+    const address = await resolvePostgresDatasetAddress(
+      addressArgs(dataset('table', { schema: 'public', table: 't' }), factory),
+    );
+    expect(address.storeIdentity).toBeNull();
+    expect(address.storeIdentityUnavailable).toBe('error');
+    expect(JSON.stringify(address)).not.toContain('hunter2');
+    expect(JSON.stringify(address)).not.toContain('10.0.0.9');
+  });
+
+  it('records reason "error" when the identity row comes back empty', async () => {
+    const { factory } = addressClient({ identity: { sysid: null, dboid: null } });
+    const address = await resolvePostgresDatasetAddress(
+      addressArgs(dataset('table', { schema: 'public', table: 't' }), factory),
+    );
+    expect(address.storeIdentityUnavailable).toBe('error');
+  });
+
+  it('leaves the reason absent when the identity resolved', async () => {
+    const { factory } = addressClient();
+    const address = await resolvePostgresDatasetAddress(
+      addressArgs(dataset('table', { schema: 'public', table: 't' }), factory),
+    );
+    expect('storeIdentityUnavailable' in address).toBe(false);
   });
 
   it('degrades to a null object when to_regclass RAISES, rather than refusing', async () => {
@@ -1398,6 +1472,81 @@ describe.skipIf(LIVE_HOST === undefined)('against a live postgres', () => {
     });
   });
 
+  // #1800 — MEASURED against a real server: the FETCH that runs a slow cursor
+  // query is cancelled by our CancelRequest in about a second, though the
+  // connection's Statement timeout is two minutes. A FETCH shows in
+  // pg_stat_activity as the FETCH, not as the cursor's SQL, so the cursor's
+  // name stands in for a marker.
+  describe('a cancel stops the statement in flight (#1800)', () => {
+    const longConnection = { ...live, statementTimeoutMs: 120_000 };
+    const fetchActive = () =>
+      withAdminClient(async (c) => {
+        const r = await c.query<{ n: string }>(
+          `select count(*) as n from pg_stat_activity where state = 'active' and query like 'FETCH FORWARD%__studio_copy%' and pid <> pg_backend_pid()`,
+        );
+        return Number(r.rows[0]!.n);
+      });
+    const untilFetching = async (): Promise<void> => {
+      for (let i = 0; i < 50 && (await fetchActive()) === 0; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+
+    it("ends Copy's FETCH within seconds and reads it as cancelled", async () => {
+      const controller = new AbortController();
+      const run = drainLive(
+        readPostgresDatasetBatches({
+          ...realRead('query', { sql: 'select pg_sleep(60) as s' }),
+          connectionConfig: longConnection,
+          signal: controller.signal,
+        }),
+      );
+      const settled = run.then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      await untilFetching();
+      const aborted = Date.now();
+      controller.abort();
+      expect(await settled).toMatchObject({ kind: 'cancelled' });
+      expect(Date.now() - aborted).toBeLessThan(10_000);
+    });
+
+    it("ends a Lookup's query within seconds and reads it as cancelled", async () => {
+      const controller = new AbortController();
+      const ctx = {
+        runId: 'run-1',
+        nodeId: 'n1',
+        attemptId: 'a1',
+        activityType: LOOKUP_ACTIVITY_TYPE,
+        input: {},
+        connectionConfig: longConnection,
+        datasets: {
+          source: {
+            id: 'ds-1',
+            name: 'src',
+            kind: 'query',
+            config: { sql: 'select pg_sleep(60) as s' },
+            columns: [],
+          },
+        },
+        signal: controller.signal,
+      } as unknown as ActivityContext;
+      const events: ActivityEvent[] = [];
+      const run = (async () => {
+        for await (const e of createPostgresAdapter(realClientFactory).runActivity(ctx, password)) {
+          events.push(e);
+        }
+      })();
+      await untilFetching();
+      const aborted = Date.now();
+      controller.abort();
+      await run;
+      expect(events.at(-1)).toMatchObject({ type: 'failed', kind: 'cancelled' });
+      expect(Date.now() - aborted).toBeLessThan(10_000);
+    });
+  });
+
   it('reads the SAME rows as sqlite from ONE dataset config — the point of #1194', async () => {
     // The portability claim, asserted rather than assumed. One `query` dataset
     // config, two stores, two parameter styles underneath, one answer.
@@ -1523,6 +1672,123 @@ describe.skipIf(LIVE_HOST === undefined)('against a live postgres', () => {
       expect(a.object).toBeNull();
       expect(a.storeIdentity).toMatch(/^\d+:\d+:primary$/);
     });
+  });
+});
+
+describe('a cancel reaches the FETCH in flight (#1800)', () => {
+  const key = { processID: 4242, secretKey: -99 };
+
+  /**
+   * A reader whose FETCH waits until a CancelRequest is sent, then fails as the
+   * server does (57014). `abortOn` is the statement whose start aborts the run.
+   */
+  function cancellable(abortOn: string, controller: AbortController, withKey = true) {
+    const { rec, factory } = readerFactory({ fetches: [[{ a: 1 }], []] });
+    const sent: unknown[][] = [];
+    let cancelFetch: () => void = () => undefined;
+    const keyed: PostgresClientFactory = (options) => {
+      const client = factory(options);
+      return {
+        ...client,
+        ...(withKey ? key : {}),
+        query: (sql, values) => {
+          const text = typeof sql === 'string' ? sql : sql.text;
+          if (!text.startsWith('FETCH')) return client.query(sql, values);
+          rec.queries.push(text);
+          const waiting = new Promise<never>((_resolve, reject) => {
+            cancelFetch = () => reject(pgError('57014', 'canceling statement due to user request'));
+          });
+          if (text.startsWith(abortOn)) controller.abort();
+          return waiting;
+        },
+      };
+    };
+    const sendCancel: PostgresCancelSender = (target, pid, secretKey) => {
+      sent.push([target, pid, secretKey]);
+      cancelFetch();
+      return Promise.resolve();
+    };
+    return { rec, sent, createClient: keyed, sendCancel };
+  }
+
+  async function drain(iterable: AsyncIterable<readonly Record<string, unknown>[]>) {
+    for await (const _batch of iterable) void _batch;
+  }
+
+  it('stops the FETCH on the server and reads the 57014 as cancelled', async () => {
+    const controller = new AbortController();
+    const { rec, sent, createClient, sendCancel } = cancellable('FETCH', controller);
+    await expect(
+      drain(
+        readPostgresDatasetBatches({
+          ...READ_BASE,
+          createClient,
+          sendCancel,
+          signal: controller.signal,
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: 'cancelled', message: 'dataset read aborted' });
+    expect(sent).toEqual([[{ host: CONFIG.host, port: CONFIG.port, timeoutMs: 4_000 }, 4242, -99]]);
+    expect(rec.queries).toContain('ROLLBACK');
+    expect(rec.ended).toBe(1);
+  });
+
+  it('reads a cancel as cancelled, not as the query timeout, in the lowered stretch', async () => {
+    const controller = new AbortController();
+    const { createClient, sendCancel } = cancellable('FETCH', controller);
+    await expect(
+      drain(
+        readPostgresDatasetBatches({
+          ...READ_BASE,
+          datasetKind: 'query',
+          datasetConfig: { sql: 'select a from t', queryTimeoutSeconds: 5 },
+          createClient,
+          sendCancel,
+          signal: controller.signal,
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: 'cancelled' });
+  });
+
+  it('sends nothing when the read finishes before any abort', async () => {
+    const controller = new AbortController();
+    const { factory } = readerFactory({ fetches: [[{ a: 1 }], []] });
+    const sent: unknown[][] = [];
+    const createClient: PostgresClientFactory = (options) => ({
+      ...factory(options),
+      ...key,
+    });
+    await drain(
+      readPostgresDatasetBatches({
+        ...READ_BASE,
+        createClient,
+        sendCancel: (...args) => {
+          sent.push(args);
+          return Promise.resolve();
+        },
+        signal: controller.signal,
+      }),
+    );
+    controller.abort();
+    expect(sent).toEqual([]);
+  });
+
+  it('leaves another 57014 as the transient failure it is', async () => {
+    const { factory } = readerFactory({
+      failOn: {
+        match: 'FETCH',
+        error: pgError('57014', 'canceling statement due to statement timeout'),
+      },
+    });
+    await expect(
+      drain(
+        readPostgresDatasetBatches({
+          ...READ_BASE,
+          createClient: (options) => ({ ...factory(options), ...key }),
+          signal: new AbortController().signal,
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: 'transient' });
   });
 });
 

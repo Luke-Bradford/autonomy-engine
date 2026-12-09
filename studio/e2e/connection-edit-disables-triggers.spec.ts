@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { seedConnection } from './support/seedResources';
 import { seedTrigger, seedVersion } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
+import { listAllTriggers } from './support/triggers';
 
 /**
  * #1211 — the Connections page says which enabled TRIGGERS an edit would switch
@@ -97,8 +98,7 @@ test('names the enabled trigger a kind change would switch off, and then switche
 
   await expect
     .poll(async () => {
-      const res = await page.request.get('/api/triggers');
-      const list = (await res.json()) as Array<{ id: string; enabled: boolean }>;
+      const list = await listAllTriggers<{ id: string; enabled: boolean }>(page);
       return list.find((t) => t.id === triggerId)?.enabled;
     })
     .toBe(false);

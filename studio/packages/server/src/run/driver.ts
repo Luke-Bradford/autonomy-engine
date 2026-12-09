@@ -43,6 +43,7 @@ import type { RunEventBus } from './event-bus.js';
 import {
   appendAndFold,
   appendEngineEvent,
+  stampEvent,
   hasRunStartedFact,
   loadEngineEvents,
   terminalFactFromLog,
@@ -964,7 +965,7 @@ function driveFinishRun(
     // `.default()` today, so raw ≡ parsed, but folding the parsed value keeps
     // this correct if one is ever added and mirrors the reconciler's hand-paired
     // append/fold. `appendEngineEvent` re-parses idempotently on accept.
-    const parsed = EngineEventSchema.parse(event);
+    const parsed = EngineEventSchema.parse(stampEvent(event));
     const result = engine.reduce(state, parsed);
     if (TERMINAL_RUN.has(result.state.status)) {
       // Accepted: the terminal is real — NOW make it durable (and publish), then

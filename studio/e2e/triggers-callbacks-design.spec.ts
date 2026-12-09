@@ -128,7 +128,7 @@ for (const { density, theme } of DESIGN_RUNS) {
     await page.goto('/#/manage/triggers');
     await page.getByRole('heading', { name: 'Triggers' }).waitFor();
     await chooseRowAction(page, 'Provision webhook secret', `s6t-hook-${stamp}`);
-    const reveal = page.getByRole('status').filter({ hasText: 'Webhook secret for' });
+    const reveal = page.locator('.secret-reveal').filter({ hasText: 'Webhook secret for' });
     await expect(reveal).toBeVisible();
     const s = await styles(page, ['.secret-reveal'], CARD);
     expect(s['.secret-reveal']).toMatchObject({
@@ -173,7 +173,9 @@ for (const { density, theme } of DESIGN_RUNS) {
       '↓8',
       '↓8',
     ]);
-    expect(await childGaps(page, '.external-wait-complete'), 'editor').toEqual(['↓8', '↓8']);
+    // The contract-derived fieldset replaces the old label + raw textarea pair,
+    // so the empty editor has one rendered gap before its action row.
+    expect(await childGaps(page, '.external-wait-complete'), 'editor').toEqual(['↓8']);
 
     const w = await styles(
       page,
@@ -187,14 +189,14 @@ for (const { density, theme } of DESIGN_RUNS) {
         'border-top-left-radius': '6px',
       });
     }
-    // The body field takes the editor's content width, exactly.
+    // The callback field takes the editor's content width, exactly.
     const field = await waits.locator('.external-wait-complete').evaluate((card) => {
-      const input = card.querySelector('textarea')!.getBoundingClientRect();
+      const input = card.querySelector('input')!.getBoundingClientRect();
       const s = getComputedStyle(card);
       const content = card.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
       return Math.round(input.width - content);
     });
-    expect(field, 'the body field spans the editor').toBe(0);
+    expect(field, 'the callback field spans the editor').toBe(0);
     expect(await offRampText(page, d, '.external-waits'), 'callbacks: ramp').toEqual([]);
     expect(await allCapsText(page, '.external-waits'), 'callbacks: ALL CAPS').toEqual([]);
 

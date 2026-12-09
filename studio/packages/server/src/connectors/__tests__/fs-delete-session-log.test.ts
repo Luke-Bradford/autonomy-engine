@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmod, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DELETE_ACTIVITY_TYPE,
@@ -8,6 +8,7 @@ import {
   SESSION_LOG_RUN_MAX_LINES,
 } from '@autonomy-studio/shared';
 import { fsAdapter } from '../fs.js';
+import { SessionLogWriter } from '../session-log-file.js';
 import { CSV_BOM } from '../../util/csv.js';
 import { cleanupTempRoots, tempRoot } from './temp-roots.js';
 import type { ActivityContext, ActivityEvent } from '../types.js';
@@ -137,19 +138,125 @@ describe('delete — the session log in a folder', () => {
     ]);
   });
 
-  it('a log that cannot be written fails the node after the deletes, with the counts', async () => {
+  it('a log file that cannot be created fails the node before anything is deleted (#1753)', async () => {
     await seed();
-    // A folder holds the attempt's file name, so the rename onto it fails.
+    // A folder holds the attempt's file name, so creating the file fails.
     await mkdir(join(root, 'logs', LOG_NAME));
     const events = await run({ ...deep, logLevel: 'info', logTo: 'folder', logFolder: 'logs' });
     expect(events.at(-1)).toMatchObject({ type: 'failed', kind: 'permanent' });
-    const failure = events.at(-1) as Extract<ActivityEvent, { type: 'failed' }>;
-    expect(failure.error).toMatch(
-      /^deleted 2 file\(s\) and 1 folder\(s\), but the session log could not be written: /,
-    );
-    expect(events).toContainEqual({ type: 'output', name: 'filesDeleted', value: 2 });
-    expect(events).toContainEqual({ type: 'output', name: 'logPath', value: null });
+    expect(await readdir(join(root, 'in'))).toContain('a.txt');
     expect(await readdir(join(root, 'logs'))).toEqual([LOG_NAME]);
+  });
+});
+
+describe('delete — #1753 Log mode', () => {
+  const folderLog = { ...deep, logLevel: 'info', logTo: 'folder', logFolder: 'logs' };
+  const path = () => join(root, 'logs', LOG_NAME);
+
+  /** The log file's operations (no timestamps) each time the delete flushed it. */
+  const flushes = () => {
+    const seen: string[][] = [];
+    const real = SessionLogWriter.prototype.flushIfFull;
+    const spy = vi
+      .spyOn(SessionLogWriter.prototype, 'flushIfFull')
+      .mockImplementation(async function (this: SessionLogWriter) {
+        await real.call(this);
+        seen.push(
+          readFileSync(path(), 'utf8')
+            .split('\r\n')
+            .slice(1)
+            .filter((l) => l !== '')
+            .map((l) => l.split(',')[2]!),
+        );
+      });
+    return { seen, spy };
+  };
+
+  /** The log opens for real, then every write to it fails, through the writer's seam. */
+  const failingWrites = () => {
+    const realOpen = SessionLogWriter.open.bind(SessionLogWriter);
+    return vi.spyOn(SessionLogWriter, 'open').mockImplementation(async (dir, name, opts) => {
+      const opened = await realOpen(dir, name, opts);
+      if (!opened.ok) return opened;
+      await opened.writer.close();
+      const fh = {
+        write: () => Promise.reject(new Error('disk full')),
+        close: () => Promise.resolve(),
+      };
+      // `flushBytes` 1 writes after every item in either mode.
+      const writer = SessionLogWriter.over(fh, opened.writer.path, { ...opts, flushBytes: 1 });
+      return { ok: true, writer };
+    });
+  };
+
+  it('Reliable writes each line before the next item is deleted', async () => {
+    await seed();
+    const { seen, spy } = flushes();
+    try {
+      const events = await run(folderLog);
+      expect(events.at(-1)).toMatchObject({ type: 'succeeded' });
+      // The link's skip is logged first, then each delete is on disk before the next.
+      expect(seen).toEqual([
+        ['FileSkip', 'FileDelete'],
+        ['FileSkip', 'FileDelete', 'FileDelete'],
+        // Before the folder (nothing new), then after it.
+        ['FileSkip', 'FileDelete', 'FileDelete'],
+        ['FileSkip', 'FileDelete', 'FileDelete', 'FolderDelete'],
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('Best effort holds the lines until 64 KiB, or the end', async () => {
+    await seed();
+    const { seen, spy } = flushes();
+    try {
+      const events = await run({ ...folderLog, logMode: 'bestEffort' });
+      expect(events.at(-1)).toMatchObject({ type: 'succeeded' });
+      expect(seen.every((s) => s.length === 0)).toBe(true);
+      expect(await csvRows(path())).toHaveLength(4);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('Reliable stops before the next file once a write to the log fails', async () => {
+    await seed();
+    const spy = failingWrites();
+    try {
+      const events = await run(folderLog);
+      expect(events.at(-1)).toMatchObject({
+        type: 'failed',
+        error: expect.stringContaining('the session log could not be written: disk full'),
+      });
+      expect(events.filter((e) => e.type === 'warned')).toEqual([]);
+      // One file was deleted before the failed write was noticed; the next was not.
+      expect(existsSync(join(root, 'in', 'a.txt'))).toBe(false);
+      expect(existsSync(join(root, 'in', 'day1', 'b.txt'))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('Best effort keeps deleting once a write to the log fails, and warns', async () => {
+    await seed();
+    const spy = failingWrites();
+    try {
+      const events = await run({ ...folderLog, logMode: 'bestEffort' });
+      expect(events.at(-1)).toMatchObject({
+        type: 'succeeded',
+        outputs: { filesDeleted: 2, foldersDeleted: 1, logPath: path() },
+      });
+      expect(events).toContainEqual({
+        type: 'warned',
+        code: 'copy_session_log_incomplete',
+        reason: `the session log '${path()}' could not be written, so it is missing lines (Best effort): disk full`,
+      });
+      expect(existsSync(join(root, 'in', 'day1', 'b.txt'))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

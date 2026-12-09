@@ -1,4 +1,5 @@
 import type { RunsExport } from './useRunsExport';
+import { Status } from '../../shell/announcer';
 
 /**
  * #1484 OR35 M1 — the runs list's Export CSV (`useRunsExport`). On the title
@@ -31,8 +32,6 @@ export function RunsExportNote({ exporter }: { exporter: RunsExport }) {
       {note.text}
     </p>
   ) : (
-    <p role="status" className="runs-export-note">
-      {note.text}
-    </p>
+    <Status className="runs-export-note">{note.text}</Status>
   );
 }

@@ -3,13 +3,15 @@ import type { ConnectorRegistry } from './connectors/registry.js';
 import type { Supervisor } from './workers/process-supervisor.js';
 import type { RunLauncher } from './run/launcher.js';
 import type { RunEventBus } from './run/event-bus.js';
+import type { AlertService } from './alerts/alert-service.js';
 import type { ExternalWaitCompleter } from './run/external-wait-service.js';
 import type { ReseedService } from './run/reseed.js';
 import type { RunCanceller } from './run/cancel-service.js';
 import type { Scheduler } from './scheduler/scheduler.js';
 import type { ClaudeAccountQuotaReader } from './quota/claude-quota.js';
-import type { CodexAccountQuotaReader } from './quota/codex-quota.js';
+import type { AccountQuotaReaders } from './quota/registry.js';
 import type { LastKnownQuota } from './quota/last-known.js';
+import type { RateLimiter } from './routes/rate-limit.js';
 
 /**
  * Ambient `FastifyInstance` augmentation for the app-scoped state routes and
@@ -34,6 +36,10 @@ declare module 'fastify' {
      * adapter closes over `supervisor`, so a second registry would hold a
      * second, process-state-carrying instance of it. */
     connectors: ConnectorRegistry;
+    /** #1410 — the per-owner budget for routes that reach a store with its
+     * credential (`STORE_PROBE_RATE_LIMIT`). Per-app, so two apps in one test
+     * process never spend each other's budget. */
+    storeProbeLimiter: RateLimiter;
     /** This app instance's run launcher: the one place a trigger becomes a
      * run (manual fire + P4 scheduler/webhooks), enforcing "unbound never
      * fires" + concurrency admission. Per-app so its in-flight/queue state
@@ -70,6 +76,9 @@ declare module 'fastify' {
      * WebSocket route subscribes per run. Per-app so two instances in one
      * process never cross-deliver each other's run events. */
     runEventBus: RunEventBus;
+    /** #1402 OR11 — this app instance's alert sender: taps `runEventBus` for
+     * finished runs and sweeps for long-running ones on a timer. */
+    alerts: AlertService;
     /** #440 (C1) — this app instance's account-quota reader, backing
      * `GET /api/quota` (the build loop's spend-guard source). Per-app so two
      * instances in one process never share its TTL cache. Always decorated: when
@@ -81,13 +90,12 @@ declare module 'fastify' {
      * after a failed read; see `quota/last-known.ts` for why the split is in the
      * contract rather than in the reader. Nothing may GATE on this. */
     claudeAccountQuotaLastKnown: () => LastKnownQuota | null;
-    /** #990 — this app instance's CODEX account-quota reader, backing the codex
-     * half of `GET /api/quota/display`. `null` when codex is ABSENT from this
-     * host, which is why the decoration is nullable rather than falling back to
-     * an always-UNREADABLE reader as claude's does: absent and unreadable are
-     * different facts on this surface, and only a `null` decoration can express
-     * "omit the key" rather than "report a failed read". DISPLAY ONLY — the
-     * guard's `GET /api/quota` never reads it. */
-    codexAccountQuota: CodexAccountQuotaReader | null;
+    /** #998 — the provider registry behind `GET /api/quota/display`: one reader
+     * per `AccountQuotaProvider`, built once at boot. A `null` entry means that
+     * provider is ABSENT from this host (key omitted from the body), which is
+     * why entries are nullable rather than falling back to an always-UNREADABLE
+     * reader. DISPLAY ONLY — the guard's `GET /api/quota` reads `claudeAccountQuota`
+     * alone and never this. */
+    accountQuotaReaders: AccountQuotaReaders;
   }
 }

@@ -9,6 +9,9 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import {
+  AlertChannelKindSchema,
+  AlertDeliveryStatusSchema,
+  AlertEventSchema,
   ConnectionKindSchema,
   DatasetKindSchema,
   ExternalAgentOutcomeSchema,
@@ -21,7 +24,11 @@ import {
   VersionBindingSchema,
   WakeupStatusSchema,
   WebhookDeliveryOutcomeSchema,
+  type AlertChannelKind,
+  type AlertDeliveryStatus,
+  type AlertEvent,
   type Concurrency,
+  type IntegrationChoices,
   type RunCapture,
   type ConnectionKind,
   type DatasetColumn,
@@ -47,6 +54,7 @@ import {
   type WakeupStatus,
   type WebhookConfig,
   type WebhookDeliveryOutcome,
+  type StorageEventConfig,
   type WindowConfig,
   type WindowEventType,
   type WindowOrigin,
@@ -280,6 +288,10 @@ export const pipelineVersions = sqliteTable(
     sourceBranch: text('source_branch'),
     sourceFilePath: text('source_file_path'),
     sourceBlobSha: text('source_blob_sha'),
+    // F10 audit metadata. Nullable is the truthful value for pre-F10 rows and
+    // versions minted by git/import, which have no authenticated author.
+    authorId: text('author_id'),
+    changeNote: text('change_note'),
   },
   (table) => [
     // #1395 — `debug` is in the key so saved versions and debug versions number
@@ -343,6 +355,9 @@ export const triggers = sqliteTable(
     // (`window` is a SQLite keyword since 3.25 but valid as a column name —
     // verified empirically; Drizzle quotes identifiers regardless.)
     window: text('window', { mode: 'json' }).$type<WindowConfig | null>(),
+    // #1408 OR17: the storage-event watch. Nullable JSON (the `window`
+    // precedent) — NULL for every other mode and every pre-0059 row.
+    storageEvent: text('storage_event', { mode: 'json' }).$type<StorageEventConfig | null>(),
     concurrency: text('concurrency', { mode: 'json' }).notNull().$type<Concurrency>(),
     runWindows: text('run_windows', { mode: 'json' }).$type<RunWindow[] | null>(),
     enabled: integer('enabled', { mode: 'boolean' }).notNull(),
@@ -352,6 +367,8 @@ export const triggers = sqliteTable(
   (table) => [
     index('triggers_pipeline_version_id_idx').on(table.pipelineVersionId),
     index('triggers_owner_id_idx').on(table.ownerId),
+    // #1410 — the events fan-out's "this owner's event-mode triggers".
+    index('triggers_owner_mode_idx').on(table.ownerId, table.mode),
     // See `connections_owner_resource_id_idx` for why owner-scoped.
     uniqueIndex('triggers_owner_resource_id_idx').on(table.ownerId, table.resourceId),
   ],
@@ -410,6 +427,10 @@ export const runs = sqliteTable(
     index('runs_parent_run_id_idx').on(table.parentRunId),
     // RS6 — the rerun-history grouping scan ("reruns of R1").
     index('runs_rerun_of_idx').on(table.rerunOf),
+    // #1410 — the owner's runs list, newest first with its `id` tie-break, read
+    // in index order; and the admission queue's FIFO head per trigger.
+    index('runs_owner_started_idx').on(table.ownerId, table.startedAt, table.id),
+    index('runs_trigger_status_queued_idx').on(table.triggerId, table.status, table.queuedAt),
   ],
 );
 
@@ -433,6 +454,8 @@ export const runEvents = sqliteTable(
   (table) => [
     uniqueIndex('run_events_run_id_seq_idx').on(table.runId, table.seq),
     index('run_events_run_id_idx').on(table.runId),
+    // #1410 — the AI activity aggregate's type + window filter across all runs.
+    index('run_events_type_ts_idx').on(table.type, table.ts),
   ],
 );
 
@@ -555,6 +578,100 @@ export const workspaceSettings = sqliteTable('workspace_settings', {
 });
 
 /**
+ * #1418 OR25 (migration 0057) — a workspace's integration choices: the option
+ * it picked as each concern's default, and the options it turned off. See
+ * `repo/workspace-integrations.ts`.
+ */
+export const workspaceIntegrations = sqliteTable('workspace_integrations', {
+  ownerId: text('owner_id').primaryKey(),
+  overrides: text('overrides', { mode: 'json' }).$type<IntegrationChoices['overrides']>().notNull(),
+  disabled: text('disabled', { mode: 'json' }).$type<IntegrationChoices['disabled']>().notNull(),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/**
+ * #1402 OR11 (migration 0058) — alerts: where they go (`alertChannels`), when
+ * they fire (`alertRules`) and each send (`alertDeliveries`, the delivery log).
+ * See `repo/alerts.ts` and `studio/docs/2026-11-30-foundation-alerts.md`.
+ */
+export const alertChannels = sqliteTable(
+  'alert_channels',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull(),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: asEnumTuple(AlertChannelKindSchema.options) })
+      .notNull()
+      .$type<AlertChannelKind>(),
+    config: text('config', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
+    // The NAME of a standalone secret (owner-scoped), resolved at send time.
+    secretName: text('secret_name').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('alert_channels_owner_id_idx').on(table.ownerId)],
+);
+
+export const alertRules = sqliteTable(
+  'alert_rules',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull(),
+    name: text('name').notNull(),
+    pipelineId: text('pipeline_id').references(() => pipelines.id, { onDelete: 'cascade' }),
+    on: text('on', { enum: asEnumTuple(AlertEventSchema.options) })
+      .notNull()
+      .$type<AlertEvent>(),
+    durationMs: integer('duration_ms'),
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => alertChannels.id, { onDelete: 'restrict' }),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('alert_rules_owner_id_idx').on(table.ownerId),
+    index('alert_rules_channel_id_idx').on(table.channelId),
+  ],
+);
+
+export const alertDeliveries = sqliteTable(
+  'alert_deliveries',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull(),
+    ruleId: text('rule_id').references(() => alertRules.id, { onDelete: 'set null' }),
+    ruleName: text('rule_name').notNull(),
+    channelId: text('channel_id').references(() => alertChannels.id, { onDelete: 'set null' }),
+    channelName: text('channel_name').notNull(),
+    channelKind: text('channel_kind', { enum: asEnumTuple(AlertChannelKindSchema.options) })
+      .notNull()
+      .$type<AlertChannelKind>(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    event: text('event', { enum: asEnumTuple(AlertEventSchema.options) })
+      .notNull()
+      .$type<AlertEvent>(),
+    status: text('status', { enum: asEnumTuple(AlertDeliveryStatusSchema.options) })
+      .notNull()
+      .$type<AlertDeliveryStatus>(),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    createdAt: integer('created_at').notNull(),
+    finishedAt: integer('finished_at'),
+  },
+  (table) => [
+    // A rule alerts a run at most once: the claim is INSERT OR IGNORE on this.
+    uniqueIndex('alert_deliveries_rule_id_run_id_idx').on(table.ruleId, table.runId),
+    index('alert_deliveries_owner_created_idx').on(table.ownerId, table.createdAt),
+    index('alert_deliveries_run_id_idx').on(table.runId),
+  ],
+);
+
+/**
  * #1600 OR41 C5a (migration 0050) — a Copy's stored watermark for Load
  * Incremental with Watermark from Automatic: one value per pipeline, activity and
  * copy (`copyKey`, a hash of the resolved source, column and sink). See
@@ -605,6 +722,8 @@ export const webhookDeliveries = sqliteTable(
   (table) => [
     uniqueIndex('webhook_deliveries_trigger_key_idx').on(table.triggerId, table.idempotencyKey),
     index('webhook_deliveries_received_at_idx').on(table.receivedAt),
+    // #1410 — the runs list's "did a webhook start this run" arm.
+    index('webhook_deliveries_run_id_idx').on(table.runId),
   ],
 );
 
@@ -897,6 +1016,41 @@ export const tumblingBackfillCursors = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => [primaryKey({ columns: [table.triggerId, table.configEpoch] })],
+);
+
+/**
+ * #1408 OR17 — a storage-event watch's baseline (migration 0059): a row means
+ * the first poll under `config_epoch` (the hash of the watch) has recorded the
+ * folder, so later polls fire for what is new.
+ */
+export const storageEventBaselines = sqliteTable(
+  'storage_event_baselines',
+  {
+    triggerId: text('trigger_id')
+      .notNull()
+      .references(() => triggers.id, { onDelete: 'cascade' }),
+    configEpoch: text('config_epoch').notNull(),
+    takenAt: integer('taken_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.triggerId, table.configEpoch] })],
+);
+
+/**
+ * #1408 OR17 — the files a storage-event watch has seen. `version` is the
+ * file's size and modified time, so an overwrite reads as changed.
+ */
+export const storageEventObjects = sqliteTable(
+  'storage_event_objects',
+  {
+    triggerId: text('trigger_id')
+      .notNull()
+      .references(() => triggers.id, { onDelete: 'cascade' }),
+    configEpoch: text('config_epoch').notNull(),
+    path: text('path').notNull(),
+    version: text('version').notNull(),
+    seenAt: integer('seen_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.triggerId, table.configEpoch, table.path] })],
 );
 
 /**

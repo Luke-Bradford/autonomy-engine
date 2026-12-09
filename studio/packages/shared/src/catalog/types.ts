@@ -436,11 +436,12 @@ export const WAIT_ACTIVITY_TYPE = 'wait';
  * declared generic-F13 `config.outputs` contract, and the declared-key-filtered
  * payload rides `externalWait.completed.outputs` so `${nodes.w.output.decision}`
  * type-checks and resolves downstream. A webhook that declares no outputs still
- * succeeds with `{}` (the A13 empty-outputs behaviour). The OUTBOUND half —
- * injecting a `callBackUri` + correlation token into an outbound trigger — remains
- * DEFERRED (it would need this `kind:'control'` node to do outbound HTTP I/O,
- * against the #1 D6 no-connector-I/O invariant; the callback URL is already
- * retrievable via `GET /api/runs/:id/external-waits`). Its config rides
+ * succeeds with `{}` (the A13 empty-outputs behaviour). Outbound callback
+ * registration is deliberately a DIFFERENT activity: the `web` EXECUTION activity
+ * with `waitForCallback` dispatches through an `http` connection, injects its
+ * derived `callBackUri` (including the opaque correlation token) into the outgoing
+ * JSON body, then parks for the callback. Keeping that connector I/O out of this
+ * `kind:'control'` activity preserves the no-connector-I/O invariant. Its config rides
  * `Node.config` (a `${}` `timeoutSeconds` + optional `outputs`), NOT `Node.call`,
  * so it is NOT a structural-call and is generically authorable (no palette
  * exclusion).

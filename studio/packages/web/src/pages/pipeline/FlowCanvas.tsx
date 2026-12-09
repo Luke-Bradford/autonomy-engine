@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import {
   memo,
   useCallback,
@@ -43,6 +44,7 @@ import {
   implicitRouting,
   inactiveMarkAs,
   isInactive,
+  type Container,
   type ContainerKind,
   type Dataset,
   type Position as DomainPosition,
@@ -63,8 +65,11 @@ import {
   NEW_CONTAINER_CONFIRM,
   sharedContainer,
   newContainerQuestion,
+  withArticle,
   routingChangeBetween,
   routingSentence,
+  routingNamer,
+  IMPLICIT_CHAIN_PREVIEW,
 } from './containerRules';
 import { useConfirm } from '../../lib/confirm/useConfirm';
 import { hasCanvasDragType, readActivityDragType, readContainerDragKind } from './activityDnd';
@@ -116,7 +121,9 @@ import {
 } from './ports';
 import {
   assignContainerChild,
+  buildContainer,
   cascadeDeleteContainer,
+  containersWithNew,
   nextSelection,
   selectedNodeIds,
   selectionAllInactive,
@@ -129,7 +136,7 @@ import { namedList } from '../../lib/namedList';
 import { uiStore } from '../../stores/uiStore';
 import { issueCountLabel, SubjectIssuesContext, useSubjectIssues } from './issueContext';
 import { useEditorRunNode } from './editorRunContext';
-import type { RunOverlayEntry } from '../runs/runFlow';
+import { toneClass, type RunOverlayEntry } from '../runs/runFlow';
 import { subjectKey, type SubjectIssue } from './containerRules';
 import type { CanvasCommand } from './canvasCommands';
 import {
@@ -137,6 +144,12 @@ import {
   type CanvasMenuMoves,
   type CanvasMenuRequest,
 } from './CanvasContextMenu';
+
+/** #1613 — the field a freshly wrapped box still needs, which its panel focuses. */
+const WRAP_FOCUS_FIELD: Partial<Record<ContainerKind, string>> = {
+  foreach: 'items',
+  loop: 'exitWhen',
+};
 
 interface ActivityData extends Record<string, unknown> {
   title: string;
@@ -156,6 +169,32 @@ interface ActivityData extends Record<string, unknown> {
   badges: readonly ActivityBadge[];
   /** #1600 OR41 C0b — the author's description, shown on hover. */
   description: string | null;
+}
+
+/**
+ * #1411 OR20 — `existing` itself when `next` draws the same box, else `next`.
+ *
+ * The reconcile below rebuilds every view entry from the domain nodes, and an
+ * edit to one activity (a keystroke in its description) gives every node a new
+ * domain object. Kept by identity, the boxes that did not change are skipped by
+ * React Flow's memoised node renderer; rebuilt, all of them re-render.
+ */
+function sameOrNext(existing: FlowNode | undefined, next: FlowNode): FlowNode {
+  if (existing === undefined || existing.type !== next.type) return next;
+  if (existing.selected !== next.selected) return next;
+  if (existing.position.x !== next.position.x || existing.position.y !== next.position.y) {
+    return next;
+  }
+  const was = existing.data as ActivityData;
+  const now = next.data as ActivityData;
+  const same =
+    was.title === now.title &&
+    was.type === now.type &&
+    was.summary === now.summary &&
+    was.description === now.description &&
+    JSON.stringify(was.ports) === JSON.stringify(now.ports) &&
+    JSON.stringify(was.badges) === JSON.stringify(now.badges);
+  return same ? existing : next;
 }
 
 /**
@@ -420,7 +459,7 @@ const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps) {
   return (
     <div
       ref={boxRef}
-      className={`flow-container${d.selected ? ' flow-container--selected' : ''}${issues.length > 0 ? ' flow-container--invalid' : ''}${d.inactive !== null ? ' flow-container--inactive' : ''}`}
+      className={`flow-container${toneClass('run-container', run?.tone ?? null)}${d.selected ? ' flow-container--selected' : ''}${issues.length > 0 ? ' flow-container--invalid' : ''}${d.inactive !== null ? ' flow-container--inactive' : ''}`}
       data-ports-expanded={expanded ? 'true' : 'false'}
       data-ports-named={named ? 'true' : 'false'}
       data-run-status={run?.status}
@@ -499,16 +538,6 @@ const nodeTypes = { activity: ActivityNode, container: ContainerNode };
 /* Module-level for the same reason `nodeTypes` is: a new object each render
    re-mounts every edge. */
 const edgeTypes = { spread: SpreadEdge };
-
-/**
- * How many activity ids the #788 implicit-chain advisory spells out before it
- * summarises the rest. An advisory that grows without bound stops being an
- * advisory and becomes an occlusion: a panel naming forty nodes across the top
- * of the canvas is worse than the silence it replaces. Six is enough to make the
- * ORDER concrete (the surprising part is that there is one at all), and the
- * count in the same sentence keeps the total honest when the list is cut.
- */
-const IMPLICIT_CHAIN_PREVIEW = 6;
 
 /**
  * Canvas CHROME that must not accept a toolbox drop (U5).
@@ -666,20 +695,23 @@ export function FlowCanvas({
   // joins one, a dropped new one). Under the app's `ConfirmHost` the host draws
   // the dialog and `confirmDialog` is null; rendered alone, the canvas draws it.
   const [confirm, confirmDialog] = useConfirm();
-  const nodes = useStore(store, (s) => s.nodes);
+  // #1411 OR20 — the three doc arrays the canvas draws, through one shallow
+  // pick: one subscription and one consistent snapshot.
+  const { nodes, edges, containers } = useStore(
+    store,
+    useShallow((s) => ({ nodes: s.nodes, edges: s.edges, containers: s.containers })),
+  );
   const datasetName = useMemo(() => datasetNameLookup(datasets), [datasets]);
-  const edges = useStore(store, (s) => s.edges);
   const selected = useStore(store, (s) => s.selected);
   const minimapHidden = useStore(uiStore, (s) => s.minimapHidden);
   const setMinimapHidden = useStore(uiStore, (s) => s.setMinimapHidden);
-  // #746 — the containers, straight off the store. This used to select `loaded`
+  // #746 — the containers (picked above), straight off the store. This used to select `loaded`
   // WHOLE and reach into it, because `s.loaded?.containers ?? []` allocates a
   // fresh array on every store read and zustand compares selector results with
   // `Object.is` — a new reference every time is a re-render loop, not a memo.
   // `containers` is now a stable field the store copy-on-writes, so it can be
   // selected directly, and this component no longer re-renders on a `rebaseLoaded`
   // that changes nothing it draws.
-  const containers = useStore(store, (s) => s.containers);
   /** #1420 — where each palette-authored empty box was put (`containerRects`). */
   const containerAnchors = useStore(store, (s) => s.containerAnchors);
 
@@ -949,13 +981,17 @@ export function FlowCanvas({
    * so it needs no dependency wiring to stay in step, and it covers every
    * programmatic writer at once instead of each one remembering to signal.
    *
-   * It cannot fire mid-drag either — `onNodesChange` commits `moveNode` only
-   * once a drag settles (`c.dragging !== true`), so the domain position is
-   * unchanged for the whole gesture, and at drag-end the domain position IS the
-   * view position, making the hatch a no-op exactly when the carry-forward
-   * matters.
+   * A domain write CAN arrive from elsewhere while a pointer is held: Undo is
+   * the reachable case. `draggingNodeIds` and `deferredDomainPositions` below
+   * hold that write until React Flow reports the drag's terminal change, then
+   * replace its stale position with the DOMAIN position. That lets the domain
+   * remain authoritative without fighting the library's in-flight delta.
    */
   const lastDomainPositions = useRef(new Map<string, DomainPosition>());
+  /** Nodes React Flow has reported as actively dragged in this gesture. */
+  const draggingNodeIds = useRef(new Set<string>());
+  /** DOMAIN positions that arrived while React Flow was still dragging. */
+  const deferredDomainPositions = useRef(new Map<string, DomainPosition>());
 
   // Reconcile store → view: rebuild the view array from the domain nodes,
   // carrying forward each surviving node's live position and measured size so
@@ -975,13 +1011,18 @@ export function FlowCanvas({
         })
         .map((n) => n.id),
     );
+    for (const node of nodes) {
+      if (domainMoved.has(node.id) && draggingNodeIds.current.has(node.id)) {
+        deferredDomainPositions.current.set(node.id, node.position);
+      }
+    }
     lastDomainPositions.current = new Map(nodes.map((n) => [n.id, n.position]));
 
     setFlowNodes((prev) => {
       const byId = new Map(prev.map((n) => [n.id, n]));
       return nodes.map((n) => {
         const existing = byId.get(n.id);
-        return {
+        return sameOrNext(existing, {
           ...existing,
           id: n.id,
           type: 'activity',
@@ -1025,7 +1066,7 @@ export function FlowCanvas({
           // cannot disagree — the set is simply large enough to hold what React
           // Flow reports instead of collapsing it to the last member.
           selected: selected.some((s) => s.kind === 'node' && s.id === n.id),
-        };
+        });
       });
     });
   }, [nodes, nodeLabels, portsOf, selected, setFlowNodes, datasetName]);
@@ -1111,8 +1152,10 @@ export function FlowCanvas({
   const confirmDeleteContainer = useCallback(
     async (id: string, kind: ContainerKind) => {
       const state = store.getState();
+      const after = { ...state, ...cascadeDeleteContainer(state, id) };
       const routing = routingSentence(
-        routingChangeBetween(state, { ...state, ...cascadeDeleteContainer(state, id) }),
+        routingChangeBetween(state, after),
+        routingNamer(after.nodes, after.containers),
       );
       // #883 — the container is named the way its box now is. Naming the button
       // "Delete Until 2 container" and then asking "Delete this loop container?"
@@ -1699,44 +1742,62 @@ export function FlowCanvas({
    * variable — RF renders marker defs once, outside every edge `<g>` — so U6b
    * gives them their own defs and their own CSS rules: `EdgeMarkers`.)
    */
-  const sole = singleSelection(selected);
-  /* #992/#997 — two edges between the same pair of activities now leave from the
+  // #1411 OR20 — memoised in two steps. Rebuilt on every render, the list
+  // handed React Flow a new edge list on every keystroke anywhere in the
+  // editor, and React Flow re-indexes and re-renders every edge it is given.
+  // The views are built once per `edges`, unselected; a selection then swaps in
+  // a new object only for the edges it selects, so a click on one activity
+  // leaves every other edge's view, and its render, as it was.
+  const edgeViews: FlowEdge[] = useMemo(() => {
+    /* #992/#997 — two edges between the same pair of activities now leave from the
      same collapsed point, so they would paint on top of each other. See
      `parallelEdges.ts`. */
-  const spreads = parallelEdgeOffsets(edges);
-  const flowEdges: FlowEdge[] = edges.map((e) => {
-    const isSelected = selected.some((s) => s.kind === 'edge' && s.id === e.id);
-    return {
+    const spreads = parallelEdgeOffsets(edges);
+    return edges.map((e) => ({
       ...toFlowEdge(e),
       type: 'spread',
       data: { spread: spreads.get(e.id) ?? 0 },
-      selected: isSelected,
-      /**
-       * U19 slice 2 — only the SELECTED edge offers reconnect anchors.
-       *
-       * Not a refinement: without it the anchors are ambiguous by construction.
-       * Every edge into a node ends on the one `in` port (`TARGET_PORT_ID`), so a
-       * node with three inbound edges would stack three grab circles on the same
-       * pixel, and two edges leaving one outcome port stack two more — with no
-       * z-order tiebreak (`elevateEdgesOnSelect` is off), you would get whichever
-       * React Flow happened to render last. Gating on selection makes the anchor
-       * name one edge, shrinks the anchor-vs-port overlap from every edge on the
-       * canvas to one, and gives the gesture a discoverable order: select it,
-       * then drag its end.
-       *
-       * Set HERE and not in `toFlowEdge`, which the read-only run monitor also
-       * calls: interaction is the author canvas's to grant.
-       *
-       * U21 keeps that decision intact under multi-select, which is why this
-       * reads `sole` and not `isSelected`. A marquee selects every edge incident
-       * to a lassoed node (React Flow's `commitUserSelectionRect` walks
-       * `connectionLookup`), so painting anchors on "any selected edge" would
-       * hand back exactly the stacked-anchor ambiguity above — several at once,
-       * on edges the operator never aimed at.
-       */
-      reconnectable: sole?.kind === 'edge' && sole.id === e.id,
-    };
-  });
+      selected: false,
+      reconnectable: false,
+    }));
+  }, [edges]);
+  const flowEdges: FlowEdge[] = useMemo(() => {
+    const sole = singleSelection(selected);
+    const chosen = new Set(selected.filter((s) => s.kind === 'edge').map((s) => s.id));
+    if (chosen.size === 0) return edgeViews;
+    return edgeViews.map((view) =>
+      chosen.has(view.id)
+        ? {
+            ...view,
+            selected: true,
+            /**
+             * U19 slice 2 — only the SELECTED edge offers reconnect anchors.
+             *
+             * Not a refinement: without it the anchors are ambiguous by construction.
+             * Every edge into a node ends on the one `in` port (`TARGET_PORT_ID`), so a
+             * node with three inbound edges would stack three grab circles on the same
+             * pixel, and two edges leaving one outcome port stack two more — with no
+             * z-order tiebreak (`elevateEdgesOnSelect` is off), you would get whichever
+             * React Flow happened to render last. Gating on selection makes the anchor
+             * name one edge, shrinks the anchor-vs-port overlap from every edge on the
+             * canvas to one, and gives the gesture a discoverable order: select it,
+             * then drag its end.
+             *
+             * Set HERE and not in `toFlowEdge`, which the read-only run monitor also
+             * calls: interaction is the author canvas's to grant.
+             *
+             * U21 keeps that decision intact under multi-select, which is why this
+             * reads `sole` and not `isSelected`. A marquee selects every edge incident
+             * to a lassoed node (React Flow's `commitUserSelectionRect` walks
+             * `connectionLookup`), so painting anchors on "any selected edge" would
+             * hand back exactly the stacked-anchor ambiguity above — several at once,
+             * on edges the operator never aimed at.
+             */
+            reconnectable: sole?.kind === 'edge' && sole.id === view.id,
+          }
+        : view,
+    );
+  }, [edgeViews, selected]);
 
   /**
    * #737 — mirror one React Flow `select` change into the store.
@@ -1954,10 +2015,32 @@ export function FlowCanvas({
        pins an implementation detail rather than a behaviour — a test that cannot
        fail for the right reason is worse than none. */
     if (own.length === 0) return;
+
+    /* An external DOMAIN move during a physical drag (currently Undo) must not
+       be replaced by React Flow's stale terminal drag delta. Feed the restored
+       position back through RF's OWN change handler so it also clears its
+       `dragging` state; omitting the change would leave its gesture state live. */
+    const suppressedMoves = new Set<string>();
+    const reconciled = own.map((change): NodeChange => {
+      if (change.type === 'position' && change.dragging === true) {
+        draggingNodeIds.current.add(change.id);
+        return change;
+      }
+      if (change.type === 'position' && change.dragging !== true) {
+        draggingNodeIds.current.delete(change.id);
+        const restored = deferredDomainPositions.current.get(change.id);
+        if (restored) {
+          deferredDomainPositions.current.delete(change.id);
+          suppressedMoves.add(change.id);
+          return { ...change, position: restored };
+        }
+      }
+      return change;
+    });
     // Apply every change to the view first (this is where React Flow records
     // measured dimensions, the in-progress drag position, and its own node
     // selection).
-    onNodesChangeRaw(own);
+    onNodesChangeRaw(reconciled);
     const st = store.getState();
 
     /* U21 — a group drag arrives as ONE batch carrying a `position` change per
@@ -1967,8 +2050,8 @@ export function FlowCanvas({
        operator never authored. Mid-drag ticks are still dropped: the
        `dragging !== true` filter gates the whole group at once, so the domain
        graph does not churn while dragging. */
-    const moves = own.flatMap((c) =>
-      c.type === 'position' && c.position && c.dragging !== true
+    const moves = reconciled.flatMap((c) =>
+      c.type === 'position' && c.position && c.dragging !== true && !suppressedMoves.has(c.id)
         ? [{ id: c.id, position: c.position }]
         : [],
     );
@@ -2443,6 +2526,52 @@ export function FlowCanvas({
   );
 
   /**
+   * #1613 — Wrap in ▸ ForEach / Until / Stage: a NEW box of `kind` around the
+   * selected activities, in one undoable edit (`createContainer`), gated by the
+   * same `containerEditQuestion` as `moveIntoContainer`. The new box is then
+   * selected and its panel asked to focus the field a valid doc still needs
+   * (ForEach → Items, Until → Exit when), as for a palette-dropped box.
+   */
+  const wrapInContainer = useCallback(
+    async (kind: ContainerKind, restoreFocus?: () => HTMLElement | null) => {
+      const state = store.getState();
+      const ids = selectedNodeIds(state);
+      if (ids.length === 0) return;
+      const built = buildContainer(kind, null, {});
+      if ('error' in built) return;
+      const box: Container = { ...built.container, children: ids };
+      const what =
+        ids.length === 1
+          ? (activityLabels(state.nodes).get(ids[0]!) ?? 'this activity')
+          : `${ids.length} activities`;
+      const message = containerEditQuestion(
+        state,
+        containersWithNew(state.containers, box),
+        'Undo (⌘Z) removes the box and leaves the activities where they were.',
+        `Wrap ${what} in ${withArticle(CONTAINER_KIND_LABELS[kind])} container?`,
+      );
+      if (
+        message !== null &&
+        !(await confirm({
+          message,
+          confirmLabel: 'Wrap',
+          tone: CONTAINER_EDIT_TONE,
+          ...(restoreFocus === undefined ? {} : { restoreFocus }),
+        }))
+      ) {
+        return;
+      }
+      const st = store.getState();
+      st.createContainer(box);
+      if (!store.getState().containers.some((c) => c.id === box.id)) return;
+      st.select({ kind: 'container', id: box.id });
+      const field = WRAP_FOCUS_FIELD[kind];
+      if (field !== undefined) st.requestPanelFocus(box.id, field);
+    },
+    [store, confirm],
+  );
+
+  /**
    * Every dragged activity joins the box the pointer was released over, through
    * `moveIntoContainer`. The box that already holds EVERY dragged node is
    * excluded (its box contains them by construction). Dragging OUT is the
@@ -2528,6 +2657,7 @@ export function FlowCanvas({
           disabledReason={commandDisabledReason}
           moves={menuMoves}
           allInactive={menuAllInactive}
+          onWrap={(kind) => void wrapInContainer(kind)}
           onMove={(target) => {
             const ids = selectedNodeIds(store.getState());
             /* The menu item that asked is gone once the dialog closes, so focus

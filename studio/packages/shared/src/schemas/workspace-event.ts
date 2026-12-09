@@ -198,6 +198,60 @@ export const StorePreviewedEventSchema = z.object({
 export type StorePreviewedEvent = z.infer<typeof StorePreviewedEventSchema>;
 
 /**
+ * #1203 — a connection probe was run (`POST /api/connections/test` or
+ * `/:id/test`). A probe opens a socket to an operator-named host and answers
+ * with a sentence that tells "refused" from "does not resolve" from "no answer",
+ * so each attempt is on the record. `connectionId`/`connectionName` are `null`
+ * for a draft probe (no row behind it). `destinationKeys` names WHICH config
+ * keys pointed the probe somewhere (`host`, `baseUrl`, …); never their values
+ * (a URL can embed a credential) and never the secret. `ok` is the verdict.
+ */
+export const ConnectionProbedEventSchema = z.object({
+  type: z.literal('connection.probed'),
+  kind: z.string().min(1),
+  connectionId: z.string().min(1).nullable(),
+  connectionName: z.string().min(1).nullable(),
+  destinationKeys: z.array(z.string().min(1)),
+  ok: z.boolean(),
+  by: BySchema,
+});
+export type ConnectionProbedEvent = z.infer<typeof ConnectionProbedEventSchema>;
+
+/**
+ * An app update or rollback was requested (`POST /api/update/{apply,rollback}`).
+ * The request is the only part the server can attest to; the outcome is the
+ * updater agent's, recorded separately as `update.completed` (decision 5 —
+ * who, from, to, outcome, from day one).
+ */
+export const UpdateRequestedEventSchema = z.object({
+  type: z.literal('update.requested'),
+  updateId: z.string().min(1),
+  action: z.enum(['apply', 'rollback']),
+  by: BySchema,
+  from: z.string().min(1),
+  to: z.string().min(1).nullable(),
+});
+export type UpdateRequestedEvent = z.infer<typeof UpdateRequestedEventSchema>;
+
+/**
+ * The updater agent finished an attempt; ingested once from `update-result.json`.
+ * `by` is whoever requested it when a request names this result, else `updater`
+ * (the agent acted with no request of ours on file) — never absent, like every
+ * other event, so the audit log's actor column stays total.
+ */
+export const UpdateCompletedEventSchema = z.object({
+  type: z.literal('update.completed'),
+  updateId: z.string().min(1),
+  by: BySchema,
+  action: z.enum(['apply', 'rollback']),
+  outcome: z.enum(['succeeded', 'failed']),
+  from: z.string().min(1),
+  to: z.string().min(1).nullable(),
+  message: z.string().nullable(),
+});
+export type UpdateCompletedEvent = z.infer<typeof UpdateCompletedEventSchema>;
+
+/**
  * The closed workspace-audit event union, discriminated on `type`. G6c-1 adds
  * `pipeline.published`; the `active`-pointer projection folds over exactly this
  * log. #907 adds `pipeline.restored`. #1401 adds `store.previewed`.
@@ -209,6 +263,9 @@ export const WorkspaceEventSchema = z.discriminatedUnion('type', [
   ImportAppliedEventSchema,
   PipelinePublishedEventSchema,
   StorePreviewedEventSchema,
+  ConnectionProbedEventSchema,
+  UpdateRequestedEventSchema,
+  UpdateCompletedEventSchema,
 ]);
 export type WorkspaceEvent = z.infer<typeof WorkspaceEventSchema>;
 

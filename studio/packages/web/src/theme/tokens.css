@@ -109,6 +109,9 @@
   --row-cell-inset: calc((var(--row-h) - var(--control-h) - var(--border-width)) / 2);
   /* S2b — a glyph in an icon button (the Fluent icons are 1em). */
   --icon-size: 16px;
+  /* #1857 — how far a `--control-h` button overhangs a row sized for an
+     `--icon-size` glyph, above and below: the ƒx toggle beside a field's `?`. */
+  --icon-size-overhang: calc((var(--control-h) - var(--icon-size)) / 2);
   /* S6p — a hub rail link's glyph: Fluent's 20px navigation size. One value in
      both densities, like the rail's fixed 48px and its links' 44px. */
   --icon-size-nav: 20px;
@@ -122,6 +125,17 @@
   /* Clear of a ring an element already draws at the standard offset (a
      selected or invalid canvas node), so focus is never hidden or mimicked. */
   --focus-ring-outset: calc(2 * var(--focus-ring-offset) + var(--focus-ring-width));
+
+  /* #1398 OR7 — elevation: the one shadow a popup (a menu, a picker list)
+     casts, and the one a drawer casts over the page beside it. The colour is
+     the palette's `--shadow`, so light mode lightens both. */
+  --elevation-popup: 0 8px 20px var(--shadow);
+  --elevation-drawer: -4px 0 16px var(--shadow);
+
+  /* #1398 OR7 — how long a loading skeleton waits before it shows. A load
+     that ends sooner never flashes one; a slower one never leaves the page
+     blank past it. */
+  --skeleton-delay: 100ms;
 }
 
 /* Body text moves up one step and the section heading with it, so a section

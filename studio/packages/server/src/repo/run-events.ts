@@ -161,8 +161,8 @@ export const RUN_ID_BIND_CHUNK = 500;
  * step — and `listRunSummaries`' predicates are demonstrably NOT one list (the
  * `pipelineId` axis is pushed on outside the shared builder because it reads a
  * joined column). It is also the cheaper query: `run_events_run_id_idx` serves an
- * `IN` directly, where a re-filtered form would scan on `type`, which is indexed
- * nowhere. The in-file precedent is `queuedTriggerCandidatesForPipeline`
+ * `IN` directly, where a re-filtered form would walk `run_events_type_ts_idx`
+ * (#1410) across every owner's events of that type. The in-file precedent is `queuedTriggerCandidatesForPipeline`
  * (`repo/runs.ts`), which collects ids then re-queries by `inArray` for the same
  * reason.
  *

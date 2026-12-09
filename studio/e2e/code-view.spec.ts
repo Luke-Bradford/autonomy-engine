@@ -4,6 +4,8 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fluentRootReady } from './support/theme';
 import { nodeById } from './support/seedDoc';
 import { editorMenuItem } from './support/canvas';
+import { WIDE_CANVAS } from './support/canvasGraph';
+import { versionDocs } from './support/versions';
 
 /**
  * #1573 OR38 — the editor's Code view on the demo's pipeline 3 (Clean and
@@ -40,7 +42,7 @@ async function openDemo3(page: Page): Promise<Record<string, unknown>> {
   const demo = seeded.pipelines.find((p) => p.name === DEMO_3);
   if (demo === undefined) throw new Error('no demo pipeline 3');
   const versions = (await (
-    await page.request.get(`/api/pipelines/${demo.pipelineId}/versions`)
+    await versionDocs(page, `/api/pipelines/${demo.pipelineId}`)
   ).json()) as Record<string, unknown>[];
   const stored = versions.find((v) => v['id'] === demo.versionId);
   if (stored === undefined) throw new Error('no demo pipeline 3 version');
@@ -48,6 +50,40 @@ async function openDemo3(page: Page): Promise<Record<string, unknown>> {
   await fluentRootReady(page);
   await expect(nodeById(page, 'has_rejects')).toBeVisible();
   return Object.fromEntries(DOC_KEYS.map((k) => [k, stored[k]]));
+}
+
+/**
+ * `shown` is `stored` as the canvas opens it. #1600 C2a (PR 1825): Demo 3's
+ * stored Write file (`write_rejects_summary`) opens as Copy · Files as-is ·
+ * Inline content, the same text to the same file on the same connection, so the
+ * Code view prints that node as its Copy. Every other field is the stored one.
+ */
+function expectOpenedAs(shown: Record<string, unknown>, stored: Record<string, unknown>): void {
+  const WRITE = 'write_rejects_summary';
+  type N = Record<string, unknown> & { id: string };
+  const shownNodes = shown['nodes'] as N[];
+  const storedNodes = stored['nodes'] as N[];
+  expect({ ...shown, nodes: shownNodes.filter((n) => n.id !== WRITE) }).toEqual({
+    ...stored,
+    nodes: storedNodes.filter((n) => n.id !== WRITE),
+  });
+  const write = storedNodes.find((n) => n.id === WRITE)!;
+  expect(write['type']).toBe('file_write');
+  const { path, content } = write['config'] as { path: string; content: string };
+  const cut = path.lastIndexOf('/');
+  expect(shownNodes.map((n) => n.id)).toEqual(storedNodes.map((n) => n.id));
+  expect(shownNodes.find((n) => n.id === WRITE)).toMatchObject({
+    type: 'copy_files',
+    position: write['position'],
+    connectionIds: { source: write['connectionId'], sink: write['connectionId'] },
+    config: {
+      pathType: 'inline',
+      content,
+      sinkFolder: path.slice(0, cut),
+      sinkFileName: path.slice(cut + 1),
+      ifExists: 'overwrite',
+    },
+  });
 }
 
 const codeArea = (page: Page) => page.getByRole('textbox', { name: 'Pipeline JSON' });
@@ -62,6 +98,10 @@ test.describe('#1573 the Code view', () => {
     page,
   }) => {
     test.setTimeout(90_000);
+    // The If is read on the canvas beside the open Code column. Demo 3 spans
+    // 1800px, and a node outside the pane is not drawn at all
+    // (`onlyRenderVisibleElements`), so the window leaves the canvas room for it.
+    await page.setViewportSize(WIDE_CANVAS);
     const problems = collectPageProblems(page);
     const stored = await openDemo3(page);
 
@@ -69,12 +109,13 @@ test.describe('#1573 the Code view', () => {
     const column = page.getByTestId('pipeline-code');
     await expect(column).toBeVisible();
 
-    // The JSON is the stored document, field for field, positions included.
+    // The JSON is the stored document, field for field, positions included,
+    // as the canvas opens it.
     const shown = JSON.parse(await codeArea(page).inputValue()) as Record<string, unknown>;
-    expect(shown).toEqual(stored);
+    expectOpenedAs(shown, stored);
     // And applying it unchanged is no edit.
     await column.getByRole('button', { name: 'Apply' }).click();
-    await expect(column.getByRole('status')).toHaveText(
+    await expect(column.locator('[data-status]:visible')).toHaveText(
       'Nothing to apply: the JSON matches the canvas.',
     );
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
@@ -84,7 +125,9 @@ test.describe('#1573 the Code view', () => {
     await expect(ifCard).toContainText(CONDITION.slice(2, -1));
     await codeArea(page).fill((await codeArea(page).inputValue()).replace(CONDITION, EDITED));
     await column.getByRole('button', { name: 'Apply' }).click();
-    await expect(column.getByRole('status')).toHaveText('Applied to the canvas. Undo reverts it.');
+    await expect(column.locator('[data-status]:visible')).toHaveText(
+      'Applied to the canvas. Undo reverts it.',
+    );
     await expect(ifCard).toContainText(EDITED.slice(2, -1));
     // One Undo puts it back, on the canvas and in the JSON that follows it.
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -112,7 +155,10 @@ test.describe('#1573 the Code view', () => {
 
     // Reset brings the draft back; nothing was applied.
     await column.getByRole('button', { name: 'Reset' }).click();
-    expect(JSON.parse(await codeArea(page).inputValue())).toEqual(stored);
+    expectOpenedAs(
+      JSON.parse(await codeArea(page).inputValue()) as Record<string, unknown>,
+      stored,
+    );
 
     await expectQuiet(page, problems);
   });
@@ -144,7 +190,7 @@ test.describe('#1573 the Code view', () => {
     const apply = column.getByRole('button', { name: 'Apply' });
     await expect(apply).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(column.getByRole('status')).toHaveText(
+    await expect(column.locator('[data-status]:visible')).toHaveText(
       'Nothing to apply: the JSON matches the canvas.',
     );
 

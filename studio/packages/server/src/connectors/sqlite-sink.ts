@@ -9,7 +9,12 @@ import {
   type CopyWriteMode,
   type DatasetKind,
 } from '@autonomy-studio/shared';
-import { SQLITE_BUSY_TIMEOUT_MS } from '../limits.js';
+import {
+  COPY_BATCH_ROWS,
+  SQLITE_BUSY_TIMEOUT_MS,
+  SQLITE_COMMIT_RETRY_MS,
+  SQLITE_COMMIT_RETRY_PAUSE_MS,
+} from '../limits.js';
 import { KeyedQueue } from '../util/keyed-queue.js';
 import { DatasetIoError } from './dataset-io-error.js';
 import {
@@ -282,7 +287,7 @@ function certainlyNotNull(
  * store collide exactly the same way. Another PROCESS writing the store is still
  * met by the busy timeout and reported `transient`, unchanged. So is a streaming
  * READER of the store in this process: it holds a shared lock across its awaits,
- * and a commit that meets it can still fail the same way — #1489.
+ * and a commit that meets it waits for it to drain — #1489, `commitWhenReadersDrain`.
  */
 const storeWriteQueue = new KeyedQueue();
 
@@ -302,6 +307,37 @@ async function storeLockKey(dbPath: string): Promise<string> {
     return `${s.dev}:${s.ino}`;
   } catch {
     return dbPath;
+  }
+}
+
+/**
+ * #1489 — `COMMIT`, retried asynchronously while a reader holds the store.
+ *
+ * In rollback-journal mode the commit needs EXCLUSIVE, which a reader's SHARED
+ * lock blocks. A streaming reader in THIS process holds that lock across its
+ * between-batch awaits, and a synchronous busy wait here would freeze the event
+ * loop it needs to finish: the commit could only ever time out. So the busy wait
+ * is dropped to 0 for the commit, and a `SQLITE_BUSY` is retried with a sleep
+ * between tries, until `SQLITE_COMMIT_RETRY_MS`. A failed `COMMIT` leaves the
+ * transaction open, so a retry is sound (measured). Any other error, a cancel,
+ * or the budget running out throws; the caller rolls back.
+ */
+async function commitWhenReadersDrain(
+  db: Database.Database,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  db.pragma('busy_timeout = 0');
+  const deadline = Date.now() + SQLITE_COMMIT_RETRY_MS;
+  for (;;) {
+    try {
+      db.exec('commit');
+      return;
+    } catch (err) {
+      const busy = (err as { code?: unknown } | null)?.code === 'SQLITE_BUSY';
+      if (!busy || Date.now() >= deadline) throw err;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, SQLITE_COMMIT_RETRY_PAUSE_MS));
+    if (signal?.aborted) throw new DatasetIoError('cancelled', 'dataset write aborted');
   }
 }
 
@@ -361,6 +397,41 @@ function qualifiedSqliteTable(schema: string, table: string): string {
   return schema === 'main'
     ? quoteIdentifier(table, 'table')
     : `${quoteIdentifier(schema, 'schema')}.${quoteIdentifier(table, 'table')}`;
+}
+
+/**
+ * Empty the table inside the copy transaction, one `COPY_BATCH_ROWS` batch per
+ * statement, yielding to the event loop between batches (§9).
+ *
+ * The batches walk a rowid, so they need one. A WITHOUT ROWID table has none —
+ * `rowid IN (…)` would not even prepare — and a table with its own columns named
+ * `rowid`, `_rowid_` and `oid` has every alias shadowed. Both keep the single
+ * statement, which is correct and only unbatched. Cascades and delete triggers
+ * fire per batch exactly as they would for the one statement.
+ */
+async function deleteAllRows(
+  db: Database.Database,
+  schema: string,
+  described: { name: string; columns: string[] },
+  qualified: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const info = db
+    .prepare('SELECT wr FROM pragma_table_list(?) WHERE schema = ?')
+    .get(described.name, schema) as { wr: number } | undefined;
+  const taken = new Set(described.columns.map((c) => c.toLowerCase()));
+  const alias = ['rowid', '_rowid_', 'oid'].find((a) => !taken.has(a));
+  if (info === undefined || info.wr !== 0 || alias === undefined) {
+    db.prepare(`DELETE FROM ${qualified}`).run();
+    return;
+  }
+  const batch = db.prepare(
+    `DELETE FROM ${qualified} WHERE ${alias} IN (SELECT ${alias} FROM ${qualified} LIMIT ${COPY_BATCH_ROWS})`,
+  );
+  while (batch.run().changes >= COPY_BATCH_ROWS) {
+    await yieldToEventLoop();
+    if (signal?.aborted) throw new DatasetIoError('cancelled', 'dataset write aborted');
+  }
 }
 
 /** The `table` dataset config of a SINK, or a refusal. */
@@ -524,8 +595,9 @@ function incompatibleRowReason(err: unknown): string | null {
  * `run/executor.ts`) — and can be cancelled while queued. A writer in ANOTHER process
  * still makes the loser get `SQLITE_BUSY` → `transient` → a retry from row 0.
  * `BEGIN IMMEDIATE` front-loads that contention so it is reported before any
- * work is done; it does NOT make the copy immune to a busy `COMMIT`, which is
- * measurable in rollback-journal mode (the default for an operator's database —
+ * work is done. A `COMMIT` blocked by a reader in this process is retried until
+ * the reader drains (#1489); the copy is still not immune to a busy `COMMIT`
+ * from another process's reader, which is measurable in rollback-journal mode (the default for an operator's database —
  * this sink deliberately does not mutate their `journal_mode`, which would be a
  * persistent side effect on someone else's file).
  *
@@ -646,17 +718,13 @@ export async function writeSqliteDatasetRows(
         // with no WHERE is its truncate optimisation (C3a). So unlike postgres
         // it cascades per the schema's ON DELETE and fires delete triggers.
         //
-        // ONE unbatched statement, and its bound is worth stating: SQLite's
-        // truncate optimisation makes this cheap on a plain table (measured,
-        // 2,000,000 rows in 27ms), but better-sqlite3 enables `foreign_keys` by
-        // default and that optimisation is disabled once the sink is an FK
-        // parent (measured, ~198ms per 1,000,000 rows, scaling with row count
-        // rather than with batch size). That is a synchronous block, so on a
-        // large enough FK-parent table it becomes the §9 event-loop stall the
-        // rest of this file is careful about. Batching it wants a rowid cursor,
-        // which is wrong for a WITHOUT ROWID table — so it is filed rather than
-        // bodged: #1126.
-        db.prepare(`DELETE FROM ${qualified}`).run();
+        // #1126 — in COPY_BATCH_ROWS-row statements with a yield between them
+        // (§9). SQLite's truncate optimisation makes one statement cheap on a
+        // plain table, but better-sqlite3 enables `foreign_keys` by default and
+        // that optimisation is off once the sink is an FK parent (measured,
+        // ~198ms per 1,000,000 rows): a synchronous stall that grows with row
+        // count.
+        await deleteAllRows(db, target.schema, described, qualified, write.signal);
       }
 
       const insert = db.prepare(
@@ -750,7 +818,7 @@ export async function writeSqliteDatasetRows(
       // Permanent: a retry reads the same rows into the same store.
       const unverified = write.verifyBeforeCommit?.(rowsWritten) ?? null;
       if (unverified !== null) throw new DatasetIoError('permanent', unverified);
-      db.exec('commit');
+      await commitWhenReadersDrain(db, write.signal);
     } catch (err) {
       const failure = storeFailure(err, `the copy into '${target.table}' failed`);
       // Only NOW can the honest answer to "did anything land?" be given. A

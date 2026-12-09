@@ -31,3 +31,35 @@ describe('PanelHeader ADF reference (#1573 S4)', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 });
+
+/**
+ * #1414 OR23 S3 — and links the activity's page in the user guide, at `#/help`,
+ * in a new tab so an editor with unsaved work stays open.
+ */
+describe('PanelHeader user guide link (#1414)', () => {
+  afterEach(cleanup);
+
+  const about = { title: 'Wait', noteId: 'n1-about', body: 'Pause the run for a while.' };
+
+  it('links the guide page from the `?`, in a new tab', () => {
+    render(
+      <PanelHeader
+        name="Wait 1"
+        type="wait"
+        about={{ ...about, guidePath: '/help/activities/wait' }}
+      />,
+    );
+    const note = document.getElementById('n1-about')!;
+    const link = screen.getByRole('link', { name: /User guide/ });
+    expect(note.contains(link)).toBe(true);
+    expect(link.getAttribute('href')).toBe('#/help/activities/wait');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.textContent).toContain('opens in a new tab');
+  });
+
+  it('draws no guide link without a guide page', () => {
+    render(<PanelHeader name="Wait 1" type="wait" about={about} />);
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});

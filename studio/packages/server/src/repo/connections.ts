@@ -11,7 +11,7 @@ import {
 } from '@autonomy-studio/shared';
 import { connections } from '../db/schema.js';
 import { newId } from './ids.js';
-import { afterCursor, pageOrder, toPage, type PageArgs } from './pagination.js';
+import { afterCursor, nameContains, pageOrder, toPage, type PageArgs } from './pagination.js';
 import type { CreateResourceOptions } from './pipelines.js';
 import type { Db } from './types.js';
 
@@ -111,6 +111,7 @@ export function listConnectionsPage(
   db: Db,
   ownerId: string,
   args: PageArgs,
+  opts: { q?: string } = {},
 ): Paginated<Connection> {
   const rows = db
     .select()
@@ -119,6 +120,7 @@ export function listConnectionsPage(
       and(
         eq(connections.ownerId, ownerId),
         args.cursor ? afterCursor(connections.createdAt, connections.id, args.cursor) : undefined,
+        nameContains(connections.name, opts.q),
       ),
     )
     .orderBy(...pageOrder(connections.createdAt, connections.id))

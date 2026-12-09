@@ -40,6 +40,17 @@ export function versionModuleMock(): typeof import('../api/version') {
       updateAvailable: false,
       notes: null,
     }),
+    // Not managed and idle: the banner has nothing to drive, and a test that
+    // is about the update flow says otherwise itself.
+    getUpdateProgress: vi.fn().mockResolvedValue({
+      managed: false,
+      phase: 'idle',
+      request: null,
+      result: null,
+      rollbackAvailable: false,
+    }),
+    applyUpdate: vi.fn().mockRejectedValue(new Error('applyUpdate not stubbed')),
+    rollbackUpdate: vi.fn().mockRejectedValue(new Error('rollbackUpdate not stubbed')),
   };
 }
 
@@ -53,5 +64,36 @@ export function demoModuleMock(): typeof import('../api/demo') {
     getDemoStatus: vi.fn().mockResolvedValue({ loaded: false }),
     loadDemo: vi.fn().mockRejectedValue(new Error('loadDemo not stubbed')),
     removeDemo: vi.fn().mockRejectedValue(new Error('removeDemo not stubbed')),
+  };
+}
+
+/**
+ * #1418 OR25 — `api/integrations` for a test that mounts the Datasets or
+ * Connections page without being about integrations: nothing overridden,
+ * nothing turned off, and the Integrations page's own calls unreachable.
+ */
+export function integrationsModuleMock(): typeof import('../api/integrations') {
+  return {
+    getIntegrationChoices: vi.fn().mockResolvedValue({ overrides: {}, disabled: {} }),
+    getIntegrations: vi.fn().mockRejectedValue(new Error('getIntegrations not stubbed')),
+    putIntegrations: vi.fn().mockRejectedValue(new Error('putIntegrations not stubbed')),
+  };
+}
+
+/**
+ * #1399 OR8 — `api/home` for a test that mounts Home without being about its
+ * tiles: an empty workspace's summary, as the server answers it.
+ */
+export function homeModuleMock(): typeof import('../api/home') {
+  const now = Date.UTC(2026, 0, 1);
+  return {
+    fetchHomeSummary: vi.fn().mockResolvedValue({
+      generatedAt: now,
+      runs: { since: '24h', windowStart: now - 86_400_000, total: 0, byStatus: [] },
+      attention: { total: 0, items: [] },
+      nextFires: [],
+      recentPipelines: [],
+      setup: { connection: false, pipeline: false, run: false, trigger: false },
+    }),
   };
 }

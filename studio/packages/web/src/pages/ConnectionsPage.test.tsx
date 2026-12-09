@@ -7,11 +7,13 @@ import * as api from '../api/connections';
 import * as datasetsApi from '../api/datasets';
 import * as downloadApi from '../api/download';
 import * as portabilityApi from '../api/portability';
+import * as integrationsApi from '../api/integrations';
 import { renderWithDataRouter as renderWithRouter } from '../testing/renderWithRouter';
 import { ROW_EDIT, chooseRowAction, closeRowMenu } from '../testing/rowActions';
 import { answerConfirm, setConfirmName } from '../testing/confirmDialog';
 import { TYPED_NAME_SUFFIX, typedNameLabel } from '../lib/confirm/typedName';
 import { ApiError } from '../api/client';
+import { QUICK_ACTION_PARAM } from '../lib/quickAction';
 
 /**
  * #1477 — "New connection" opens the kind gallery first; the form opens for
@@ -54,6 +56,11 @@ vi.mock('../api/datasets', async (importActual) => ({
   ...(await importActual<typeof import('../api/datasets')>()),
   listDatasets: vi.fn(),
 }));
+
+// #1418 — the page reads the workspace's turned-off connection kinds on mount.
+vi.mock('../api/integrations', async () =>
+  (await import('../testing/apiModuleMocks')).integrationsModuleMock(),
+);
 
 // The real `downloadTextFile` clicks an anchor, which jsdom follows on the NEXT
 // TICK and then reports as an unimplemented-navigation error attributed to
@@ -123,6 +130,10 @@ beforeEach(() => {
   exportMock.mockResolvedValue('{"kind":"connection"}');
   listDatasetsMock.mockResolvedValue([]);
   dependentsMock.mockResolvedValue({ ...NO_NODES, triggers: [], dynamic: [] });
+  vi.mocked(integrationsApi.getIntegrationChoices).mockResolvedValue({
+    overrides: {},
+    disabled: {},
+  });
 });
 
 afterEach(() => {
@@ -133,6 +144,16 @@ describe('ConnectionsPage', () => {
   it('shows the empty state after loading', async () => {
     renderWithRouter(<ConnectionsPage />);
     expect(await screen.findByText(/No connections yet/i)).toBeInTheDocument();
+  });
+
+  // #1398 OR7 — the list pages hold their rows' place with a skeleton.
+  it('shows a skeleton while the list loads', async () => {
+    listMock.mockReturnValue(new Promise(() => {}));
+    renderWithRouter(<ConnectionsPage />);
+    expect(await screen.findByRole('status', { name: 'Loading connections…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   });
 
   it('renders a connection row with its kind', async () => {
@@ -381,15 +402,15 @@ describe('ConnectionsPage', () => {
     expect(body.config).toEqual({ roots: ['/tmp'] });
   });
 
-  it('falls back to JSON for a stored value no control can represent', async () => {
+  it('falls back only the unrepresentable field to JSON', async () => {
     listMock.mockResolvedValue([conn({ name: 'Odd', config: { model: 42 } })]);
     renderWithRouter(<ConnectionsPage />);
     await screen.findByText('Odd');
 
     await userEvent.setup().click(screen.getByRole('button', { name: ROW_EDIT }));
     const form = screen.getByRole('form', { name: 'Connection form' });
-    expect(within(form).getByText(/Saved settings this form cannot show \(model\)/)).toBeVisible();
-    expect(within(form).getByLabelText('Config (JSON)')).toBeInTheDocument();
+    expect(within(form).getByText(/Saved settings use JSON controls \(model\)/)).toBeVisible();
+    expect(within(form).getByLabelText('Default model — JSON')).toBeInTheDocument();
     expect(within(form).queryByLabelText('Default model')).not.toBeInTheDocument();
   });
 
@@ -1769,14 +1790,14 @@ describe('the connection form drawer (#1396)', () => {
     expect(basics.querySelectorAll('.required-mark')).toHaveLength(2);
   });
 
-  it('counts an edit in a JSON view the editor FORCED as an edit', async () => {
-    // A stored value the fields cannot show puts the editor in JSON without
-    // anyone asking — the form's own `jsonMode` flag stays false.
+  it('counts an edit in a field-level JSON fallback as an edit', async () => {
+    // A stored value a specialised field cannot show gets a JSON control
+    // without moving the rest of the editor into whole-config JSON mode.
     listMock.mockResolvedValue([conn({ config: { timeoutMs: 'soon' } })]);
     const user = userEvent.setup();
     renderWithRouter(<ConnectionsPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit Claude' }));
-    const json = screen.getByLabelText('Config (JSON)');
+    const json = screen.getByLabelText('Timeout (ms) — JSON');
     await user.clear(json);
     await user.type(json, '{{}');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -1978,6 +1999,33 @@ describe('#1477 New connection opens the kind gallery first', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(prompt()).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('#1399 OR8 — Home’s “New connection” (?do=new) opens the gallery on arrival', async () => {
+    renderWithRouter(<ConnectionsPage />, `/manage/connections?${QUICK_ACTION_PARAM}=new`);
+    expect(await screen.findByRole('dialog', { name: 'New connection' })).toBeInTheDocument();
+  });
+
+  it('shows a kind turned off in Integrations as disabled, with the reason (#1418)', async () => {
+    vi.mocked(integrationsApi.getIntegrationChoices).mockResolvedValue({
+      overrides: {},
+      disabled: { connection_kinds: ['sqlite'] },
+    });
+    const user = userEvent.setup();
+    renderWithRouter(<ConnectionsPage />);
+    await waitFor(() => expect(integrationsApi.getIntegrationChoices).toHaveBeenCalled());
+    await act(async () => {});
+    await user.click(await screen.findByRole('button', { name: 'New connection' }));
+
+    const gallery = screen.getByRole('dialog', { name: 'New connection' });
+    const sqlite = within(gallery).getByRole('button', { name: 'SQLite' });
+    expect(sqlite).toHaveAttribute('aria-disabled', 'true');
+    expect(sqlite).toHaveAccessibleDescription(/Turned off in Integrations/);
+    await user.click(sqlite);
+    expect(screen.queryByRole('form', { name: 'Connection form' })).not.toBeInTheDocument();
+    expect(within(gallery).getByRole('button', { name: 'PostgreSQL' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 
   it('closes on Escape and hands focus back to New connection', async () => {

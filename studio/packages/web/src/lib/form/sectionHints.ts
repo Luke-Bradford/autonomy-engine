@@ -61,6 +61,8 @@ export const FORM_SECTION_HINTS = {
       'Where the master key that encrypts every stored secret comes from, and the file holding it when there is one.',
     runDefaults:
       'Values this workspace gives a new activity, and the row limit every Lookup is held to.',
+    integrations:
+      'Which option this workspace uses for each pluggable part, and whether each installed version is current.',
   },
   // #1594 OR40 S6c — the Git page. The branches are named by the facts list's
   // own terms (Collaboration branch, Working branch) so the two can be matched.
@@ -76,6 +78,14 @@ export const FORM_SECTION_HINTS = {
   },
   home: {
     recentRuns: 'The newest runs in this workspace, each opening on its activities and log.',
+    // #1399 OR8 — the tiles, the pipelines list and the checklist.
+    runsToday: 'Runs that started in the last 24 hours, by how each stands now.',
+    attention: 'Pipelines whose latest run failed or was interrupted, until a newer run succeeds.',
+    nextFires: 'The next schedule and tumbling-window fires, soonest first.',
+    quota: 'How much of each AI account’s usage window is spent, read when this page opens.',
+    recentPipelines: 'The pipelines changed most recently, by a save or a rename.',
+    getStarted:
+      'The four steps to a first scheduled pipeline, each linking to its part of the guide.',
     goTo: 'Shortcuts to the other hubs, which the rail also reaches.',
   },
   // #1594 OR40 S6d — a Manage list's Import section.

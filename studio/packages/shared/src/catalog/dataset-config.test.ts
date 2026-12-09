@@ -501,6 +501,9 @@ describe('DATASET_CONNECTION_KINDS (#1145)', () => {
     // made at all, rather than the map quietly continuing to claim a `table` can
     // only live in SQLite, and it is what will force the same question for the
     // next store.
+    //
+    // #1406 OR15 S4a asked it for `mysql` and answered NOT YET, as M10 slice 1
+    // did: a store with no reader joins `table`/`query` with its reader.
     expect([...ConnectionKindSchema.options]).toEqual([
       'anthropic_api',
       'openai_api',
@@ -511,12 +514,25 @@ describe('DATASET_CONNECTION_KINDS (#1145)', () => {
       'sqlite',
       'postgres',
       's3',
+      'azure_blob',
+      'gcs',
+      'mysql',
     ]);
   });
 
   it('lets a delimited dataset live on an s3 store (#1404)', () => {
     expect(DATASET_CONNECTION_KINDS.delimited).toContain('s3');
     expect(datasetConnectionKindAdvisory('delimited', 's3')).toBeNull();
+  });
+
+  it('lets a delimited dataset live on an azure_blob store (#1404 S4)', () => {
+    expect(DATASET_CONNECTION_KINDS.delimited).toContain('azure_blob');
+    expect(datasetConnectionKindAdvisory('delimited', 'azure_blob')).toBeNull();
+  });
+
+  it('lets a delimited dataset live on a gcs store (#1404 S5)', () => {
+    expect(DATASET_CONNECTION_KINDS.delimited).toContain('gcs');
+    expect(datasetConnectionKindAdvisory('delimited', 'gcs')).toBeNull();
   });
 
   it('agrees with the activity catalog about where a dataset kind lives', () => {
@@ -567,7 +583,7 @@ describe('datasetConnectionKindAdvisory (#1145)', () => {
     const note = datasetConnectionKindAdvisory('table', 'anthropic_api');
     // #1436 — by the names the form's pickers show, never the stored ids.
     expect(note).toBe(
-      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL”, but this one names a connection of kind “Anthropic API”',
+      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL” or “MySQL”, but this one names a connection of kind “Anthropic API”',
     );
   });
 
@@ -708,7 +724,14 @@ describe('Inline rows (#1600 OR41 C2b)', () => {
     expect(SAVED_DATASET_KINDS).not.toContain('inline');
     expect(SAVED_DATASET_KINDS).toEqual(DATASET_KINDS.filter((k) => k !== 'inline'));
     // It reads no store, so any store a rows Copy's source end binds holds it.
-    expect([...DATASET_CONNECTION_KINDS.inline].sort()).toEqual(['fs', 'postgres', 'sqlite']);
+    expect([...DATASET_CONNECTION_KINDS.inline].sort()).toEqual([
+      'azure_blob',
+      'fs',
+      'mysql',
+      'postgres',
+      's3',
+      'sqlite',
+    ]);
     expect(DATASET_KIND_LABELS.inline).toBe('Inline rows');
   });
 });

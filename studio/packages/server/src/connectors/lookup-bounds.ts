@@ -141,3 +141,17 @@ export function estimateRowLowerBound(
   }
   return total;
 }
+
+/**
+ * #1237 — a lower bound on the bytes a row's cells hold, read from fields
+ * (`byteLength`, `.length`) without copying. Only the two unbounded kinds count.
+ */
+export function rawCellBytes(row: Record<string, unknown>): number {
+  let bytes = 0;
+  for (const key of Object.keys(row)) {
+    const v = row[key];
+    if (typeof v === 'string') bytes += v.length;
+    else if (v instanceof Uint8Array) bytes += v.byteLength;
+  }
+  return bytes;
+}

@@ -7,6 +7,7 @@ import {
   type Node,
   type Output,
   type Param,
+  validatePipelineDoc,
 } from '@autonomy-studio/shared';
 import { PipelineVersionWriteSchema } from '../../api/pipelines';
 import {
@@ -75,12 +76,11 @@ describe('toVersionBody', () => {
     expect(body.description).toBe('Nightly load');
     expect(body.annotations).toEqual(annotations);
 
-    // CLASS coverage. `catalogVersion` is the ONLY field `toVersionBody` omits
-    // on purpose — the server re-stamps the current catalog on save (asserted by
-    // the 'omits catalogVersion' test below). `pipelineId` is already absent from
-    // `PipelineVersionWriteSchema`. Any OTHER schema field missing from the body
-    // is the #485 defect.
-    const DELIBERATELY_OMITTED = ['catalogVersion'];
+    // CLASS coverage. `catalogVersion` is server-stamped, and `changeNote` is
+    // a save-request audit fact rather than canvas content. `pipelineId` is
+    // already absent from `PipelineVersionWriteSchema`. Any OTHER schema field
+    // missing from the body is the #485 defect.
+    const DELIBERATELY_OMITTED = ['catalogVersion', 'changeNote'];
     const carried = new Set(Object.keys(body));
     const missing = Object.keys(PipelineVersionWriteSchema.shape).filter(
       (key) => !DELIBERATELY_OMITTED.includes(key) && !carried.has(key),
@@ -129,6 +129,28 @@ describe('toVersionBody', () => {
 });
 
 describe('validateCanvas', () => {
+  // #1236 — the canvas passes no `selfId`, deliberately. Every save mints a NEW
+  // version id, so a node can never name the version being authored; the loaded
+  // version's id is an OLDER version, and calling it is legal. Seeding `selfId`
+  // from `loaded.id` would badge a doc the server accepts. Pins that polarity.
+  it('does not badge a call to the loaded version: the save mints a new id', () => {
+    const call: Node = {
+      id: 'c',
+      type: 'call_pipeline',
+      config: {},
+      call: { pipelineVersionId: 'pv_loaded', params: {} },
+      position: { x: 0, y: 0 },
+    } as Node;
+    expect(validateCanvas([call], [], [], [], [], [])).toEqual([]);
+    // What a `selfId` of the loaded id would do — the false positive avoided.
+    expect(
+      validatePipelineDoc(
+        { params: [], nodes: [call], edges: [], containers: [], variables: [] },
+        { selfId: 'pv_loaded' },
+      ),
+    ).toEqual([expect.stringMatching(/call_pipeline cycle/)]);
+  });
+
   it('a valid two-node success chain has no issues', () => {
     const nodes = [node('a'), node('b')];
     const edges = [edge('e', 'a', 'b')];

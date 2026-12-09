@@ -213,7 +213,7 @@ test.describe('#1115 Manage → Datasets', () => {
     // advisory and #1120's two independent facts rather than one: this is a
     // `sqlite` store and `delimited` lives on `fs`.
     await expect(form(page).getByText(/Kind and store disagree/)).toContainText(
-      'dataset kind “Delimited text (CSV)” lives in a store of kind “File system” or “Amazon S3”',
+      'dataset kind “Delimited text (CSV)” lives in a store of kind “File system” or “Amazon S3” or “Azure Blob storage” or “Google Cloud storage”',
     );
 
     // `excel` used to hold the reader gate open, and M11 slice 2 (#1215) closed
@@ -378,7 +378,7 @@ test.describe('#1115 Manage → Datasets', () => {
 
     expect(measured.markerText).toContain('kind mismatch');
     expect(measured.hiddenText).toContain(
-      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL”, but this one names a connection of kind “HTTP”',
+      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL” or “MySQL”, but this one names a connection of kind “HTTP”',
     );
     expect(measured.clipPath).toBe('inset(50%)');
     expect(measured.position).toBe('absolute');

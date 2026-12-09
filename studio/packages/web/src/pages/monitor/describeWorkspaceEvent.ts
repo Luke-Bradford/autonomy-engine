@@ -159,6 +159,43 @@ export function describeWorkspaceEvent(event: WorkspaceEvent): WorkspaceEventDes
       };
     }
 
+    // #1203 — a connection probe reached out to its destination.
+    case 'connection.probed': {
+      const subject =
+        event.connectionName !== null
+          ? `the connection ${event.connectionName}`
+          : `an unsaved ${event.kind} connection`;
+      return {
+        summary: `Tested ${subject}`,
+        detail: `${event.ok ? 'The test passed' : 'The test failed'}.${
+          event.destinationKeys.length > 0
+            ? ` It was aimed by: ${event.destinationKeys.join(', ')}.`
+            : ''
+        }`,
+      };
+    }
+
+    // docs/2026-07-30-packaging-and-updates.md decision 5 — an app update or
+    // rollback: asked for, then finished by the updater agent.
+    case 'update.requested':
+      return {
+        summary:
+          event.action === 'rollback'
+            ? `Asked to roll back from ${event.from}`
+            : `Asked to update from ${event.from} to ${event.to ?? 'the latest release'}`,
+        detail: null,
+      };
+
+    case 'update.completed': {
+      const what = event.action === 'rollback' ? 'Rollback' : 'Update';
+      const route = `${event.from} to ${event.to ?? 'the previous version'}`;
+      return {
+        summary:
+          event.outcome === 'succeeded' ? `${what} finished: ${route}` : `${what} failed: ${route}`,
+        detail: event.message,
+      };
+    }
+
     default: {
       const unreachable: never = event;
       return unreachable;

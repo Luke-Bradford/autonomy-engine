@@ -119,6 +119,11 @@ const VERSION_VOLATILE = [
   'sourceBranch',
   'sourceFilePath',
   'sourceBlobSha',
+  // F10 audit facts belong to the local interactive save, never the portable
+  // authoring document. Stored rows have them while exports intentionally do
+  // not, so both content forms must exclude them.
+  'authorId',
+  'changeNote',
 ] as const;
 
 /**
@@ -272,6 +277,11 @@ export function triggerContentForm(data: TriggerExportData): string {
   // no key), so neither enters the form and no existing trigger reads as changed.
   if (clone.versionBinding === undefined || clone.versionBinding === 'pin') {
     delete clone.versionBinding;
+  }
+  // #1408 OR17 — likewise a null `storageEvent` and an absent one (every file
+  // written before the field) are the same, so neither enters the form.
+  if (clone.storageEvent === undefined || clone.storageEvent === null) {
+    delete (clone as { storageEvent?: unknown }).storageEvent;
   }
   // #3 G8b (#674) — collapse an EMPTY webhook config to null: `{}` (secret
   // present locally, stripped on export) and `null` (no secret) are the same

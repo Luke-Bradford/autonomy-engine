@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { SqlParameterValue } from '@autonomy-studio/shared';
 import { LabelledControl } from '../../lib/LabelledControl';
 import { midSentence } from '../../lib/words';
@@ -17,6 +17,7 @@ import {
   isDynamicBindText,
   type BindType,
 } from './inlineSource';
+import { Status } from '../../shell/announcer';
 
 /**
  * #1600 OR41 C10c — the pieces a literal SQL statement and its `:name` bind
@@ -119,13 +120,13 @@ export function ImportFromStatement({
       >
         Import from statement
       </button>
-      <span className="page-hint" role="status">
+      <Status as="span" className="page-hint">
         {unbound.length > 0
           ? `Not bound: ${unbound.map((n) => `:${n}`).join(', ')}`
           : used.length > 0
             ? 'Every :name is bound'
             : 'No :name in the statement'}
-      </span>
+      </Status>
     </>
   );
 }
@@ -207,6 +208,11 @@ export function BindValueRow({
   const valueProblem = 'problem' in own ? own.problem : null;
   const dynamic = typeDraft !== 'null' && isDynamicBindText(valueDraft);
   const note = problem ?? valueProblem ?? advisory;
+  // #1415 OR24 — the note is the description of the box it is about: a name
+  // problem or the advisory (an unused name) the name box's, a value problem
+  // the value box's. Only a problem marks its box invalid.
+  const noteId = useId();
+  const noteOnName = note !== null && (problem !== null || valueProblem === null);
   return (
     <>
       <tr>
@@ -214,6 +220,7 @@ export function BindValueRow({
           <input
             aria-label={`${label} name`}
             aria-invalid={problem !== null || undefined}
+            aria-describedby={noteOnName ? noteId : undefined}
             spellCheck={false}
             value={draft}
             onChange={(e) => {
@@ -262,6 +269,8 @@ export function BindValueRow({
               picker={picker}
               pickerName={`:${name}`}
               target={target}
+              invalid={problem === null && valueProblem !== null}
+              describedBy={note !== null && !noteOnName ? noteId : undefined}
             >
               <span className="visually-hidden">{`${label} value`}</span>
             </PickableInput>
@@ -277,7 +286,9 @@ export function BindValueRow({
       </tr>
       {note !== null && (
         <RowNotes span={columnCount + 1}>
-          <p className="contract-advisory">{note}</p>
+          <p id={noteId} className="contract-advisory">
+            {note}
+          </p>
         </RowNotes>
       )}
     </>

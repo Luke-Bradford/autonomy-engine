@@ -4,6 +4,7 @@ import { addActivity, canvasNodes } from './support/canvasGraph';
 import { openSeededCanvas } from './support/seedDoc';
 import { properties, pickConnection } from './support/panels';
 import { seedConnection, seedDataset } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #996 M5 slice 4c (#1139) — authoring a `copy` node on the canvas.
@@ -90,7 +91,7 @@ test.describe('#1139 — copy-node authoring', () => {
     // Picking ONE end leaves the doc without the pair, and the panel says so
     // rather than letting the pick look saved.
     await pickConnection(page, 'Source connection', { id: srcConn });
-    await expect(properties(page).getByRole('status')).toContainText('not saved');
+    await expect(properties(page).locator('[data-status]:visible')).toContainText('not saved');
 
     await copyTab(page, 'Sink');
     await pickConnection(page, 'Sink connection', { id: sinkConn });
@@ -106,7 +107,7 @@ test.describe('#1139 — copy-node authoring', () => {
     await properties(page).getByRole('combobox', { name: 'Source dataset' }).selectOption(srcSet);
     await copyTab(page, 'Sink');
     await properties(page).getByRole('combobox', { name: 'Sink dataset' }).selectOption(sinkSet);
-    await expect(properties(page).getByRole('status')).toHaveCount(0);
+    await expect(properties(page).locator('[data-status]:visible')).toHaveCount(0);
 
     // The column mapping is a REQUIRED config field the operator fills — an empty
     // palette-dropped copy is refused at save (#1480). One row is enough here;
@@ -147,7 +148,7 @@ test.describe('#1139 — copy-node authoring', () => {
     // Read from the persisted version, because a picker showing the right value
     // proves the store round-tripped it, not that the SERVER stored it — and
     // these two fields are exactly the ones an unremapped-ref bug loses silently.
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       catalogVersion: number;
@@ -166,7 +167,7 @@ test.describe('#1139 — copy-node authoring', () => {
     // that made #1167's 23 -> 24 bump show up here rather than only in the
     // shared package's own tests. Importing `CATALOG_VERSION` would make this
     // assert that two copies of one constant agree, which is not the claim.
-    expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
+    expect(latest.catalogVersion).toBe(97); // #1753 — Delete Log mode
 
     await expectQuiet(page, problems);
   });
@@ -243,7 +244,7 @@ test.describe('#1139 — copy-node authoring', () => {
 
     // The round trip, read from the PERSISTED version — a control showing the
     // right value proves the store round-tripped it, not that the server has it.
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       nodes: { type: string; config?: { mapping?: unknown } }[];
@@ -355,7 +356,7 @@ test.describe('#1170 — Auto-map and the unmapped advisory', () => {
 
     // §6.3's whole point, read off the PERSISTED version: an explicit mapping,
     // with `onError` written in rather than defaulted, because auto-map chose it.
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       nodes: { type: string; config?: { mapping?: unknown } }[];
@@ -453,7 +454,7 @@ test.describe('#1178 — the expression picker on a mapping cell', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       nodes: { type: string; config?: { mapping?: unknown } }[];

@@ -4,6 +4,7 @@ import { previewDatasetSource } from '../../api/datasets';
 import { LabelledControl } from '../../lib/LabelledControl';
 import { formatOutputValue } from '../runs/format';
 import { dynamicBindNames, previewInline } from './inlineSource';
+import { Status } from '../../shell/announcer';
 
 type Shown =
   | { readonly key: string; readonly loading: true; readonly request: AbortController }
@@ -101,9 +102,9 @@ export function SourcePreview({
         )}
       </div>
       {connectionParams && (
-        <p className="contract-advisory" role="status">
+        <Status className="contract-advisory">
           Preview reads the connection as saved: this node’s connection parameters are not applied.
-        </p>
+        </Status>
       )}
       {current !== null && !current.loading && <PreviewResult result={current.result} />}
     </>
@@ -112,11 +113,7 @@ export function SourcePreview({
 
 function PreviewResult({ result }: { result: DatasetPreviewResult }) {
   if (!result.ok) {
-    return (
-      <p role="status" className="probe-failed">
-        {result.error}
-      </p>
-    );
+    return <Status className="probe-failed">{result.error}</Status>;
   }
   const { rows } = result;
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
@@ -129,9 +126,7 @@ function PreviewResult({ result }: { result: DatasetPreviewResult }) {
         : `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`);
   return (
     <>
-      <p role="status" className="page-hint">
-        {caption}
-      </p>
+      <Status className="page-hint">{caption}</Status>
       {rows.length > 0 && (
         <div className="source-preview-rows">
           <table aria-label="Preview rows">

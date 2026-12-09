@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QUICK_ACTION_PARAM } from '../lib/quickAction';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   computeRunCost,
   type Pipeline,
   type PipelineSummary,
-  type PipelineVersion,
+  type PipelineVersionHistoryItem,
 } from '@autonomy-studio/shared';
 import { PipelinesPage } from './PipelinesPage';
 import { ApiError } from '../api/client';
@@ -555,15 +556,19 @@ describe('PipelinesPage', () => {
         pipelineId: 'pl_1',
         resourceId: 'res_pl1',
         version: 2,
-        nodes: [],
-        edges: [],
-        containers: [],
+        nodeCount: 0,
+        edgeCount: 0,
+        containerCount: 0,
         params: [{ name: 'region', type: 'string', required: false, default: 'eu' }],
-        outputs: [],
-        catalogVersion: 1,
+        outputCount: 0,
         createdAt: 0,
-      } as unknown as PipelineVersion;
-      const v1 = { ...v2, id: 'pv_1', version: 1, params: [] } as unknown as PipelineVersion;
+      } as unknown as PipelineVersionHistoryItem;
+      const v1 = {
+        ...v2,
+        id: 'pv_1',
+        version: 1,
+        params: [],
+      } as unknown as PipelineVersionHistoryItem;
       const seedRan = () => {
         listMock.mockResolvedValue([pipeline({ name: 'Nightly' })]);
         summariesMock.mockResolvedValue([
@@ -825,7 +830,7 @@ describe('PipelinesPage', () => {
           await user.click(drawer.getByRole('button', { name: 'Duplicate' }));
           await waitFor(() => expect(duplicateMock).toHaveBeenCalledTimes(1));
           expect(duplicateMock.mock.calls[0]![1]).toBe('Restored');
-          expect(duplicateMock.mock.calls[0]![2]).toBe(v1);
+          expect(duplicateMock.mock.calls[0]![2]).toBe(1);
         });
 
         it('Clone from version… starts on the version below the head, focused', async () => {
@@ -839,7 +844,7 @@ describe('PipelinesPage', () => {
           await drawer.findByRole('option', { name: 'Latest (v2)' });
           await user.click(drawer.getByRole('button', { name: 'Clone' }));
           await waitFor(() => expect(duplicateMock).toHaveBeenCalledTimes(1));
-          expect(duplicateMock.mock.calls[0]![2]).toBe(v1);
+          expect(duplicateMock.mock.calls[0]![2]).toBe(1);
         });
 
         it('offers Clone from version… only once there is a version to go back to', async () => {
@@ -900,11 +905,11 @@ describe('PipelinesPage', () => {
           await user.selectOptions(drawer.getByRole('combobox', { name: 'Version' }), 'v1');
           await user.click(drawer.getByRole('button', { name: 'Duplicate' }));
           await waitFor(() => expect(duplicateMock).toHaveBeenCalledTimes(1));
-          expect(duplicateMock.mock.calls[0]![2]).toBe(v1);
+          expect(duplicateMock.mock.calls[0]![2]).toBe(1);
         });
 
         it('waits for the list before copying a chosen version', async () => {
-          let answer!: (v: PipelineVersion[]) => void;
+          let answer!: (v: PipelineVersionHistoryItem[]) => void;
           versionsMock.mockReturnValue(new Promise((r) => (answer = r)));
           const user = userEvent.setup();
           renderPage();
@@ -1732,6 +1737,28 @@ describe('PipelinesPage', () => {
     await user.click(drawer.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('form', { name: 'Import' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import' })).toHaveFocus();
+  });
+
+  it('#1399 OR8 — Home’s quick actions: ?do=new opens New pipeline, ?do=import opens Import, once', async () => {
+    const user = userEvent.setup();
+    const { router } = renderWithDataRouter(
+      <PipelinesPage store={createPipelinesStore()} />,
+      `/author/pipelines?${QUICK_ACTION_PARAM}=new`,
+    );
+    expect(await screen.findByRole('form', { name: 'New pipeline' })).toBeInTheDocument();
+    // Pressed through the toolbar button, and the param dropped so a reload does not reopen it.
+    expect(router.state.location.search).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: '+ New pipeline' })).toHaveFocus();
+  });
+
+  it('#1399 OR8 — ?do=import opens the Import drawer', async () => {
+    renderWithDataRouter(
+      <PipelinesPage store={createPipelinesStore()} />,
+      `/author/pipelines?${QUICK_ACTION_PARAM}=import`,
+    );
+    const drawer = within(await screen.findByRole('form', { name: 'Import' }));
+    expect(drawer.getByLabelText('Export file')).toBeInTheDocument();
   });
 
   it('holds the Import drawer open while the demo loads, then refreshes the list', async () => {

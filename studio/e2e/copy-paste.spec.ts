@@ -10,6 +10,7 @@ import {
 } from './support/canvasGraph';
 import { nodeById, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { dockPaste, properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * U21 slice 3 — copy/paste on the authoring canvas, and the ref remapping that
@@ -85,12 +86,16 @@ test.describe('copy/paste on the canvas (U21)', () => {
     await expect(panel.getByRole('heading', { name: '2 selected' })).toBeVisible();
 
     await page.keyboard.press('Meta+c');
-    await expect(page.getByText('Copied 2 activities.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Copied 2 activities.'),
+    ).toBeVisible();
     // A copy is not a doc edit: nothing new is drawn yet.
     await expect(canvasNodes(page)).toHaveCount(3);
 
     await page.keyboard.press('Meta+v');
-    await expect(page.getByText('Pasted 2 activities.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Pasted 2 activities.'),
+    ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(5);
     // Four edges: the two originals, the copied b→c, and the re-derived a→b'.
     await expect(edgeGroup(page)).toHaveCount(4);
@@ -101,7 +106,7 @@ test.describe('copy/paste on the canvas (U21)', () => {
     // without its upstream is refused there, and this line is where it shows up.
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;
@@ -138,7 +143,9 @@ test.describe('copy/paste on the canvas (U21)', () => {
     // save wipes, no later act on this canvas owns it — so left un-expiring it
     // would still be sitting here under the save that came after it, claiming
     // to describe work the operator has long since moved on from.
-    await expect(page.getByText('Pasted 2 activities.')).toBeHidden({ timeout: 15_000 });
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Pasted 2 activities.'),
+    ).toBeHidden({ timeout: 15_000 });
 
     await expectQuiet(page, problems);
   });
@@ -165,7 +172,9 @@ test.describe('copy/paste on the canvas (U21)', () => {
     // ⌘D is the same clone without the clipboard round trip.
     await marqueeAllNodes(page, 2);
     await page.keyboard.press('Meta+d');
-    await expect(page.getByText('Duplicated 2 activities.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Duplicated 2 activities.'),
+    ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(4);
 
     await expectQuiet(page, problems);
@@ -219,12 +228,18 @@ test.describe('copy/paste on the canvas (U21)', () => {
 
     await marqueeAllNodes(page, 2);
     await page.keyboard.press('Meta+c');
-    await expect(page.getByText('Copied 2 activities.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Copied 2 activities.'),
+    ).toBeVisible();
 
     await openInApp(page, targetId, ['z', 'a']);
     await expect(canvasNodes(page)).toHaveCount(2);
     await page.keyboard.press('Meta+v');
-    await expect(page.getByText('Pasted 2 activities from another pipeline.')).toBeVisible();
+    await expect(
+      page
+        .getByTestId('editor-status-strip')
+        .getByText('Pasted 2 activities from another pipeline.'),
+    ).toBeVisible();
     // Fit before COUNTING: the canvas culls off-screen nodes, and the #1336
     // reveal pans to the PASTE, which at the wider canvas the #852 bottom dock
     // gives (and so a closer fitted zoom) can take the originals out of view.
@@ -237,7 +252,7 @@ test.describe('copy/paste on the canvas (U21)', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(targetId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(targetId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;
@@ -283,12 +298,18 @@ test.describe('copy/paste on the canvas (U21)', () => {
 
     await marqueeAllNodes(page, 2);
     await page.keyboard.press('Meta+c');
-    await expect(page.getByText('Copied 2 activities.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Copied 2 activities.'),
+    ).toBeVisible();
 
     await openInApp(page, targetId, ['z', 'a']);
     const before = await viewportSettled(page);
     await page.keyboard.press('Meta+v');
-    await expect(page.getByText('Pasted 2 activities from another pipeline.')).toBeVisible();
+    await expect(
+      page
+        .getByTestId('editor-status-strip')
+        .getByText('Pasted 2 activities from another pipeline.'),
+    ).toBeVisible();
 
     const copies = page.locator('.react-flow__node:not([data-id="z"]):not([data-id="a"])');
     await expect(copies).toHaveCount(2);
@@ -320,14 +341,18 @@ test.describe('copy/paste on the canvas (U21)', () => {
 
     await page.getByTestId('rf__node-b').click();
     await page.keyboard.press('Meta+c');
-    await expect(page.getByText('Copied 1 activity.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Copied 1 activity.'),
+    ).toBeVisible();
 
     await openInApp(page, targetId, ['z', 'a']);
     await dockPaste(page).click();
     await expect(
-      page.getByText(
-        'Not pasted: the copied activities read from a, which was not copied. Copy it too.',
-      ),
+      page
+        .getByTestId('editor-status-strip')
+        .getByText(
+          'Not pasted: the copied activities read from a, which was not copied. Copy it too.',
+        ),
     ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(2);
 
@@ -346,7 +371,9 @@ test.describe('copy/paste on the canvas (U21)', () => {
     // #1477 OR29 — Paste lives in the dock's header, where an operator
     // discovers the gesture exists at all whatever is selected.
     await dockPaste(page).click();
-    await expect(page.getByText('Nothing has been copied yet.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Nothing has been copied yet.'),
+    ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(1);
 
     await expectQuiet(page, problems);
@@ -391,20 +418,28 @@ test.describe('copy/paste on the canvas (U21)', () => {
 
     await page.getByRole('button', { name: 'Configure Until 1' }).click();
     await page.keyboard.press('Meta+c');
-    await expect(page.getByText('Copied Until 1.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Copied Until 1.'),
+    ).toBeVisible();
     // A container is never cut — said, not silently ignored.
     await page.keyboard.press('Meta+x');
-    await expect(page.getByText('A container cannot be cut. Copy it with ⌘C.')).toBeVisible();
+    await expect(
+      page
+        .getByTestId('editor-status-strip')
+        .getByText('A container cannot be cut. Copy it with ⌘C.'),
+    ).toBeVisible();
 
     await openInApp(page, targetId, ['z', 'a']);
     await page.keyboard.press('Meta+v');
-    await expect(page.getByText('Pasted Until 1 from another pipeline.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Pasted Until 1 from another pipeline.'),
+    ).toBeVisible();
     await expect(page.locator('.flow-container')).toHaveCount(1);
 
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(targetId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(targetId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;
@@ -439,19 +474,23 @@ test.describe('copy/paste on the canvas (U21)', () => {
 
     await nodeById(page, 'b').click();
     await page.keyboard.press('Meta+x');
-    await expect(page.getByText('Cut 1 activity.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Cut 1 activity.'),
+    ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(1);
     await expect(edgeGroup(page)).toHaveCount(0);
 
     await page.keyboard.press('Meta+v');
-    await expect(page.getByText('Pasted 1 activity.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Pasted 1 activity.'),
+    ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(2);
     await expect(edgeGroup(page)).toHaveCount(1);
 
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.getByText(/^Saved v2\.$/)).toBeVisible();
 
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     expect(res.status()).toBe(200);
     const versions = (await res.json()) as {
       version: number;
@@ -495,6 +534,8 @@ test.describe('copy/paste on the canvas (U21)', () => {
       'Paste⌘V',
       // #1597 — greyed here: this canvas has no container to move into.
       /^Move into/,
+      // #1613 — Wrap in ▸ ForEach / Until / Stage: a new box round the selection.
+      /^Wrap in/,
       // #1694 OR42 — the activity's switch, in its own group before Delete.
       'Deactivate',
       'Delete⌫',
@@ -505,7 +546,9 @@ test.describe('copy/paste on the canvas (U21)', () => {
     await page.keyboard.press('Backspace');
     await expect(canvasNodes(page)).toHaveCount(2);
     await menu.getByRole('menuitem', { name: /Copy/ }).click();
-    await expect(page.getByText('Copied 1 activity.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Copied 1 activity.'),
+    ).toBeVisible();
     await expect(menu).toHaveCount(0);
 
     // The empty canvas offers Paste alone, and the keyboard can take it.
@@ -513,7 +556,9 @@ test.describe('copy/paste on the canvas (U21)', () => {
     await expect(menu.getByRole('menuitem')).toHaveText(['Paste⌘V']);
     await expect(menu.getByRole('menuitem', { name: /Paste/ })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.getByText('Pasted 1 activity.')).toBeVisible();
+    await expect(
+      page.getByTestId('editor-status-strip').getByText('Pasted 1 activity.'),
+    ).toBeVisible();
     await expect(canvasNodes(page)).toHaveCount(3);
     // The copy keeps `b`'s upstream, as a ⌘V paste in the same pipeline does.
     await expect(edgeGroup(page)).toHaveCount(2);

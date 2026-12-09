@@ -1,0 +1,43 @@
+/* The one table style. */
+
+/* #1594 OR40 S3d — the one table style. Every grid and table in the app
+   takes it from these element rules: a list (Pipelines, Runs, Activity runs,
+   every Manage list), a run's facts (Variables, Globals, Events), and a form's
+   rows (`RowTable`, which keeps only its own cell padding, below).
+
+   A row is `--row-h` (32px compact, 36px comfortable). `height` on a cell is a
+   minimum, so a row whose cell holds a block (a capped JSON value, a
+   diagnostic's sentence) still grows; a list's free text is cut to one line
+   instead (`lib/OneLine.tsx`), whole in its tooltip. Cells are 8px either side
+   and centred. A column header is body-strong and muted and never wraps; a
+   row header (`<th scope="row">`, a variable's name) may. A number is
+   right-aligned in tabular figures (`.num`, header and cells alike). An id is
+   `<code>` or `CopyableId`, so it is in the mono face (`tokens.css`). */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--space-4);
+}
+
+th,
+td {
+  height: var(--row-h);
+  text-align: left;
+  vertical-align: middle;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+th {
+  color: var(--muted);
+  font: var(--type-body-strong);
+}
+
+thead th {
+  white-space: nowrap;
+}
+
+:is(th, td).num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

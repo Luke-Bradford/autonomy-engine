@@ -112,7 +112,7 @@ export type RunNodeMeasure = Pick<
   NodeActivity,
   'startedAtMs' | 'endedAtMs' | 'outputValues' | 'copiedFromRunId'
 > &
-  Partial<Pick<NodeActivity, 'lastOutput' | 'spans'>>;
+  Partial<Pick<NodeActivity, 'lastOutput' | 'spans' | 'waiting'>>;
 
 /** The version-derived half of a run card — see `RunNodeData.card`. */
 export interface RunCard {
@@ -482,7 +482,10 @@ export function runFlowNodes(
           ? runNodeFacts(n.type, row)
           : running
             ? runNodeLiveFacts(n.type, row)
-            : null,
+            : status === 'wait_pending'
+              ? // #1746 — a Wait until parked on a re-check says why, on hover.
+                (row?.waiting?.reason ?? null)
+              : null,
       liveStart:
         running && options.live === true && row?.spans !== undefined
           ? (liveSpanStart({ ...row, spans: row.spans }) ?? null)
@@ -671,6 +674,62 @@ export function runNodeOverlay(
     }
   }
   return out;
+}
+
+/** Key-sorted JSON, so two configs equal as data compare equal as text. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const o = value as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * #1431 — what makes a box THE box a run ran: its type (kind) and config, as
+ * data. A box's id is not enough: the editor mints `http_request_1` again once
+ * the first is deleted, and an edited box is no longer what the run measured.
+ * Position, name and description are left out — they change what a box looks
+ * like, not what it did. A container's children are left out too: its own
+ * settings are what its status describes.
+ */
+export function boxFingerprints(doc: RunDoc): Map<string, string> {
+  return new Map<string, string>([
+    ...doc.nodes.map((n) => [n.id, stableJson({ type: n.type, config: n.config })] as const),
+    ...(doc.containers ?? []).map((c) => {
+      const own = Object.fromEntries(
+        Object.entries(c).filter(([k]) => k !== 'children' && k !== 'description'),
+      );
+      return [c.id, stableJson(own)] as const;
+    }),
+  ]);
+}
+
+/**
+ * #1431 — the ids of the boxes of `draft` that are NOT the ones `baseline` (the
+ * fingerprints taken when the run started) described: deleted since, minted
+ * again under a reused id, or edited. Their overlay entries describe something
+ * else.
+ *
+ * Against a baseline taken from the working graph itself, never against the
+ * run's version document: the editor normalises a loaded node's config (it
+ * backfills `outputs`), so the two never compare equal even when nothing was
+ * touched.
+ */
+export function boxesChangedSince(
+  baseline: ReadonlyMap<string, string>,
+  draft: RunDoc,
+): Set<string> {
+  const now = boxFingerprints(draft);
+  const changed = new Set<string>();
+  for (const [id, fp] of now) if (baseline.get(id) !== fp) changed.add(id);
+  for (const id of baseline.keys()) if (!now.has(id)) changed.add(id);
+  return changed;
 }
 
 /**

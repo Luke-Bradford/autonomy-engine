@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EngineEvent } from '@autonomy-studio/shared';
 import {
   appendEngineEvent,
+  stampEvent,
   loadEngineEvents,
   RunLogUnparseableError,
   terminalFactFromLog,
@@ -205,5 +206,40 @@ describe('#646 — loadEngineEvents types log corruption at the source', () => {
     const { db } = freshDb();
     const run = seedRunWithEvent(db);
     expect(loadEngineEvents(db, run.id)).toHaveLength(1);
+  });
+});
+
+describe('#450 E5b — stampEvent / the append choke point stamps `at`', () => {
+  it('stamps an event that has none, from the supplied clock', () => {
+    const at = new Date('2026-03-05T10:00:00.000Z');
+    expect(stampEvent(started, () => at)).toMatchObject({ at: '2026-03-05T10:00:00.000Z' });
+  });
+
+  it('keeps an `at` already on the event', () => {
+    const ev: EngineEvent = { ...started, at: '2020-01-01T00:00:00.000Z' };
+    expect(stampEvent(ev, () => new Date())).toBe(ev);
+  });
+
+  it('appendEngineEvent persists and returns the stamped event', () => {
+    const { db } = freshDb();
+    const pipeline = createPipeline(db, { ownerId: 'local', name: 'P' });
+    const pv = createPipelineVersion(db, {
+      pipelineId: pipeline.id,
+      params: [],
+      outputs: [],
+      nodes: [{ id: 'a', type: 'agent_task', config: { task: 't' }, position: { x: 0, y: 0 } }],
+      edges: [],
+      catalogVersion: CATALOG_VERSION,
+    });
+    const run = createRun(db, {
+      ownerId: 'local',
+      pipelineVersionId: pv.id,
+      triggerId: null,
+      parentRunId: null,
+      params: {},
+    });
+    const { record, event } = appendEngineEvent(db, { ...started, runId: run.id });
+    expect(typeof event.at).toBe('string');
+    expect(record.payload).toEqual(event);
   });
 });

@@ -6,6 +6,7 @@ import {
   GET_METADATA_FILE_DATASET_FIELDS,
   GET_METADATA_FS_FIELDS,
   GET_METADATA_TABLE_FIELDS,
+  GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND,
   getMetadataKindIssue,
   getMetadataNodeIssue,
   getActivity,
@@ -83,13 +84,22 @@ describe('get_metadata config (#1600 OR41 C8a)', () => {
     const entry = getActivity(GET_METADATA_ACTIVITY_TYPE);
     expect(entry?.title).toBe('Get metadata');
     expect(entry?.kind).toBe('execution');
-    expect(entry?.connectionKinds).toEqual(['fs', 'sqlite', 'postgres']);
+    // #1404 OR13 S3c — and an s3 connection, read as a file store. #1406 OR15
+    // S4b — and a mysql table.
+    expect(entry?.connectionKinds).toEqual([
+      'fs',
+      'sqlite',
+      'postgres',
+      's3',
+      'azure_blob',
+      'mysql',
+    ]);
     // C8c — a table only through a dataset, which a path does not need; C8c-2 —
     // a delimited or Excel file through one too.
     expect(entry?.datasetKinds).toEqual({
       // #1405 — and a JSON, JSON Lines or Parquet file.
       source: ['table', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
-      optionalOn: ['fs'],
+      optionalOn: ['fs', 's3', 'azure_blob'],
     });
     expect(entry?.inPalette).not.toBe(false);
     const outputs = entry?.outputs ?? [];
@@ -170,6 +180,58 @@ describe('getMetadataKindIssue (#1600 OR41 C8c)', () => {
     );
   });
 
+  it('#1404 OR13 S3c: takes a path or a file dataset on s3, as on a file system', () => {
+    expect(
+      getMetadataKindIssue(
+        cfg({ path: 'in/', fieldList: [...GET_METADATA_FS_FIELDS] }),
+        's3',
+        false,
+      ),
+    ).toBeUndefined();
+    expect(
+      getMetadataKindIssue(cfg({ fieldList: [...GET_METADATA_FILE_DATASET_FIELDS] }), 's3', true),
+    ).toBeUndefined();
+    expect(getMetadataKindIssue(cfg({ fieldList: ['exists'] }), 's3', false)).toBe(
+      'File or folder path, or a delimited dataset chosen on Source, is required on an s3 connection',
+    );
+    expect(getMetadataKindIssue(cfg({ path: 'a.csv', fieldList: ['rowCount'] }), 's3', false)).toBe(
+      'Row count read a database table, not a file system path',
+    );
+    expect(
+      getMetadataKindIssue(
+        cfg({ path: 'a.csv', fieldList: ['exists'], waitUntil: 'minimumSize', minimumSize: 5 }),
+        's3',
+        false,
+      ),
+    ).toBeUndefined();
+  });
+
+  it('#1404 OR13 S4d: takes a path or a file dataset on azure_blob, as on s3', () => {
+    expect(
+      getMetadataKindIssue(
+        cfg({ path: 'in/', fieldList: [...GET_METADATA_FS_FIELDS] }),
+        'azure_blob',
+        false,
+      ),
+    ).toBeUndefined();
+    expect(
+      getMetadataKindIssue(
+        cfg({ fieldList: [...GET_METADATA_FILE_DATASET_FIELDS] }),
+        'azure_blob',
+        true,
+      ),
+    ).toBeUndefined();
+    expect(getMetadataKindIssue(cfg({ fieldList: ['exists'] }), 'azure_blob', false)).toBe(
+      'File or folder path, or a delimited dataset chosen on Source, is required on an azure_blob connection',
+    );
+    expect(GET_METADATA_FIELDS_BY_CONNECTION_KIND.azure_blob).toEqual(
+      GET_METADATA_FIELDS_BY_CONNECTION_KIND.fs,
+    );
+    expect(GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND.azure_blob).toEqual(
+      GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND.fs,
+    );
+  });
+
   it.each(['sqlite', 'postgres'] as const)("takes no path and a table's fields on %s", (kind) => {
     expect(
       getMetadataKindIssue(cfg({ fieldList: [...GET_METADATA_TABLE_FIELDS] }), kind, true),
@@ -207,6 +269,13 @@ describe('getMetadataKindIssue (#1600 OR41 C8c)', () => {
       'rowCount',
     ]);
     expect(GET_METADATA_FIELDS_BY_CONNECTION_KIND.postgres).toEqual(GET_METADATA_TABLE_FIELDS);
+    // #1404 OR13 S3c — an s3 object or folder answers what a file system path does.
+    expect(GET_METADATA_FIELDS_BY_CONNECTION_KIND.s3).toEqual(
+      GET_METADATA_FIELDS_BY_CONNECTION_KIND.fs,
+    );
+    expect(GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND.s3).toEqual(
+      GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND.fs,
+    );
   });
 });
 

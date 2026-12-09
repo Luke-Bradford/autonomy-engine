@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DatasetIoError,
+  readSqliteDatasetBatches,
   writeSqliteDatasetRows,
   type SinkValue,
   type SqliteWriteMode,
@@ -1323,6 +1324,65 @@ describe('concurrent writers in ONE process (#1423)', () => {
     await expect(writeTo(root, b, [5, 6])).resolves.toEqual({ rowsWritten: 2 });
     releaseA();
     await holder;
+  });
+});
+
+describe('a streaming READER of the same store in one process (#1489)', () => {
+  const sinkConfig = (root: string, path: string) => ({
+    nullOnError: [] as string[],
+    connectionConfig: writableConfig(root, path),
+    datasetKind: 'table' as const,
+    datasetConfig: { table: 'sink' },
+    columns: ['id'],
+    mode: 'append' as const,
+  });
+
+  /** A reader parked mid-scan: it has stepped once, so it holds the SHARED lock. */
+  async function parkedReader(root: string, path: string) {
+    const seed = new Database(path);
+    const ins = seed.prepare('INSERT INTO t (id, name) VALUES (?, ?)');
+    for (let i = 1; i <= 5; i += 1) ins.run(i, `r${i}`);
+    seed.close();
+    const reader = readSqliteDatasetBatches({
+      connectionConfig: { roots: [root], path },
+      datasetKind: 'table',
+      datasetConfig: { table: 't' },
+      batchRows: 1,
+    });
+    await reader.next();
+    return reader;
+  }
+
+  it("a commit that meets the reader's shared lock WAITS for it to drain, then lands", async () => {
+    const root = tempRoot();
+    const path = seedSink(root);
+    const reader = await parkedReader(root, path);
+    const write = writeSqliteDatasetRows(sinkConfig(root, path), one([{ id: 1 }, { id: 2 }]));
+    // Drained only after the commit has met the lock: a synchronous busy wait
+    // would freeze this timer and fail `database is locked`.
+    setTimeout(() => {
+      void (async () => {
+        for await (const _batch of reader) void _batch;
+      })();
+    }, 60);
+    await expect(write).resolves.toEqual({ rowsWritten: 2 });
+    expect(rowsOf(path, 'SELECT id FROM sink ORDER BY rowid')).toEqual([{ id: 1 }, { id: 2 }]);
+  });
+
+  it('a cancel while the commit waits stops it as `cancelled` and lands nothing', async () => {
+    const root = tempRoot();
+    const path = seedSink(root);
+    const reader = await parkedReader(root, path);
+    const controller = new AbortController();
+    const write = writeSqliteDatasetRows(
+      { ...sinkConfig(root, path), signal: controller.signal },
+      one([{ id: 1 }]),
+    );
+    setTimeout(() => controller.abort(), 40);
+    const err = await failure(write);
+    expect(err.kind).toBe('cancelled');
+    await reader.return();
+    expect(rowsOf(path, 'SELECT id FROM sink')).toEqual([]);
   });
 });
 

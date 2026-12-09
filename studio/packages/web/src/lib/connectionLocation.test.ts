@@ -13,6 +13,12 @@ describe('connectionLocation', () => {
       }),
     ).toBe('db.internal:6432/sales');
     expect(
+      connectionLocation({
+        kind: 'mysql',
+        config: { host: 'db.internal', port: 3307, database: 'sales' },
+      }),
+    ).toBe('db.internal:3307/sales');
+    expect(
       connectionLocation({ kind: 'sqlite', config: { roots: ['/srv'], path: '/srv/w.sqlite' } }),
     ).toBe('/srv/w.sqlite');
     expect(connectionLocation({ kind: 'fs', config: { roots: ['/in', '/out'] } })).toBe(
@@ -30,6 +36,21 @@ describe('connectionLocation', () => {
     ).toBe('s3://landing/team-a/');
     expect(connectionLocation({ kind: 's3', config: { bucket: 'landing' } })).toBe('s3://landing');
     expect(connectionLocation({ kind: 's3', config: {} })).toBeUndefined();
+    expect(
+      connectionLocation({
+        kind: 'azure_blob',
+        config: { account: 'acct', container: 'landing', prefix: 'team-a/' },
+      }),
+    ).toBe('azure://acct/landing/team-a/');
+    expect(
+      connectionLocation({ kind: 'azure_blob', config: { account: 'acct', container: 'landing' } }),
+    ).toBe('azure://acct/landing');
+    expect(connectionLocation({ kind: 'azure_blob', config: { account: 'acct' } })).toBeUndefined();
+    expect(
+      connectionLocation({ kind: 'gcs', config: { bucket: 'landing', prefix: 'team-a/' } }),
+    ).toBe('gs://landing/team-a/');
+    expect(connectionLocation({ kind: 'gcs', config: { bucket: 'landing' } })).toBe('gs://landing');
+    expect(connectionLocation({ kind: 'gcs', config: {} })).toBeUndefined();
   });
 
   it('drops user info and the query from a base URL: either can hold a credential', () => {

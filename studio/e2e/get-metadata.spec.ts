@@ -14,6 +14,7 @@ import {
 } from './support/seedDoc';
 import { pickConnection, properties } from './support/panels';
 import { seedConnection, seedDataset } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C8a — Get metadata on a file system connection (activity
@@ -117,7 +118,7 @@ test.describe('#1600 C8a — Get metadata', () => {
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as {
         id: string;
         version: number;
@@ -212,7 +213,7 @@ test.describe('#1600 C8a — Get metadata', () => {
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: { config: Record<string, unknown> }[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       expect(latest.nodes[0]!.config).toMatchObject({
@@ -344,7 +345,7 @@ test.describe('#1600 C8a — Get metadata', () => {
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as {
         id: string;
         version: number;
@@ -424,7 +425,7 @@ test.describe('#1600 C8a — Get metadata', () => {
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: { config: Record<string, unknown> }[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       expect(latest.nodes[0]!.config).toMatchObject({
@@ -506,7 +507,7 @@ test.describe('#1600 C8a — Get metadata', () => {
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: { config: Record<string, unknown> }[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       expect(latest.nodes[0]!.config).toMatchObject({
@@ -608,7 +609,7 @@ test.describe('#1600 C8a — Get metadata', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const node = latest.nodes[0]!;
@@ -706,7 +707,7 @@ test.describe('#1600 C8a — Get metadata', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const node = latest.nodes[0]!;

@@ -21,6 +21,7 @@ const sample = {
   webhook: null,
   event: null,
   window: null,
+  storageEvent: null,
   concurrency: { policy: 'skip_if_running' as const },
   runWindows: null,
   recurrence: null,
@@ -44,11 +45,26 @@ afterEach(() => {
 });
 
 describe('triggers API', () => {
-  it('lists triggers and hits GET /api/triggers', async () => {
-    const fetchMock = stubFetch(200, [sample]);
+  it('lists triggers by walking every page of GET /api/triggers', async () => {
+    // #1410 OR19 — the route is keyset-paginated; the wrapper follows
+    // `nextCursor` to the last page and returns the whole list.
+    const second = { ...sample, id: 'trg_2' };
+    const pages = [
+      { items: [sample], nextCursor: 'c1' },
+      { items: [second], nextCursor: null },
+    ];
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(pages.shift()) }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
     const out = await listTriggers();
-    expect(out).toEqual([sample]);
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/triggers');
+    expect(out).toEqual([sample, second]);
+    expect(fetchMock.mock.calls.map((c) => c[0] as string)).toEqual([
+      '/api/triggers?limit=100',
+      '/api/triggers?limit=100&cursor=c1',
+    ]);
   });
 
   it('parses a realistic (already-stripped) webhook config from a list response', async () => {
@@ -78,7 +94,7 @@ describe('triggers API', () => {
   });
 
   async function stubbedList(row: unknown) {
-    stubFetch(200, [row]);
+    stubFetch(200, { items: [row], nextCursor: null });
     return listTriggers();
   }
 

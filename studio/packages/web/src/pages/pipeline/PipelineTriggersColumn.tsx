@@ -21,6 +21,7 @@ import type { BindingSelection } from '../triggers/binding';
 import { triggersPath } from '../triggers/triggersPath';
 import { nextFireText } from './triggerColumnRules';
 import { useDisplayTimeZone } from '../../lib/useDisplayTimeZone';
+import { Skeleton } from '../../lib/Skeleton';
 
 /** How long after a shown time passes to re-read it: the clock delivers the
  * tick and arms the next within about a second of it falling due. */
@@ -234,7 +235,9 @@ export function PipelineTriggersColumn({
             {loadError}
           </p>
         )}
-        {shown === null && loadError === null && <p>Loading triggers…</p>}
+        {shown === null && loadError === null && (
+          <Skeleton label="Loading triggers…" shape="list" />
+        )}
         {shown !== null && shown.length === 0 && (
           <p className="page-hint">No triggers fire this pipeline yet.</p>
         )}

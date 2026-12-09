@@ -3,6 +3,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { addActivity } from './support/canvasGraph';
 import { fireAndSettle, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { properties } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C12b (catalogue §4.7) — Set variable · Operation *Pipeline return
@@ -84,7 +85,7 @@ test.describe('#1600 C12b — Pipeline return value', () => {
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as {
       id: string;
       version: number;

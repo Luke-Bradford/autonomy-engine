@@ -2,25 +2,30 @@ import { Navigate, type RouteObject } from 'react-router';
 import { AppShell } from './shell/AppShell';
 import { sectionLabel } from './shell/hubs';
 import type { ShellRouteHandle } from './shell/routeHandle';
-import { HomePage } from './pages/HomePage';
-import { ConnectionsPage } from './pages/ConnectionsPage';
-import { DatasetsPage } from './pages/DatasetsPage';
-import { DatasetDetailRoute } from './pages/datasets/DatasetDetailRoute';
-import { SecretsPage } from './pages/SecretsPage';
-import { GlobalParamsPage } from './pages/GlobalParamsPage';
-import { PipelinesPage } from './pages/PipelinesPage';
-// #698 — loaded on demand (React Flow is reachable only from this route); the
-// `<Suspense>` boundary is in `AppShell`, inside `<main>`.
-import { PipelineCanvasRoute } from './pages/author/PipelineCanvasRoute.lazy';
-import { TriggersPage } from './pages/TriggersPage';
-import { WorkspaceGitPage } from './pages/WorkspaceGitPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { RunsPage } from './pages/runs/RunsPage';
-import { AiActivityPage } from './pages/monitor/AiActivityPage';
-import { AuditPage } from './pages/monitor/AuditPage';
-import { RunDetailRoute } from './pages/runs/RunDetailRoute';
 import { LegacyRunRedirect } from './pages/runs/LegacyRunRedirect';
-import { NotFoundPage } from './pages/NotFoundPage';
+// #1411 OR20 — every page loads on demand (#698 began with the canvas); the
+// `<Suspense>` boundary is in `AppShell`, inside `<main>`.
+import {
+  AiActivityPage,
+  AlertsPage,
+  AuditPage,
+  ConnectionsPage,
+  DatasetDetailRoute,
+  DatasetsPage,
+  GlobalParamsPage,
+  HelpPage,
+  HomePage,
+  IntegrationsPage,
+  NotFoundPage,
+  PipelineCanvasRoute,
+  PipelinesPage,
+  RunDetailRoute,
+  RunsPage,
+  SecretsPage,
+  SettingsPage,
+  TriggersPage,
+  WorkspaceGitPage,
+} from './pages/lazyPages';
 import { shortId } from './lib/ids';
 
 /**
@@ -177,6 +182,11 @@ export const ROUTES: RouteObject[] = [
             element: <AuditPage />,
             handle: { crumb: sectionLabel('/monitor/audit') } satisfies ShellRouteHandle,
           },
+          {
+            path: 'alerts',
+            element: <AlertsPage />,
+            handle: { crumb: sectionLabel('/monitor/alerts') } satisfies ShellRouteHandle,
+          },
         ],
       },
 
@@ -242,8 +252,27 @@ export const ROUTES: RouteObject[] = [
          therefore the whole trail. */
       {
         path: 'settings',
-        element: <SettingsPage />,
         handle: { crumb: 'Settings' } satisfies ShellRouteHandle,
+        children: [
+          { index: true, element: <SettingsPage /> },
+          /* #1418 OR25 — the workspace's integrations: each concern's default,
+             override and version status. */
+          {
+            path: 'integrations',
+            element: <IntegrationsPage />,
+            handle: { crumb: 'Integrations' } satisfies ShellRouteHandle,
+          },
+        ],
+      },
+
+      /* #1414 OR23 S3 — the user guide (`studio/docs/guide/`), a sibling of the
+         hubs like Settings: it is about the whole product, not one hub. One
+         splat route serves `/help` (the guide's contents) and every page under
+         it; the page publishes its own title as the crumb. */
+      {
+        path: 'help/*',
+        element: <HelpPage />,
+        handle: { crumb: 'Help' } satisfies ShellRouteHandle,
       },
 
       /* U3r compatibility layer. `replace` throughout: a legacy path that

@@ -204,6 +204,53 @@ test.describe('#1597 — container membership from the canvas context menu', () 
 });
 
 /**
+ * #1613 — Wrap in ▸ on the activity menu: a NEW box around the selection, its
+ * panel open with the field it still needs focused, in one undoable edit.
+ */
+test.describe('#1613 — Wrap in ▸ ForEach / Until / Stage', () => {
+  test('wraps two selected activities in a ForEach, focuses Items, and one Undo removes it', async ({
+    page,
+  }) => {
+    const problems = collectPageProblems(page);
+    await openSeededCanvas(page, 'wrap-in-foreach', {
+      nodes: [
+        { id: 'a', position: { x: 0, y: 0 } },
+        { id: 'b', position: { x: 0, y: 260 } },
+      ],
+    });
+
+    await nodeById(page, 'a').click();
+    await nodeById(page, 'b').click({ modifiers: ['Meta'] });
+    await nodeById(page, 'b').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /^Wrap in/ }).click();
+    const asked = await captureConfirm(page, () =>
+      page
+        .getByRole('menu', { name: 'Wrap in' })
+        .getByRole('menuitem', { name: 'ForEach' })
+        .click(),
+    );
+    expect(asked).toContain('Wrap 2 activities in a ForEach container?');
+
+    await expectHolds(page, 'ForEach 1', 2);
+    // The box is selected, its panel is open, and the field a valid ForEach
+    // still needs has the keyboard.
+    const panel = page.getByRole('region', { name: 'Properties' });
+    await expect(panel.getByRole('textbox', { name: /^Items/ })).toBeFocused();
+    // Items is empty, so Problems lists it until it is filled.
+    expect((await validationIssues(page)).join('\n')).toContain('items');
+
+    await page.keyboard.press('Escape');
+    await page.locator('.react-flow__pane').click({ position: { x: 600, y: 20 } });
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(containerBox(page, 'ForEach 1')).toHaveCount(0);
+    await expect(nodeById(page, 'a')).toBeVisible();
+    await expect(nodeById(page, 'b')).toBeVisible();
+
+    await expectQuiet(page, problems);
+  });
+});
+
+/**
  * #840 — a membership edit on a doc that ALREADY has a container states what it
  * changes, before it changes it. The gap this closes is a SILENCE: `validateDoc`
  * accepts both docs, the badge stays empty, Save stays enabled, and the changed

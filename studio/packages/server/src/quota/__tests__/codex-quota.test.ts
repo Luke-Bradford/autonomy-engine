@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile, utimes, rm, symlink } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, writeFile, utimes, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -502,6 +502,68 @@ describe('createCodexAccountQuotaReader', () => {
 
     // Terminates, and still finds the real reading.
     expect(outcome.value?.seven_day?.utilization).toBe(0.64);
+  });
+
+  it('does not descend into day/month/year directories far older than the cutoff (#998)', async () => {
+    // Layout-aware pruning, NOT mtime-based: the directory is made unreadable,
+    // so any attempt to open it fails the whole walk into `reader_error`.
+    const sessionsRoot = await makeSessionsRoot();
+    await writeSession(
+      sessionsRoot,
+      '2026/08/07',
+      'fine',
+      tokenCountLine('2026-08-07T12:56:25.719Z', plusPlanLimits(64, 1786283144)),
+      NOW_S - 60,
+    );
+    const oldDay = join(sessionsRoot, '2020/01/01');
+    const oldMonth = join(sessionsRoot, '2021/03');
+    const oldYear = join(sessionsRoot, '2019');
+    await mkdir(oldDay, { recursive: true });
+    await mkdir(join(oldMonth, '15'), { recursive: true });
+    await mkdir(oldYear, { recursive: true });
+    const sealed = [oldDay, oldMonth, oldYear];
+    for (const dir of sealed) await chmod(dir, 0o000);
+    try {
+      const outcome = await createCodexAccountQuotaReader({
+        sessionsRoot,
+        now: () => NOW_MS,
+      }).read();
+      expect(outcome.unavailable).toBeNull();
+      expect(outcome.value?.seven_day?.utilization).toBe(0.64);
+    } finally {
+      for (const dir of sealed) await chmod(dir, 0o755);
+    }
+  });
+
+  it('still walks a date directory inside the slack window and a non-date-named one (#998)', async () => {
+    // A session started days before the cutoff can still be appended to, so a
+    // date directory only just past the cutoff must be walked; names that do not
+    // match the layout are never pruned.
+    const sessionsRoot = await makeSessionsRoot();
+    await writeSession(
+      sessionsRoot,
+      '2026/07/20',
+      'resumed',
+      tokenCountLine('2026-08-07T12:00:00.000Z', plusPlanLimits(41, 1786283144)),
+      NOW_S - 120,
+    );
+    expect(
+      (await createCodexAccountQuotaReader({ sessionsRoot, now: () => NOW_MS }).read()).value
+        ?.seven_day?.utilization,
+    ).toBe(0.41);
+
+    const other = await makeSessionsRoot();
+    await writeSession(
+      other,
+      'archive/2020/01/01',
+      'odd',
+      tokenCountLine('2026-08-07T12:00:00.000Z', plusPlanLimits(22, 1786283144)),
+      NOW_S - 120,
+    );
+    expect(
+      (await createCodexAccountQuotaReader({ sessionsRoot: other, now: () => NOW_MS }).read()).value
+        ?.seven_day?.utilization,
+    ).toBe(0.22);
   });
 
   it('never lets a filesystem failure become a reading', async () => {

@@ -5,12 +5,14 @@ import {
   TriggerSchema,
   recurrenceToCron,
   type NewTrigger,
+  type Paginated,
   type Recurrence,
   type Trigger,
   type TriggerMode,
 } from '@autonomy-studio/shared';
 import { pipelineVersions, triggers } from '../db/schema.js';
 import { newId } from './ids.js';
+import { afterCursor, pageOrder, toPage, type PageArgs } from './pagination.js';
 import type { CreateResourceOptions } from './pipelines.js';
 import type { Db } from './types.js';
 
@@ -76,6 +78,8 @@ export function createTrigger(db: Db, input: NewTrigger, opts?: CreateResourceOp
     event: parsed.event ?? null,
     // #5 S9 — same 3-state: omitted = "no window geometry" (null).
     window: parsed.window ?? null,
+    // #1408 OR17 — same 3-state: omitted = "no storage watch" (null).
+    storageEvent: parsed.storageEvent ?? null,
     schedule: deriveSchedule(recurrence, parsed.schedule),
     createdAt: now,
     updatedAt: now,
@@ -186,6 +190,30 @@ export function listTriggers(db: Db, filter: ListTriggersFilter = {}): Trigger[]
 }
 
 /**
+ * #1410 OR19 — one keyset page of an owner's triggers, oldest first: the
+ * `GET /api/triggers` read. Same shape as `listConnectionsPage`, so the list
+ * route answers a bounded page however many triggers the owner holds. The
+ * internal callers that need every trigger (the scheduler, the fan-out, the
+ * next-fires and resolved-versions reads) keep `listTriggers`.
+ */
+export function listTriggersPage(db: Db, ownerId: string, args: PageArgs): Paginated<Trigger> {
+  const rows = db
+    .select()
+    .from(triggers)
+    .where(
+      and(
+        eq(triggers.ownerId, ownerId),
+        args.cursor ? afterCursor(triggers.createdAt, triggers.id, args.cursor) : undefined,
+      ),
+    )
+    .orderBy(...pageOrder(triggers.createdAt, triggers.id))
+    .limit(args.limit + 1)
+    .all()
+    .map((row) => TriggerSchema.parse(row));
+  return toPage(rows, args.limit);
+}
+
+/**
  * #3 G5a (item ②) — the pipeline→dependent-triggers REVERSE lookup. A trigger
  * binds a pipeline ONLY through a concrete `pipeline_version_id` (immutability:
  * "unbound never fires" — a null binding never dispatches), so "every trigger
@@ -266,6 +294,9 @@ export function updateTrigger(db: Db, id: string, patch: Partial<NewTrigger>): T
     // #1483 — an omitted (or explicitly `undefined`) binding keeps the stored
     // one; spread alone would hand `undefined` to the read default and re-pin.
     versionBinding: patch.versionBinding ?? existing.versionBinding,
+    // #1408 OR17 — likewise an `undefined` watch keeps the stored one rather
+    // than reaching the read default (null) and clearing it.
+    storageEvent: patch.storageEvent === undefined ? existing.storageEvent : patch.storageEvent,
     schedule: resolveUpdateSchedule(existing, patch, recurrence),
     updatedAt: Date.now(),
   });

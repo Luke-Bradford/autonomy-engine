@@ -1,0 +1,1110 @@
+/* The app shell: the workspace column, loading and empty states, the hub rail, the secondary pane, the resources tree, icon buttons, the page header, the toolbar and links. */
+
+/* The workspace column: command bar over the routed page. This is the explicit
+   `grid-template-rows` the U0 spike asks for — React Flow needs an explicitly
+   sized parent, and a row track is what gives the canvas one.
+   #1594 OR40 S6p — three rows, each child naming its own (like the shell's
+   columns): command bar, the update banner, then the page. The banner is only
+   rendered when an update is out, and with two rows it then took the `1fr`
+   track — on a short page it grew to fill the viewport and pushed the page to
+   the bottom. An empty `auto` row is 0px, so with no banner the page starts
+   straight under the command bar. Measured in `e2e/shell-design.spec.ts`.
+   Both minimums are load-bearing HERE (unlike on `.content` and
+   `.secondary-pane__body`, which set `overflow`): a grid item's automatic minimum is
+   `auto` unless its overflow is other than `visible`, so without these the
+   track refuses to shrink below its content and the CONTAINER overflows
+   instead of `.content` scrolling. Verified by mutation — deleting either one
+   fails `e2e/shell-pane.spec.ts`. */
+.workspace {
+  grid-column: 4;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  min-height: 0;
+  min-width: 0;
+}
+
+.workspace > .content {
+  grid-row: 3;
+}
+
+.hub-rail {
+  /* Every shell child names its own column rather than relying on grid
+     auto-placement, which would otherwise depend on DOM order AND on how many
+     siblings happen to be rendered — and the pane and splitter both come and
+     go. Browser-verified the hard way: with the workspace auto-placed, hiding
+     the pane slid it two tracks left and crushed the whole app into a
+     zero-width sliver, while `grid-template-columns` still read correctly.
+     That is why the e2e measures element BOXES, not just the template. */
+  grid-column: 1;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  /* Column layout so the foot settles at the bottom, with the rail pinned to
+     the viewport so a `margin-top: auto` foot cannot park itself below the
+     fold. Since the shell became `height: 100vh` the track is exactly the
+     viewport and the document no longer scrolls, so `position: sticky` is now
+     belt-and-braces rather than the load-bearing fix it was — kept because
+     `height: 100vh` here is what the flex column measures against. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-2) 0 var(--space-1);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* The wordmark: a monogram whose real name, `Autonomy studio`, is visually
+   hidden text. Not a heading; each page's title is its h1 (#1594 OR40 S5). */
+.hub-rail__brand {
+  /* #1594 OR40 S6p — caption type at 600, on the ramp; it was 11.2/700 with
+     its own letter-spacing. */
+  font: var(--type-caption);
+  font-weight: var(--weight-strong);
+  color: var(--muted);
+  margin: 0;
+  padding-bottom: var(--space-2);
+}
+
+/* Present to assistive tech, absent from the layout. The clip-rect form rather
+   than `display:none`/`visibility:hidden`, both of which remove the element
+   from the accessibility tree — which would defeat the point. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  /* Back by its own 1px, so the box adds no overflow at its scroller's edge
+     (the editor's folding reads that overflow: `.toolbar`). */
+  margin: calc(-1 * var(--border-width));
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* #1249 — the shell's one live region. Fixed, so its 1px box is placed against
+   the viewport and never at the end of the scrolling page, where it would add
+   to the document's height. */
+.announcer {
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+/* #1398 OR7 — the loading skeleton (`lib/Skeleton.tsx`). Hidden for
+   `--skeleton-delay`, so a load that ends at once flashes nothing, then grey
+   bars in the shape of what is loading, pulsing until it arrives. */
+.skeleton {
+  animation: skeleton-appear 0s linear var(--skeleton-delay) both;
+}
+
+.skeleton__bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skeleton__bar {
+  height: var(--control-h);
+  border-radius: var(--radius-control);
+  background: var(--panel-2);
+  animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+
+/* A page: a header-width bar, then its content. */
+.skeleton--page .skeleton__bar:first-child {
+  width: 40%;
+  height: var(--header-h);
+}
+
+/* A table: one bar a row, on the row pitch. */
+.skeleton--table .skeleton__bars {
+  gap: var(--space-1);
+}
+
+.skeleton--table .skeleton__bar {
+  height: var(--row-h);
+}
+
+/* A list: rows of uneven length, so it reads as names, not a grid. */
+.skeleton--list .skeleton__bar:nth-child(even) {
+  width: 70%;
+}
+
+/* A canvas: one surface filling the space the graph will take. */
+.skeleton--canvas,
+.skeleton--canvas .skeleton__bars {
+  flex: 1;
+}
+
+.skeleton--canvas .skeleton__bar {
+  flex: 1;
+  min-height: calc(10 * var(--row-h));
+  border-radius: var(--radius-surface);
+}
+
+@keyframes skeleton-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton__bar {
+    animation: none;
+  }
+}
+
+/* #1398 OR7 — the empty state (`lib/EmptyState.tsx`): a picture, what is
+   missing, how it fills, and the one action, centred where the rows would be. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-6);
+  text-align: center;
+}
+
+.empty-state__picture {
+  width: calc(4 * var(--space-4));
+  height: calc(3 * var(--space-4));
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.empty-state__title {
+  margin: 0;
+  font: var(--type-section);
+}
+
+.empty-state__body {
+  margin: 0;
+  color: var(--muted);
+}
+
+.empty-state__action {
+  margin-top: var(--space-2);
+}
+
+.hub-rail__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  /* The rail itself clips (so a focus ring cannot bleed over the workspace),
+     which would silently cut off rail items on a short viewport. Scroll the
+     LIST instead — U15 adds a fifth item. */
+  overflow-y: auto;
+}
+
+.hub-rail__link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 44px;
+  color: var(--muted);
+  text-decoration: none;
+  /* The Fluent icon is an SVG sized in `em`, so the glyph size is set here:
+     the navigation size, not a button's `--icon-size` (#1594 OR40 S6p). */
+  font-size: var(--icon-size-nav);
+}
+
+.hub-rail__link:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+/* The spec's a11y criteria require a VISIBLE focus ring. The links span the
+   rail's full width and `.hub-rail` clips its overflow, so the UA's default
+   outline — drawn OUTSIDE the border box — would be sliced off on both edges.
+   A negative `outline-offset` draws the ring inside the box, where it survives
+   the clip. `:focus-visible`, not `:focus`, so a mouse click does not leave a
+   ring behind. */
+.hub-rail__link:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+.hub-rail__link--active {
+  background: var(--panel-2);
+  color: var(--accent);
+}
+
+/* Left accent bar. This is a SHAPE, not a hue: with the filled icon variant and
+   `aria-current`, it is the third channel carrying "you are here", so the state
+   survives greyscale, forced-colours mode, and colour-blind rendering — the
+   spec's "non-colour status" accessibility criterion. */
+.hub-rail__link--active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  width: 3px;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--accent);
+}
+
+.hub-rail__foot {
+  margin-top: auto;
+  display: flex;
+  /* Column, not the row this was before `VersionBadge` joined `ThemeToggle`
+     here: row-flex let the badge's text overflow the 48px rail sideways and
+     pushed the switch off-screen entirely (browser-verified). Stacked, both
+     fit the narrow rail the way the wordmark and hub icons above already do. */
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+/* Fluent's Switch reserves label space even when the label is absent; without
+   this the 48px rail would clip its focus ring. `fui-Switch` is Fluent v9's
+   stable slot classname (the Griffel hash classes beside it are NOT stable and
+   must never be selected on). */
+.hub-rail__foot .fui-Switch {
+  padding: 0;
+  min-width: 0;
+}
+
+/* #1594 OR40 S6p — caption type, on the ramp; it was 9.6px so that a version
+   fitted the 48px rail on one line. At 12px a version is wider than the rail,
+   which clips, so it WRAPS, centred: `VersionBadge` offers a break after each
+   `.` and `-` (`0.10.` / `12`, where the browser alone gives `0.10.1` / `2`),
+   never mid-number.
+   As a flex item of the rail's foot it is already no wider than the rail;
+   `overflow-wrap` is the backstop for a part still wider than the line. */
+.version-badge {
+  font: var(--type-caption);
+  color: var(--muted);
+  padding: 0 var(--space-1) var(--space-1);
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-banner {
+  /* #1594 OR40 S6p — its own row of the workspace (above), body type, 16px in
+     like the content frame. */
+  grid-row: 2;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  padding: var(--space-1) var(--space-4);
+  font: var(--type-body);
+}
+
+.update-banner button {
+  margin-inline: var(--space-1);
+}
+
+/* The published patch notes: markdown source shown as written, wrapped so a long
+   line never forces the banner wider than the page. */
+.update-banner__notes pre {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+
+.update-banner__error {
+  color: var(--danger, inherit);
+}
+
+/* The Home hub's shortcuts to the other hubs (U15 slice 1, #1085), kept
+   because `App.test.tsx` and `e2e/hub-nav.spec.ts` scope around Home naming
+   the same hubs as the rail. #1594 OR40 S6 — plain links in a row, not cards:
+   a work surface has no tiles. They take the one anchor colour (below).
+
+   Home's recent runs are the one table style (`.recent-runs` is only a hook
+   for the tests); their pipeline cell is cut by `OneLine`. */
+.hub-links {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+/* The four tiles share a row when the page is wide enough, each its own named
+   `Section`; no card chrome (OR40 S6). */
+.home-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-5);
+  margin-top: var(--space-2);
+}
+
+/* Every tile's heading on one line: the first is a first child, and would
+   otherwise sit higher than the rest. */
+.home-tiles > .section {
+  margin-top: 0;
+}
+
+.home-tile__figure {
+  font: var(--type-section);
+  margin-block: 0 var(--space-2);
+}
+
+.home-tile__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.home-tile__list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.home-tile__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.home-tile__empty {
+  color: var(--muted);
+  margin: 0;
+}
+
+.home-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  padding-left: var(--space-5);
+  margin: 0;
+}
+
+.home-checklist__state {
+  font: var(--type-caption);
+  color: var(--muted);
+}
+
+.home-checklist li[data-done='true'] .home-checklist__state {
+  color: var(--success);
+}
+
+/* --- Secondary pane + splitter + command bar (U3) ------------------------- */
+
+/* #1594 OR40 S5b — the pane's `nav` holds its body AND its resize separator, so
+   the separator is inside a landmark. It spans the shell's pane and splitter
+   tracks as a SUBGRID, so those tracks are sized exactly as they were: the body
+   sizes the pane track, the separator the splitter track. No `overflow` here:
+   the separator's focus ring is drawn outside its 5px and must not be clipped. */
+.secondary-pane {
+  grid-column: 2 / span 2;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* `display: grid` above beats the UA's `[hidden]`, so a collapsed pane must say
+   so itself (see `.activity-toolbox__list[hidden]`). */
+.secondary-pane[hidden] {
+  display: none;
+}
+
+.secondary-pane__body {
+  /* The pane's width lives HERE, on the element, not in the shell's track
+     template. Its `auto` track is then sized by this box when the pane exists
+     and collapses to 0 by itself when it does not — which is what makes "no
+     pane on this hub" and "the user collapsed it" the same free case.
+     `AppShell` writes `--pane-width` from the store; the fallback keeps a
+     missing property to a sane pane rather than an invalid declaration. */
+  width: var(--pane-width, 240px);
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  padding: var(--space-3) 0;
+  /* The pane scrolls itself rather than growing the shell — the shell is
+     viewport-height so the rail, pane and command bar all stay put. Setting
+     `overflow` also zeroes this item's automatic minimum size, so no explicit
+     `min-width: 0` is needed (unlike `.workspace`, which sets no overflow). */
+  overflow-y: auto;
+}
+
+.secondary-pane__title {
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-strong);
+  /* The line it had while an h2 took the title type; it kept its h2 when the
+     page title became the h1 (#1594 OR40 S5), and h2 is now the section type. */
+  line-height: var(--type-title-line);
+  color: var(--muted);
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-3);
+  /* The pane can be dragged down to `PANE_MIN_WIDTH`; a long hub name must
+     clip rather than force the track wider than the user asked for. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.secondary-pane__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.secondary-pane__link {
+  position: relative;
+  display: block;
+  /* #1594 OR40 S6i — one `--row-h` row per link, by line height rather than
+     flex centring: a flex box would stop the name's ellipsis applying. */
+  padding: 0 var(--space-3);
+  line-height: var(--row-h);
+  color: var(--text);
+  text-decoration: none;
+  font-size: var(--type-body-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.secondary-pane__link:hover {
+  background: var(--panel-2);
+}
+
+/* Same reasoning as the rail's ring: the pane clips its overflow, so a ring
+   drawn OUTSIDE the border box is sliced off at both edges. A negative offset
+   draws it inside, where the clip cannot reach it. */
+.secondary-pane__link:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+.secondary-pane__link--active {
+  background: var(--panel-2);
+  color: var(--accent);
+  /* Weight is a SHAPE channel, so "you are here" survives greyscale and
+     forced-colours mode alongside the accent bar below — the spec's
+     non-colour-status criterion, as on the rail. */
+  font-weight: var(--weight-strong);
+}
+
+.secondary-pane__link--active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--accent);
+}
+
+/* The drag handle. It gets its OWN grid track (the `auto` one; it sits in the
+   pane `nav`'s subgrid, see `.secondary-pane`) rather than being absolutely
+   positioned over the pane's edge: the pane body scrolls and clips its
+   overflow, so an overlaid handle would be sliced off — and a real track
+   keeps the grid arithmetic legible, which is what `e2e/shell-pane.spec.ts`
+   measures. No negative margin, for the same reason: the track's size is then
+   exactly this width. */
+.pane-splitter {
+  /* The second column of the pane's subgrid, i.e. the shell's third track. */
+  grid-column: 2;
+  width: 5px;
+  cursor: col-resize;
+  background: transparent;
+  /* A touch drag must resize the pane, not scroll the page. */
+  touch-action: none;
+}
+
+.pane-splitter:hover {
+  background: var(--accent);
+}
+
+/* Keyboard focus gets a real OUTLINE, not just the hover fill. Two reasons it
+   cannot share the hover rule: a background-only indicator is pixel-identical
+   to hover, so a keyboard user cannot tell focus from a stray pointer; and
+   under `forced-colors: active` the UA replaces author background colours
+   outright, leaving a control with NO focus indicator at all. This is the one
+   control whose keyboard operability is a named spec criterion, so it is the
+   last place to suppress an outline. So it takes the global ring at its
+   positive offset (unlike the rail and pane links, which are clipped by their
+   own `overflow` and draw it inside): the shell does not clip, and a 5px-wide
+   element needs the ring drawn outside it to be visible. */
+.pane-splitter:focus-visible {
+  background: var(--accent);
+}
+
+/* --- Factory resources tree (U4) ------------------------------------------ */
+
+.factory-resources__toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+.factory-resources__sort {
+  /* #732 — one native select; shrinks with the pane like the filter. */
+  min-width: 0;
+  width: 100%;
+}
+
+.factory-resources__filter {
+  /* The pane can be dragged down to `PANE_MIN_WIDTH`, so the field has to be
+     able to shrink: a text input's INTRINSIC minimum width is its `size`
+     attribute (~20 characters), which would otherwise push the toolbar wider
+     than the pane and force a horizontal scrollbar the user never asked for. */
+  flex: 1 1 auto;
+  min-width: 0;
+  /* #1594 OR40 S6i — no skin of its own: the one control layer draws it. */
+}
+
+/* #721 — the ONE flat icon-button treatment.
+   Three of these had been written out independently (the U3 command-bar pane
+   toggle, the U4 Factory resources row actions, and the Factory resources group
+   chevron), and the rail, command bar and pane are all on screen at once, so
+   the mismatch was directly comparable. This carries everything they genuinely
+   share: the reset off the global `button` rule, the hover fill, and the focus
+   ring. Call sites keep ONLY what differs, which since S2b is the rest colour.
+
+   #1594 OR40 S2b — and this is the SUBTLE variant's icon form (`button.subtle`
+   is its text form, below the bare `button` rule). The box is `--control-h`
+   square and the glyph `--icon-size` (the Fluent icons are `1em`, so the
+   button's font-size IS the glyph size; an icon button has no text to keep on
+   the body size). The per-family sizes it replaced (26px, 24px, 32px, an 18px
+   padded toggle) are gone: a call site now keeps only its rest colour. The
+   disclosures are not icon buttons in that sense and keep their own box (and
+   glyph): `.factory-resources__disclosure` and `.runs-grid__disclosure` (a tree
+   or row twisty) and `.activity-toolbox__disclosure` (a labelled heading row).
+
+   MUST BE DECLARED BEFORE its call sites. Every rule here is a single class
+   (specificity 0,1,0) and so are `.command-bar__pane-toggle` etc., so on a tie
+   SOURCE ORDER decides: moved below them, `padding: 0` would silently win and
+   collapse the toggle.
+
+   The ring is drawn INSIDE the border box (`--focus-ring-inset`) because both
+   the pane and the command bar clip their overflow, so a ring at a positive
+   offset is sliced off at both edges.
+
+   NOTE `button:hover:not(:disabled) { border-color: var(--accent) }` further
+   down is specificity (0,2,1) and therefore OUTRANKS `.icon-button:hover`
+   (0,2,0). It is invisible today only because `border: none` leaves no border
+   to colour — reintroduce any border width here and that global rule will
+   start painting an accent edge on hover. The hover stays at (0,2,0) (the
+   `:disabled` exclusion is in `:where()`), so a call site's tone or rest
+   colour declared later (`.editor-header__icon-button[data-tone]`) still wins
+   on hover. */
+.icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--radius-control);
+  font-size: var(--icon-size);
+  cursor: pointer;
+  /* The Fluent icons are SVGs sized in `em`; without this the line box adds
+     stray vertical space inside a fixed-size button. */
+  line-height: 0;
+}
+
+/* Not on a disabled one, where a fill would read as live (it replaces a
+   per-family `:disabled { background: none }` override). */
+.icon-button:hover:where(:not(:disabled)) {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.icon-button:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* #1397 OR6 — a list row's actions cell: the one common action inline, then
+   the row's `⋯` menu (`lib/RowMoreMenu.tsx`). A flex row, because
+   `.icon-button` is itself `display: flex` and would otherwise drop onto a
+   line of its own below the inline action. */
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The gap spaces the cell; the global `td button + button` margin would double it. */
+.row-actions > button + button {
+  margin-left: 0;
+}
+
+.row-actions .row-menu__trigger {
+  color: var(--text);
+}
+
+/* The menu's last item (Delete) in the theme's error colour. Fluent's own item
+   rules are atomic classes injected AFTER this sheet, at up to (0,3,0) for
+   hover/active, so every state here is matched at (0,4,0) or more to outrank
+   them. A DISABLED item keeps Fluent's disabled colour: red would read as
+   available. */
+.fui-MenuList .fui-MenuItem.row-menu__danger:not([aria-disabled='true']),
+.fui-MenuList .fui-MenuItem.row-menu__danger:not([aria-disabled='true']):hover,
+.fui-MenuList .fui-MenuItem.row-menu__danger:not([aria-disabled='true']):focus,
+.fui-MenuList .fui-MenuItem.row-menu__danger:not([aria-disabled='true']):focus-visible {
+  color: var(--error);
+}
+
+.factory-resources__icon-button {
+  /* Full-strength rather than `--muted` at rest, unlike the other two: these
+     are revealed by row hover/focus (opacity 0 -> 1 below), so by the time one
+     is visible the row is already the user's focus and a muted glyph reads as
+     disabled. */
+  color: var(--text);
+}
+
+.factory-resources__group {
+  display: flex;
+  align-items: center;
+}
+
+.factory-resources__group-link {
+  /* The group header's own link fills the rest of the row, so the whole strip
+     beside the chevron is the target rather than just the word. */
+  flex: 1 1 auto;
+  padding-left: var(--space-1);
+  font-weight: var(--weight-strong);
+}
+
+/* #721 — folded onto `.icon-button` with the other two. It gains a hover fill
+   and a 4px radius it did not have; that is the point of unifying rather than
+   leaving a third near-miss to be copied into a fourth. It also picks up the
+   shared `line-height: 0` — no rendered effect on a fixed-size flex-centred box
+   like this one, but noted so the inheritance is not a surprise later. */
+.factory-resources__disclosure {
+  width: 20px;
+  height: 24px;
+  /* #1594 OR40 S6i — the pane's content edge, so the chevron lines up under
+     the pane title and the filter. */
+  margin-left: var(--space-3);
+  /* The GLYPH on that edge, not just its box: the 20px stays as the target. */
+  justify-content: flex-start;
+  /* The chevron glyph is 1em: a twisty, so the caption size, not the icon size. */
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+.factory-resources__list {
+  /* Indented under the group header, so nesting is a SHAPE channel and not
+     just a colour one. 24px puts a name's text exactly under its group's
+     label (12px edge + 20px chevron + 4px, against 24px + the link's 12px). */
+  padding-left: var(--space-5);
+}
+
+.factory-resources__row {
+  display: flex;
+  align-items: center;
+}
+
+/* #1380 — a folder is the group header's shape one level down: chevron, then
+   the label, then its own indented list. */
+.factory-resources__folder-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  /* One tree row, like the pipeline rows around it. */
+  min-height: var(--row-h);
+}
+
+.factory-resources__folder-header .factory-resources__disclosure {
+  margin-left: 0;
+}
+
+.factory-resources__folder-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.factory-resources__folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-strong);
+}
+
+.factory-resources__folder-list {
+  padding-left: var(--space-5);
+}
+
+/* See `.activity-toolbox__list[hidden]` below: any author `display` beats the
+   UA's `[hidden]`, so a collapsed folder must not depend on nobody adding one. */
+.factory-resources__folder-list[hidden] {
+  display: none;
+}
+
+.factory-resources__row .secondary-pane__link {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The row's `⋯` is revealed on hover/focus, and it is `opacity`, NOT
+   `visibility: hidden` (the first cut) or `display: none`. Both of those
+   EXCLUDE an element from the accessibility tree, which would make
+   rename/duplicate/delete undiscoverable to a screen reader and unreachable by
+   a backwards Shift+Tab — the button is not focusable until the row already
+   has focus in it, so the reveal would depend on the very focus it gates.
+   `opacity: 0` keeps the element in the layout (rows do not jump), in the
+   a11y tree, and focusable; `:focus-within` then makes it visible the moment a
+   keyboard reaches it. */
+.factory-resources__row .factory-resources__icon-button {
+  opacity: 0;
+}
+
+.factory-resources__row:hover .factory-resources__icon-button,
+.factory-resources__row:focus-within .factory-resources__icon-button,
+.factory-resources__row .factory-resources__icon-button:focus-visible {
+  opacity: 1;
+}
+
+.factory-resources__name-row {
+  display: flex;
+  /* Wrapped rather than scrolled sideways: the field takes its own line (see
+     `.inline-name-form input`) and the buttons share the next. At the pane's
+     180px minimum in comfortable density, Duplicate and Cancel no longer fit
+     side by side and take a line each; nothing scrolls. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+}
+
+/* #1594 OR40 S6i — the one control layer draws the field and the buttons; the
+   field keeps only the accent edge that says it is being edited in place. Both
+   consumers (the tree's name row, the version history's clone form) sit in a
+   narrow column, so the field takes a line of its own and the buttons stay
+   together under it rather than wrapping one at a time. */
+.inline-name-form input {
+  flex: 1 1 100%;
+  min-width: 0;
+  border-color: var(--accent);
+}
+
+.inline-name-form button {
+  flex: 0 0 auto;
+}
+
+.factory-resources__empty,
+.factory-resources__error {
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-3);
+  font-size: var(--type-body-size);
+  color: var(--muted);
+}
+
+.factory-resources__error {
+  color: var(--error);
+}
+
+.command-bar {
+  /* #1594 OR40 S6p — a page header's row, 16px in like the content frame, so
+     the first crumb and the page title start at one x. */
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  min-height: var(--header-h);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+/* #721 — folded onto `.icon-button`. THREE deliberate changes came with it, all
+   browser-verified rather than assumed:
+     1. the box loses a TRANSPARENT 1px border (invisible, but it still occupied
+        layout space, so the button is now 2px narrower and shorter — measured
+        28x28 -> 26x26);
+     2. the radius drops from the global `button` rule's 6px to the shared 4px;
+     3. it inherits `flex: 0 0 auto`, which it did not have — so it can no longer
+        SHRINK inside the flex command bar. That is the wanted behaviour for a
+        fixed-size icon target (it previously had `flex-shrink: 1`), but it is a
+        real change, not a no-op.
+   #1594 OR40 S2b — its own padding and 18px glyph went: it is the shared
+   `--control-h` square now, like every icon button. */
+.command-bar__pane-toggle {
+  color: var(--muted);
+}
+
+.command-bar__breadcrumb ol {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  font: var(--type-body);
+}
+
+/* The crumb separator, with the `content: <string> / <alt-text>` form.
+   Moving it out of the markup into a `::before` is NOT enough on its own:
+   browser-verified against Chromium, generated content IS exposed to the
+   accessibility tree, and the crumb announced as "› Pipelines". The empty
+   ALT TEXT after the slash is what marks it decorative — verified in the same
+   session by re-reading the a11y tree, which then gave "Pipelines". A browser
+   without alt-text support falls back to announcing the glyph, which is the
+   status quo ante rather than a regression. */
+.command-bar__breadcrumb li + li::before {
+  content: '›' / '';
+  color: var(--muted);
+  margin-right: var(--space-1);
+}
+
+.command-bar__breadcrumb a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.command-bar__breadcrumb a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.command-bar__breadcrumb [aria-current='page'] {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.content {
+  /* #1396 — the form drawer that opens beside a list (`.drawer-layout-open`,
+     inside this element). Here, not on `:root`, which holds only the palette
+     (`palette.test.ts`).
+     #1594 OR40 S3 — ONE content frame: the same 16px on every page, so every
+     page's title starts at one left edge, and no reading-width cap. Grids use
+     the width; a form caps its controls rather than the page. */
+  --drawer-width: 460px;
+  --drawer-gap: 1.25rem;
+  padding: var(--space-4);
+  /* The shell is viewport-height, so this is the element that scrolls. No
+     explicit minimums: a grid item's automatic minimum only applies while its
+     overflow is `visible`, and setting `overflow-y` computes `overflow-x` to
+     `auto` too — so this one declaration already zeroes both. (`.workspace`
+     sets no overflow, which is why it still needs its pair.) Confirmed by
+     mutation: deleting `min-height: 0`/`min-width: 0` here changed nothing,
+     while deleting either from `.workspace` fails the e2e.
+     NOTE for U7/U8a: this now CLIPS. An absolutely-positioned in-page overlay
+     (properties panel, expression flyout) must portal to body, as the U0
+     spike's portal policy already requires. U8a took the OTHER exit and is
+     recorded here so the note is not read as unheeded: the expression flyout
+     opens IN FLOW (`.expression-picker-list`), pushing the form down rather
+     than floating over it, so there is no overlay for this rule to bite. */
+  overflow-y: auto;
+}
+
+/* #1594 OR40 S3 — the ONE page header (`lib/PageHeader.tsx`): the title on the
+   left and its toolbar on the right, on one `--header-h` row, on every page.
+   The title is the title type and gives way first (it ellipsizes; the page
+   passes the full name as its hover where a name can be long). */
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--header-h);
+  margin-bottom: var(--space-2);
+}
+
+/* #1594 OR40 S6d — a page's `?` (`PageHeader`'s `help`) opens its note under
+   the header row, at the row's width, so the row is the note's anchor. */
+.page-header:has(> .help-disclosure--inline) {
+  position: relative;
+}
+
+.page-header > h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  font: var(--type-title);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The toolbar: 8px between controls, every one centred on the row, packed to
+   the right. A control keeps its label on one line rather than wrapping and
+   growing the row; a search box is the one thing that gives way
+   (`.runs-search`). */
+.toolbar {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  /* No `justify-content: flex-end`: `margin-left: auto` already packs the
+     toolbar right, and flex-end would move an absolutely positioned child's
+     static box (a `visually-hidden` status) to the far edge, 1px past the row,
+     which the editor's folding reads as overflow. */
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  /* No `min-width: 0`: the automatic minimum is what the controls need, so a
+     row too narrow for them overflows to the right, into `.content`'s scroll
+     (and the editor's width-based folding, which reads that overflow), rather
+     than off the toolbar's start edge where nothing can scroll to it. */
+  margin-left: auto;
+}
+
+/* A toolbar whose children all rendered nothing (a fragment or component that
+   returned null, which `PageHeader`'s child count cannot see) takes no room
+   and adds no gap. */
+.toolbar:empty {
+  display: none;
+}
+
+.toolbar > * {
+  flex-shrink: 0;
+}
+
+/* #1694 OR42 — a form's add actions: packed left and sized to their controls.
+   `align-self` keeps a flex-column parent (a section body, a field) from
+   stretching the row, and so its buttons, across the form. */
+.toolbar.toolbar--start {
+  margin-left: 0;
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+/* On the toolbar's own controls only, never on everything inside it:
+   `white-space` inherits, and a toolbar item can hold a popover (the rerun's
+   `?` note, the Run now and Debug panels) whose labels and text must wrap. So
+   a control is either a toolbar child or one level inside a wrapper that
+   groups controls (`.run-now-anchor`, the List/Timeline group, a
+   `LabelledControl`, a `HelpDisclosure`'s summary), and a panel's contents,
+   deeper than that, are untouched. */
+.toolbar > :where(button, a, select, [role='status'], [data-status]),
+.toolbar > * > :where(button, a, label, select, summary) {
+  white-space: nowrap;
+}
+
+/* An empty status (a live region, mounted before it has news) is still a flex
+   item: give back the gap it would otherwise add. */
+.toolbar > :is([role='status'], [data-status]):empty {
+  margin-left: calc(-1 * var(--space-2));
+}
+
+/* Groups are separated by a rule with the toolbar's own gap either side. */
+.toolbar__divider {
+  align-self: center;
+  width: 1px;
+  height: var(--control-h);
+  background: var(--border);
+}
+
+/* Fluent's small (toggle) button is 24px and 12px, which would sit short and
+   off the body type beside the native controls. (0,2,0), so it outranks
+   Fluent's single-class atomic rules wherever they are inserted. */
+.toolbar .fui-Button,
+.toolbar .fui-ToggleButton {
+  min-height: var(--control-h);
+  font-size: var(--type-body-size);
+}
+
+/* A back link is a control here, so it is a control's height. */
+.toolbar > .page-back {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--control-h);
+}
+
+/* #1242 — the ONE colour a bare anchor takes.
+
+   Until this rule, the only anchor rules in this file were container-scoped
+   (Home's card links, since retired, and `.command-bar__breadcrumb a`), so every
+   link OUTSIDE those containers — a row link in the pipelines, datasets, runs
+   and triggers tables, the cost-summary links, the run timeline's, the import
+   panel's, the error-state "Back to pipelines" — fell through to the UA link
+   colour. `color-scheme` then resolved that differently per theme, so the app
+   shipped a hue nothing in this palette declares, in two variants nobody chose.
+
+   `--accent`, not `--text`: a link that reads exactly like body text is a
+   regression in affordance, and the UA underline is deliberately LEFT ALONE so
+   colour is never the only signal. Measured against both themes' surfaces
+   (`--bg`, `--panel`, `--panel-2`) it clears WCAG AA for small text: 6.6-7.9:1
+   in dark, 5.4-6.4:1 in light.
+
+   Specificity is what keeps this from capturing anything: it is (0,0,1), so
+   every rule above that owns its own anchors — and `.page-back` below, at
+   (0,1,0) — still wins. An author-origin colour also displaces the UA's
+   `:visited` purple, which this palette likewise never declared. */
+a {
+  color: var(--accent);
+}
+
+/* #1239 — the ONE treatment for a back link that sits in a page header.
+
+   `← All runs` was a `<button>` running `navigate()`, so it could not be
+   middle-clicked, copied or opened in a new tab. Converting it to an anchor is
+   a RESTYLE as well as a semantics fix: an anchor is not a chip. #1242 has
+   since given every bare anchor `--accent` above, so what this rule now adds is
+   the BOX — surface, border, radius and padding — and the `--text` colour that
+   says "control", not "link in prose". Without it the header control renders as
+   accent-coloured text.
+
+   The box is the global `button` rule's, property for property, so the control
+   is visually unchanged where it already sat next to header buttons. The
+   TYPOGRAPHY was not at first: the `<button>` rendered in the UA's own button
+   font while an anchor inherits the page's. `font: inherit` puts it on the
+   app's font deliberately, rather than letting the family change fall out of
+   the element swap unnoticed.
+
+   An explicit class rather than `.page-header a`: `.page-header` is every
+   page's title row and holds whatever toolbar a page puts there, so a
+   descendant selector would silently turn a future breadcrumb or docs link into
+   a chip. #1242 gave the class its second and third users (the canvas's
+   `← Back to pipelines`, the dataset detail page's `Back to datasets`; #1397
+   then retired the canvas's, which repeated the breadcrumb) — opting in, one
+   site at a time, is the point. The container-scoped anchor rules above
+   are containers that exist to hold exactly those anchors; this one is not.
+
+   #1245, then OR40 S1 — the form-control font reset further down (on `input,
+   select, textarea`, and inside the `button` rule) puts every button in the
+   app's font and the body size, so the chip and the header buttons beside it
+   inherit the same font. Its old 0.85rem pin (13.6px, against the UA button's
+   13.333px) went with S1, as it would now sit off-size beside 13px buttons.
+
+   Note an anchor activates on Enter only, where a button also took Space. That
+   is correct anchor semantics — this control navigates — and the UA focus ring
+   is unaffected by `text-decoration: none`, so the keyboard affordance survives
+   the conversion. */
+.page-back {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-3);
+  text-decoration: none;
+  font: inherit;
+}
+
+.page-back:hover {
+  border-color: var(--accent);
+}
+
+.page-hint {
+  color: var(--muted);
+  max-width: 60ch;
+}
+
+/* #1636: a menu portalled into `main` (see shell/mainPortal.ts) sits over the
+   dock (15) and every other in-page layer (20 at most), as the connection list. */
+.main-menu-popover {
+  z-index: 25;
+}

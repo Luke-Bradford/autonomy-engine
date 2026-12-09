@@ -271,3 +271,26 @@ function redactProbeResult(result: ConnectionProbeResult, secret: string | null)
   if (result.ok) return { ok: true as const, probed: result.probed };
   return { ok: false as const, error: redactSecrets(result.error, [secret]) };
 }
+
+/**
+ * #1203 — the config keys that say WHERE a probe reaches, in the order the audit
+ * lists them. An audit record names which of these a probe was aimed by and never
+ * their values (a `baseUrl` can embed a credential). Keys outside the list are
+ * settings, not destinations.
+ */
+export const PROBE_DESTINATION_KEYS = [
+  'host',
+  'port',
+  'baseUrl',
+  'endpoint',
+  'bucket',
+  'region',
+  'database',
+  'path',
+  'roots',
+  'command',
+] as const;
+
+export function probeDestinationKeys(config: Record<string, unknown>): string[] {
+  return PROBE_DESTINATION_KEYS.filter((key) => config[key] !== undefined);
+}

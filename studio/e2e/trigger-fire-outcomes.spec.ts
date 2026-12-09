@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fluentRootReady } from './support/theme';
 import { seedManualTrigger, seedVersion } from './support/seedDoc';
+import { revealRow } from './support/windowedRows';
 
 /**
  * #1247 — "Fire now" was guarded by a PAGE-WIDE flag.
@@ -61,6 +62,8 @@ test.describe('#1247 firing several triggers', () => {
        failed that check; locating by the current shape pins it here too. */
     const alphaBtn = page.getByRole('button', { name: 'Fire now: Alpha trigger' });
     const betaBtn = page.getByRole('button', { name: 'Fire now: Beta trigger' });
+    // #1411 OR20 — both are the newest rows, drawn together at the list's end.
+    await revealRow(alphaBtn);
     await alphaBtn.click();
 
     // The single-flight is per ROW: Alpha is busy, Beta is untouched by it.

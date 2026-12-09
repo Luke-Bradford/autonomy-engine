@@ -10,9 +10,11 @@ TypeScript end to end: a React + React Flow authoring UI, a Fastify API, and a
 Drizzle + SQLite store, in a pnpm workspace. MIT-licensed, with a
 permissive-only dependency tree enforced by `pnpm run audit:licenses`.
 
-> This is the `studio/` re-platform. The bash/python autonomy **engine** at the
-> repository root is a separate, older prototype with its own README — the two
-> do not share code or configuration.
+> Studio is this repository's front door: new work starts here. The older
+> bash/python autonomy **engine** has been set aside under [`engine/`](../engine/).
+> It is kept, not deleted, and still runs (`engine/start` from the repository
+> root; the repository's [README](../README.md) documents it). The two do not
+> share code or configuration.
 
 ## Self-host with Docker (recommended)
 
@@ -143,6 +145,113 @@ generated one, and back it up:
 
 The Compose file has a commented-out `AUTONOMY_MASTER_KEY_FILE` example.
 
+## Backup and restore
+
+The server backs its SQLite database up on a schedule: once a day by default,
+into `backups/` beside the database (`/app/data/backups` in the image, so
+inside the persisted volume). It keeps the newest 7 and deletes older ones.
+`AUTONOMY_BACKUP_DIR`, `AUTONOMY_BACKUP_INTERVAL_HOURS` and
+`AUTONOMY_BACKUP_RETAIN` change that (see Configuration below). Point the
+directory at a different disk if a backup should outlive the one the database
+is on.
+
+Each backup is one SQLite file, `studio-<UTC time>.sqlite`, taken online while
+the server runs. Connection secrets are inside it, still encrypted. **The
+master key is not copied into the backup**, so a stolen backup does not give
+away the secrets. Back the key up separately (see above): a backup without its
+key restores everything except the secrets.
+
+From the API:
+
+- `GET /api/backups`: the settings, the backups (newest first) and any staged
+  restore.
+- `POST /api/backups`: back up now.
+- `POST /api/backups/<name>/restore`: stage that backup. It is checked first:
+  it must be an intact Studio database from this version or an older one. The
+  swap happens at the next start, and the database it replaces is kept beside
+  it as `<db>.pre-restore-<time>`.
+- `DELETE /api/backups/restore`: cancel a staged restore.
+
+From the host, with the server **stopped** (it reads the same `DB_PATH` and
+`AUTONOMY_BACKUP_*` variables):
+
+```sh
+node dist/backup/cli.js list
+node dist/backup/cli.js backup
+node dist/backup/cli.js restore <backup name or file>
+```
+
+In the image: `docker compose run --rm studio node dist/backup/cli.js list`.
+
+### What a backup holds, and what it leaves out
+
+| Item                                                    | In the backup?     | Why                                                                              |
+| ------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------- |
+| Pipelines, connections, triggers, run history, settings | Yes                | They are all in the SQLite database.                                             |
+| Connection secrets                                      | Yes, as ciphertext | They are rows in the database.                                                   |
+| `master.key` (or `AUTONOMY_MASTER_KEY`)                 | **No**             | Kept apart on purpose: one stolen file must not give both secrets and their key. |
+| Workspace git clones (under the data dir)               | No                 | They are clones of a remote, so they can be cloned again.                        |
+
+Anything in a clone that was never pushed to its remote is lost with the
+clone, so push before you rely on it. After a restore, reconnect the
+workspace's repository to clone it again.
+
+### Restoring onto a clean install
+
+A restore has been checked to work on a machine that has only the backup file
+and the key (`backup/__tests__/restore-clean-install.test.ts`):
+
+1. Install Studio and leave it stopped, with an empty data directory.
+2. Put the saved master key where Studio will read it
+   (`<data dir>/secrets/master.key`, mode `0600`), or set `AUTONOMY_MASTER_KEY`
+   / `AUTONOMY_MASTER_KEY_FILE` to it.
+3. Run `node dist/backup/cli.js restore <backup file>`.
+4. Start Studio. Pipelines, connections and history are back, and the stored
+   secrets decrypt. With a different key they would not, and Studio says so
+   instead of returning garbage.
+
+Try this once while nothing is wrong. A backup you have never restored is a guess.
+
+## Install and update on macOS (no terminal)
+
+A release publishes, per architecture (`arm64`, `x64`), a bundle with its own Node runtime, a checksum, and a
+`manifest-<arch>.json` carrying the patch notes. Two ways in:
+
+- **First install:** open `studio-<version>-<arch>.pkg`. It installs for the current user only (no admin
+  password) under `~/Library/Application Support/autonomy-studio/`, starts the service, waits for `/health`
+  and opens the browser. It refuses to run over an existing install: use the in-app update instead.
+- **Updating:** when a newer release exists the banner at the top of the app shows what changed and an
+  **Update now** button. The server never restarts itself. It writes `state/update-request.json`, a small
+  separate launchd agent notices, downloads the bundle, checks the checksum, swaps `app/` (keeping the old
+  one as `app-previous/`), restarts the service and polls `/health`. If the new build does not answer, the
+  agent puts the old one back and the banner says so. **Roll back** returns to `app-previous/` at any time.
+
+```text
+autonomy-studio/
+  app/             replaced wholesale by an update (bundled node, dist, web, manifest.json)
+  app-previous/    one generation, for rollback
+  state/           never touched by an update: app.sqlite, master.key, git/, update-request.json,
+                   update-result.json
+  updater/         the agent that replaces app/ (outside it, so it survives the swap)
+  logs/
+```
+
+Every request and its outcome is recorded in the workspace audit log (`update.requested`,
+`update.completed`). Installs that are not packaged (a dev checkout, Docker) have no `STUDIO_HOME`, so the
+update routes refuse there and the banner only links to the release. The updater agent itself is installed
+once by the `.pkg` and is not replaced by an update. Design: `docs/2026-07-30-packaging-and-updates.md`.
+
+## API reference
+
+`GET /api/docs` returns an OpenAPI 3.1 document for every API route. Scripts
+and API clients can read it, or you can load it into any OpenAPI viewer. It is
+built from the same Zod schemas the server checks requests with, so it cannot
+drift from them. Where a response has no shared schema yet, the document says
+only that it is JSON.
+
+To add a route, give it an entry in
+`packages/server/src/openapi/operations.ts`. The server test fails until you do.
+
 ## Configuration
 
 All configuration is via environment variables. The value shown is the default
@@ -167,12 +276,16 @@ description notes the bare-process value.
 | `DEBUG_RETENTION_DAYS`            | `7`                    | Days to keep the editor's **Debug** runs (the unsaved draft, run as a hidden debug version). After that the debug version **and its runs** are deleted; a version with a run still in flight is kept until it settles. `0` keeps them forever.                                                                              |
 | `RUN_RETENTION_DAYS`              | `0` (off)              | Days to keep a finished run and its event log. Off by default: runs are kept forever. When set, older runs are deleted, except each pipeline's newest runs (below) and its most recent failed run. `POST /api/runs/purge` applies the same rules on demand (body `{"olderThanDays": n}` overrides the window).              |
 | `RUN_RETENTION_KEEP_PER_PIPELINE` | `0`                    | How many of each pipeline's newest runs are kept whatever their age. `0` lets age alone decide.                                                                                                                                                                                                                             |
+| `AUTONOMY_BACKUP_DIR`             | `/app/data/backups`    | Where scheduled and on-demand backups are written. Bare-process default is `backups/` beside `DB_PATH`.                                                                                                                                                                                                                     |
+| `AUTONOMY_BACKUP_INTERVAL_HOURS`  | `24`                   | Hours between scheduled backups, the first one interval after start. `0` turns scheduled backups off; at most `596`.                                                                                                                                                                                                        |
+| `AUTONOMY_BACKUP_RETAIN`          | `7`                    | How many of the newest backups are kept; older ones are deleted after each backup. At least `1`.                                                                                                                                                                                                                            |
 | `GIT_FETCH_MAX_AGE_SECONDS`       | `120`                  | With a git repo connected, how old the server's copy of the remote may be before the editor's git badge (uncommitted / behind main) fetches it again. The comparison itself is local and runs whenever the editor opens, regains focus or sees a new saved version; only the fetch waits this long. `0` fetches every time. |
 | `RETENTION_BATCH_ROWS`            | `1000`                 | Rows deleted per bounded batch by the retention sweeps.                                                                                                                                                                                                                                                                     |
 | `RETENTION_SWEEP_MAX_BATCHES`     | `50`                   | Max batches a recurring sweep tick prunes (the boot sweep always fully drains).                                                                                                                                                                                                                                             |
 | `CLAUDE_QUOTA_ENABLED`            | `1` (enabled)          | Set to `0` to switch off the account-quota surface (`GET /api/quota`) — see below. macOS-only either way.                                                                                                                                                                                                                   |
 | `CLAUDE_QUOTA_SAMPLER`            | `0` (dormant)          | Set to `1` to keep the quota reading warm with a background sampler instead of polling on the request path. Any other value fails boot.                                                                                                                                                                                     |
 | `CODEX_QUOTA_ENABLED`             | `1` (enabled)          | Set to `0` to switch off the codex half of `GET /api/quota/display`. Absent codex session data omits it regardless.                                                                                                                                                                                                         |
+| `STUDIO_INTEGRATIONS_LATEST_URL`  | _(unset)_              | A JSON document of the latest release of each integration, keyed `<concern>/<option>` (`{"versions": {"host_tools/git": {"version": "2.47.0"}}}`). **Settings › Integrations** then shows _Update available_ beside an older install. Unset (airgapped): no check is made. Read at most once a day.                         |
 
 An invalid numeric value (e.g. a non-integer `PORT`, or a retention count below
 `1`) fails fast at boot with a clear error rather than degrading silently.
@@ -202,6 +315,12 @@ Other workspace scripts:
 | `pnpm format`             | Apply Prettier formatting.                                      |
 | `pnpm run audit:licenses` | Fail-closed audit that every dependency license is permissive.  |
 
+## User guide
+
+The [user guide](docs/guide/README.md) explains each activity, its settings and
+outputs, and how to write expressions. Its reference sections are generated from
+the activity catalog and checked by a test, so they match the code.
+
 ## Example pipelines
 
 Ready-to-import example pipelines live in [`examples/`](examples/) — import one
@@ -218,6 +337,7 @@ packages/
   web/       React + React Flow authoring UI (Vite)
   cli/       command-line tooling (e.g. the license audit)
 docs/       target architecture, foundation specs, backlog
+  guide/    the user guide
 examples/   ready-to-import example pipelines (see examples/README.md)
 ```
 

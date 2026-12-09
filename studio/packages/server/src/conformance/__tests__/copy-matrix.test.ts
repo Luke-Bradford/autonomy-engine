@@ -124,7 +124,9 @@ async function copyOnce(
   return { result, sinkAddress };
 }
 
-const isFileSink = (sink: string): boolean => sink.startsWith('fs:');
+/** A sink that writes a file: an `fs` file, an object on S3 (#1404 S3a), or an Azure blob (S4b). */
+const isFileSink = (sink: string): boolean =>
+  sink.startsWith('fs:') || sink.startsWith('s3:') || sink.startsWith('azure_blob:');
 
 /**
  * Sources that REFUSE an empty input, on purpose: a JSON or JSON Lines file

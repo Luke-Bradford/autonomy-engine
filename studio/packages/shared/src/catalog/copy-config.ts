@@ -304,8 +304,11 @@ export function preCopyScriptIssue(config: Record<string, unknown>): string | nu
     : null;
 }
 
-/** #1600 OR41 C6f-3 — ADF's `partitionOption`, Dynamic range only so far. */
-export const COPY_PARTITION_OPTIONS = ['none', 'dynamicRange'] as const;
+/**
+ * #1600 OR41 C6f-3 — ADF's `partitionOption`: Dynamic range (C6f-3), and
+ * C6f-3b's Physical partitions of table.
+ */
+export const COPY_PARTITION_OPTIONS = ['none', 'dynamicRange', 'physicalPartitions'] as const;
 export const copyPartitionOptionSchema = z.enum(COPY_PARTITION_OPTIONS);
 
 /**
@@ -329,7 +332,20 @@ export function copyPartitionIssues(
         'the partition column stays literal, so a column name never comes from an expression',
     });
   }
-  if (option === 'none') {
+  const names = config['partitionNames'];
+  if (Array.isArray(names) && names.some((n) => typeof n === 'string' && n.includes('${'))) {
+    issues.push({
+      field: 'partitionNames',
+      message: 'a partition name stays literal, so a table name never comes from an expression',
+    });
+  }
+  if (names !== undefined && option !== 'physicalPartitions') {
+    issues.push({
+      field: 'partitionNames',
+      message: 'partition names need Partition option Physical partitions',
+    });
+  }
+  if (option !== 'dynamicRange') {
     if (column !== undefined) {
       issues.push({
         field: 'partitionColumnName',
@@ -341,6 +357,10 @@ export function copyPartitionIssues(
         issues.push({ field, message: 'a partition bound needs Partition option Dynamic range' });
       }
     }
+  }
+  if (option !== 'dynamicRange') {
+    // Physical partitions read every partition at once, so a degree is Dynamic
+    // range's alone.
     const degree = config['parallelCopies'];
     if (typeof degree === 'number' && degree > 1) {
       issues.push({
@@ -350,12 +370,9 @@ export function copyPartitionIssues(
     }
     return issues;
   }
-  if (column === undefined) {
-    issues.push({
-      field: 'partitionColumnName',
-      message: 'Dynamic range needs a partition column',
-    });
-  }
+  // C6f-3b — an empty column is the table's primary key (ADF's default), so a
+  // missing one is no longer refused here; a Query has no key, and its own
+  // refusal lands when the read is planned.
   const lower = config['partitionLowerBound'];
   const upper = config['partitionUpperBound'];
   if (typeof lower === 'number' && typeof upper === 'number' && lower > upper) {
@@ -365,6 +382,45 @@ export function copyPartitionIssues(
     });
   }
   return issues;
+}
+
+/**
+ * #1600 OR41 C6f-3b — what the canvas says, while authoring, about a Partition
+ * option the bound source cannot honour. Only a PostgreSQL Table (either
+ * option) or Query (Dynamic range, with its condition hook in the SQL) is read
+ * in parts; anything else is refused when the copy runs, before the sink
+ * writes. An ADVISORY, never a gate: it reads the dataset as the author sees it,
+ * and null says nothing is known to be wrong (including an unbound source).
+ */
+export function partitionSourceAdvisory(
+  option: unknown,
+  source: {
+    readonly connectionKind: string | undefined;
+    readonly datasetKind: string | undefined;
+    readonly datasetConfig: Readonly<Record<string, unknown>> | undefined;
+  },
+): string | null {
+  if (option !== 'dynamicRange' && option !== 'physicalPartitions') return null;
+  const { connectionKind, datasetKind, datasetConfig } = source;
+  if (connectionKind === undefined || datasetKind === undefined) return null;
+  const name = option === 'dynamicRange' ? 'Dynamic range' : 'Physical partitions of table';
+  const refused =
+    ' is read with one reader, so the copy fails when it runs. Set Partition option to None.';
+  if (connectionKind !== 'postgres') {
+    return `Partition option ${name} reads a PostgreSQL table${option === 'dynamicRange' ? ' or query' : ''}; this ${connectionKind === 'sqlite' ? 'SQLite' : 'source'}${refused}`;
+  }
+  if (datasetKind === 'table') return null;
+  if (datasetKind !== 'query') {
+    return `Partition option ${name} reads a PostgreSQL table${option === 'dynamicRange' ? ' or query' : ''}; a ${datasetKind} dataset${refused}`;
+  }
+  if (option === 'physicalPartitions') {
+    return `Partition option ${name} reads a PostgreSQL table; a Query source${refused}`;
+  }
+  const sql = datasetConfig?.['sql'];
+  if (typeof sql === 'string' && !/\?AdfDynamicRangePartitionCondition\b/.test(sql)) {
+    return 'Partition option Dynamic range needs ?AdfDynamicRangePartitionCondition in the Query, where each range is applied (for example WHERE ?AdfDynamicRangePartitionCondition); without it the copy fails when it runs.';
+  }
+  return null;
 }
 
 /**
@@ -448,7 +504,7 @@ export function copyIncrementalIssues(
         'an old watermark is read only with Watermark from Expression; Automatic stores its own',
     });
   }
-  if ((config['partitionOption'] ?? 'none') === 'dynamicRange') {
+  if ((config['partitionOption'] ?? 'none') !== 'none') {
     issues.push({
       field: 'load',
       message: 'Load Incremental reads with one reader, so set Partition option to None',
@@ -637,6 +693,9 @@ export function copyTableOptionIssue(config: Record<string, unknown>): string | 
  * variants type differently, for `mapping.expression`'s reason: an authored
  * value is text that may hold a `${}`, a dispatched one is what it resolved to.
  */
+/** A Dynamic range bound: a whole number, or a date or time as text (C6f-3b). */
+export const partitionBoundSchema = z.union([z.number().int(), z.string().min(1)]);
+
 const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bindValue: B) =>
   z
     .object({
@@ -681,7 +740,8 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
         description:
           'The sink columns that identify a row for Upsert, each a mapped sink column. Empty ' +
           "uses the table's primary key. A row whose key is NULL fails the copy, because a NULL " +
-          'key matches no row.',
+          'key matches no row. On MySQL the key must be exactly one unique index (the primary ' +
+          'key counts), and the table may have no other unique index.',
       }),
       // #1600 OR41 C3b — ADF's `preCopyScript`. LITERAL, as an inline query's
       // SQL is (§8, `inlineLiteralIssue`): save refuses a `${` in it and the
@@ -773,18 +833,31 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
       }),
       // #1600 OR41 C6f-3 — ADF's `partitionOption` on a database source
       // (https://learn.microsoft.com/azure/data-factory/connector-azure-database-for-postgresql#parallel-copy-from-azure-database-for-postgresql).
-      // Dynamic range only: Physical partitions, a Query source's partition hook,
-      // date columns and the primary key as the default column are not built.
+      // C6f-3b — Physical partitions of table, a Query source's partition hook,
+      // date and time columns, and the primary key as the default column.
       partitionOption: presented(copyPartitionOptionSchema.default('none'), {
         title: 'Partition option',
         dynamic: true,
         description:
-          'Dynamic range reads a PostgreSQL table in ranges of an integer column, at once. ' +
-          'The rows land in one transaction, in no fixed order.',
+          'Dynamic range reads a PostgreSQL table or query in ranges of an integer, date or ' +
+          'time column, at once. Physical partitions of table reads each partition of a ' +
+          'partitioned table on its own session. The rows land in one transaction, in no fixed ' +
+          'order.',
         options: optionTitles(copyPartitionOptionSchema, {
           none: 'None',
           dynamicRange: 'Dynamic range',
+          physicalPartitions: 'Physical partitions of table',
         }),
+      }),
+      // Literal, as the partition column is: §8 keeps an identifier out of expressions.
+      partitionNames: presented(z.array(z.string().min(1)).optional(), {
+        title: 'Partition names',
+        dynamic: {
+          literalOnly: 'Table names stay literal, so an expression never names a table.',
+        },
+        description:
+          'The partitions of the table to read, each one of its partitions. Empty reads every ' +
+          'partition.',
       }),
       // Literal, as Key columns are: §8 keeps an identifier out of expressions.
       partitionColumnName: presented(literalText(singleLine(z.string().min(1))).optional(), {
@@ -793,17 +866,18 @@ const copyInputShape = <T extends z.ZodType, B extends z.ZodType>(mapping: T, bi
           literalOnly: 'Column names stay literal, so an expression never names a column.',
         },
         description:
-          'An integer column (smallint, integer or bigint) to split the reads on. A unique ' +
-          'column, such as the primary key, splits them evenly.',
+          'A smallint, integer, bigint, date, time, timestamp or timestamptz column to split the ' +
+          'reads on. Empty uses the primary key of a table. A unique column, such as the ' +
+          'primary key, splits them evenly. A query names it in its partition condition.',
       }),
-      partitionLowerBound: presented(z.number().int().optional(), {
+      partitionLowerBound: presented(partitionBoundSchema.optional(), {
         title: 'Partition lower bound',
         dynamic: true,
         description:
           "Sets the ranges' stride, not a filter: rows below it are still copied. Empty is the " +
           "column's lowest value.",
       }),
-      partitionUpperBound: presented(z.number().int().optional(), {
+      partitionUpperBound: presented(partitionBoundSchema.optional(), {
         title: 'Partition upper bound',
         dynamic: true,
         description:

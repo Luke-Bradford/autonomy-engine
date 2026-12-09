@@ -29,7 +29,7 @@ export type CallTarget = {
  * Flatten every pipeline's versions into pickable targets.
  *
  * The load itself is `listAllPipelineVersions`, shared with the Triggers page's
- * binding dropdown, which asks the same question of the same two endpoints.
+ * binding dropdown, which asks the same question of the same endpoint.
  * This function is only the projection into what the picker needs.
  */
 export async function loadCallTargets(signal?: AbortSignal): Promise<CallTarget[]> {

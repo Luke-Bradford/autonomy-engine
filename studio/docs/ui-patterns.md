@@ -147,8 +147,9 @@ required marks and display names; its layout is its own, below.
   in shared, beside the label maps. `LabelledControl`'s `hint` draws it as a `.field-hint` and hands
   its id to the picker's `aria-describedby`. `kind-descriptions.test.ts` holds them to the house
   rule activities follow: one sentence of at most 120 characters, not the name, no two the same. A
-  kind that is not built yet says "Planned:" rather than claim a behaviour (`continuous`); the form's
-  own note under the picker says why.
+  kind that is not built says so rather than claim a behaviour (`continuous`, "Not built: …"), and
+  the picker offers it only to a row that already has it (#1408); the form's own note under the
+  picker says why.
 - **Every section says what it holds** (#1413), in one line behind the `?` beside its heading
   (#1477 OR29 in the dock; every surface since #1594 OR40 S3): the UI standard keeps prose off the
   page. `Section`'s `help` is required, so a section without one does not compile. **The properties
@@ -438,6 +439,16 @@ pipeline parameter's default. Their refusals still say where the mistake is (bel
   validation and the e2e suite rely on. There is no line-number gutter: a textarea cannot align one
   reliably under zoom or with a horizontal scrollbar. Format selecting the mistake does that job.
 
+## Stylesheets
+
+The app's rules are split by feature under `packages/web/src/styles/` (#1398 OR7): the palette,
+the shell, tables, forms, the editor, the canvas, run detail, config fields, the runs list, the
+editor's side columns, Monitor, the canvas panels and the remaining pages. `index.css` is only
+the list of those sheets, in cascade order. Put a rule in its feature's sheet. A new sheet goes
+into `index.css` at the place its rules should cascade; `styles.test.ts` fails on a sheet that
+is missing from the list, and on any sheet past 2,000 lines. Where this document says a rule is
+"in `index.css`", it is in one of the sheets that file lists.
+
 ## Density
 
 Compact is the default and comfortable is a per-viewer setting (Settings → Appearance → Density,
@@ -458,7 +469,7 @@ still scoped to the compact dock's panel.
 ## Controls
 
 One look per control type (#1594 OR40 S2a), from the tokens, in both densities. The layer is in
-`index.css` beside the bare `button` rule.
+`styles/forms.css` beside the bare `button` rule.
 
 - **Inputs, selects and textareas:** `--control-h` tall (a textarea sizes to its text), 1px
   `--border`, `--radius-control`, body type, accent border on hover, `--error` border on
@@ -991,8 +1002,25 @@ list (a Copy mapping, HTTP headers, LLM messages, an output schema) render throu
 - **Column help lives in the section's `?`.** The wrapper's `overflow-x` clips vertically too, so a
   header `?` would cut off its own note. A row list's hint sits behind a `?` beside its label.
 
-Axe now gates every audited view: see "Accessibility gate" below. OR24 (#1415) keeps wiring errors
-to their fields and the single announcer.
+- **A row's note is wired to the box it is about (#1415 OR24).** Each note has an id. The box it
+  is about lists that id in `aria-describedby`, errors first, and is `aria-invalid` while an error
+  is about it. An advisory describes the box but does not mark it invalid. This covers:
+  - a parameter's or variable's default and name (`ContractEditor`);
+  - a bound value's name or value (`BindValueRow`, through `PickableInput`'s `invalid` and
+    `describedBy`);
+  - a parameter override (`ParamOverridesEditor`).
+
+**One announcer per state (#1249, #1415 OR24).** A field's error is its control's description,
+not a live region of its own. A page announces a state through one region:
+- a drawer form's footer `FormErrors`;
+- the editor dock header's `role="status"` for a blocked save.
+
+So a row's save-gate error (a stored default or name the doc refuses) has no live role. With one,
+the same sentence was announced twice. Only a refusal that nothing else announces is
+`role="alert"`: a parse error on a blur that stored nothing (a parameter or variable default,
+`DraftNumberField`).
+
+Axe gates every audited view: see "Accessibility gate" below.
 
 ## Headings and regions (#1594 OR40 S5)
 

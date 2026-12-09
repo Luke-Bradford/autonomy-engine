@@ -1,3 +1,4 @@
+import { useCanvasGraph, usePipelineContract, usePipelineGeneral } from './canvasSelectors';
 import { useDeferredValue, useMemo, useRef, useState, type UIEvent } from 'react';
 import { useStore } from 'zustand';
 import { DismissRegular } from '@fluentui/react-icons';
@@ -10,6 +11,7 @@ import type { createCanvasStore } from './canvasStore';
 import { codeFileName, codeSourceOf, codeViewIssues, versionCodeText } from './pipelineCode';
 import { PipelineCodeDiff } from './PipelineCodeDiff';
 import { downloadTextFile } from '../../api/download';
+import { Status } from '../../shell/announcer';
 
 /** Where line `n` (1-based) starts and ends in `text`. */
 function lineRange(text: string, n: number): [number, number] {
@@ -54,15 +56,9 @@ export function PipelineCodeColumn({
   pipelineName: string;
   onClose: () => void;
 }) {
-  const description = useStore(store, (s) => s.description);
-  const annotations = useStore(store, (s) => s.annotations);
-  const params = useStore(store, (s) => s.params);
-  const variables = useStore(store, (s) => s.variables);
-  const outputs = useStore(store, (s) => s.outputs);
-  const nodes = useStore(store, (s) => s.nodes);
-  const edges = useStore(store, (s) => s.edges);
-  const containers = useStore(store, (s) => s.containers);
-  const globals = useStore(store, (s) => s.globals);
+  const { description, annotations } = usePipelineGeneral(store);
+  const { outputs } = usePipelineContract(store);
+  const { nodes, edges, containers, params, variables, globals } = useCanvasGraph(store);
   const loaded = useStore(store, (s) => s.loaded);
   const [showChanges, setShowChanges] = useState(false);
   const savedText = useMemo(() => (loaded === null ? null : versionCodeText(loaded)), [loaded]);
@@ -325,9 +321,7 @@ export function PipelineCodeColumn({
           Download
         </button>
       </div>
-      <p role="status" className="pipeline-code__status">
-        {status}
-      </p>
+      <Status className="pipeline-code__status">{status}</Status>
     </section>
   );
 }

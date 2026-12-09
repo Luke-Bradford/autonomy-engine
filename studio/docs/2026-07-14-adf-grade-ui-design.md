@@ -958,9 +958,10 @@ pre-existing click-add behaviour, not a U5 regression, and **U9** owns zoom/fit.
 
 *Amended by #1413 (OR22), AS BUILT 2026-10-01:* an empty canvas now carries a guide — "This
 pipeline has no activities yet. Drag one here from the Activities palette, or start from a
-template" — with three starter templates (`starterTemplates.ts`): *Load every CSV in a folder into
-a table* (#1420 part 4), *Summarise every document in a folder*, and *Call an API and stop on an
-error response*.
+template" — with starter templates (`starterTemplates.ts`): *Load every CSV in a folder into
+a table* (#1420 part 4), *Summarise every document in a folder*, *Call an API and stop on an
+error response*, and *Fetch JSON from an API into a table* (#1451: Web, then a Copy from Inline
+rows bound to the response body).
 - **Not a `<Panel>`.** U5's drop guard (`isOverCanvasSurface`) treats anything inside
   `.react-flow__panel` as chrome and refuses a drop on it, which a guide saying "drag here" cannot be.
   It is a plain absolutely-positioned child of `<ReactFlow>`, `pointer-events: none` except its
@@ -987,7 +988,7 @@ condition the edge's SOURCE can really emit.
 | Declared branch labels (SSOT) | `shared` `engine/params.ts` — `declaredBranchesOf`, now exported |
 | Edge identity (SSOT) | `shared` `engine/reduce.ts` — `stableEdgeKey`, now exported |
 | Retype action | `pages/pipeline/canvasStore.ts` — `updateEdgeCondition` |
-| The picker | `pages/pipeline/PipelineCanvas.tsx` — `EdgePanel` (exported) |
+| The picker | `pages/pipeline/EdgePanel.tsx` — `EdgePanel` |
 | Colours | `index.css` — `.edge-variant-*` → `--edge-color`; new `--branch` palette var |
 | Browser coverage | `e2e/edge-typing.spec.ts`, `e2e/support/canvasGraph.ts` |
 
@@ -1513,7 +1514,7 @@ resolve and a trigger had nothing typed to bind its values to. Closed here for P
 |---|---|
 | Name gate, field parse/format, `withRequired` | `pages/pipeline/paramRules.ts` |
 | `params`/`outputs` working state + add/update/remove actions | `pages/pipeline/canvasStore.ts` |
-| `PipelinePanel` / `ParamRow` / `OutputRow` | `pages/pipeline/PipelineCanvas.tsx` |
+| `PipelinePanel` / `ParamRow` / `OutputRow` | `pages/pipeline/PipelinePanel.tsx`; the rows in `ContractEditor.tsx` |
 | Card + checkbox styling | `index.css` — `.contract-section`, `.contract-row`, `.contract-check` |
 | Browser coverage | `e2e/params-authoring.spec.ts` |
 

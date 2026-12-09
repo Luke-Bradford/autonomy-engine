@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { checkForUpdate } from '../check.js';
+import { checkForUpdate, fetchLatest, latestManifestUrl } from '../check.js';
 
 const current = {
   version: '2026.07.29',
@@ -61,5 +61,49 @@ describe('checkForUpdate', () => {
       expect.any(String),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+  });
+});
+
+describe('latestManifestUrl', () => {
+  it('names one manifest per architecture, since artifacts are architecture-specific', () => {
+    expect(latestManifestUrl('arm64', {})).toMatch(/\/manifest-arm64\.json$/);
+    expect(latestManifestUrl('x64', {})).toMatch(/\/manifest-x64\.json$/);
+  });
+
+  it('can be overridden for tests and forks', () => {
+    expect(
+      latestManifestUrl('arm64', { STUDIO_LATEST_MANIFEST_URL: 'https://x.test/m.json' }),
+    ).toBe('https://x.test/m.json');
+  });
+});
+
+describe('release notes and download details', () => {
+  const full = {
+    version: '2026.07.30',
+    commit: 'bbb',
+    builtAt: '2026-07-30T00:00:00.000Z',
+    arch: 'arm64',
+    sha256: 'd'.repeat(64),
+    url: 'https://example.test/studio.tar.gz',
+    notes: '- fixed a thing',
+  };
+  const serving = (body: unknown) =>
+    vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }));
+
+  it('carries the published notes through to the status the banner renders', async () => {
+    const res = await checkForUpdate(current, serving(full));
+    expect(res.notes).toBe('- fixed a thing');
+  });
+
+  it('fetchLatest keeps the checksum and url that an apply needs', async () => {
+    const latest = await fetchLatest('arm64', serving(full));
+    expect(latest?.release?.sha256).toBe('d'.repeat(64));
+  });
+
+  it('a phase-1 manifest still names a version but offers nothing to download', async () => {
+    const { version, commit, builtAt, arch } = full;
+    const latest = await fetchLatest('arm64', serving({ version, commit, builtAt, arch }));
+    expect(latest?.info.version).toBe('2026.07.30');
+    expect(latest?.release).toBeNull();
   });
 });

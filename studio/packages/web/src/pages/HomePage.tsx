@@ -1,19 +1,41 @@
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import type { Paginated, RunSummary } from '@autonomy-studio/shared';
+import type { HomeSummary, Paginated, RunSummary } from '@autonomy-studio/shared';
 import { HUBS } from '../shell/hubs';
 import { listRuns } from '../api/runs';
+import { fetchHomeSummary } from '../api/home';
+import { fetchAccountQuotaDisplay } from '../api/monitor';
+import { messageOf } from '../api/client';
 import { usePagedList } from '../hooks/usePagedList';
 import { runStatusLabel } from './runs/runStatus';
-import { NO_RUNS_YET } from './runs/runFilters';
+import { NoRunsYet } from './runs/NoRunsYet';
 import { runDetailPath } from './runs/runPath';
+import { runsInWindowPath } from './runs/runFilters';
+import { pipelinePath } from './author/pipelinePath';
+import { triggersPath } from './triggers/triggersPath';
+import {
+  formatPct,
+  quotaUnavailableText,
+  readAccountQuotas,
+  type ProviderQuotaReading,
+} from './monitor/quotaReading';
 import { versionLabel } from '../lib/versionLabel';
+import {
+  AI_ACTIVITY_PATH,
+  GET_STARTED_STEPS,
+  HOME_QUICK_ACTIONS,
+  gettingStartedPath,
+} from './homeContent';
 import { DemoPanel } from './DemoPanel';
 import { When } from '../lib/When';
+import { formatTimestamp, type DisplayTimeZone } from '../lib/displayTime';
+import { useDisplayTimeZone } from '../lib/useDisplayTimeZone';
 import { PageHeader } from '../lib/PageHeader';
 import { Section } from '../lib/Section';
 import { OneLine } from '../lib/OneLine';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { RunStatusPill } from './runs/RunStatusPill';
+import { Skeleton } from '../lib/Skeleton';
 
 /**
  * How many recent runs Home shows.
@@ -36,33 +58,226 @@ const fetchRecentRuns = (
   signal: AbortSignal,
 ): Promise<Paginated<RunSummary>> => listRuns({}, cursor, signal, HOME_RECENT_RUNS);
 
+/** A one-shot read on mount: `null` while pending, then the value or the error. */
+type Loaded<T> = { value: T } | { error: string } | null;
+
+function useLoadOnce<T>(fetch: (signal: AbortSignal) => Promise<T>): Loaded<T> {
+  const [state, setState] = useState<Loaded<T>>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(controller.signal).then(
+      (value) => {
+        if (!controller.signal.aborted) setState({ value });
+      },
+      (err: unknown) => {
+        if (!controller.signal.aborted) setState({ error: messageOf(err) });
+      },
+    );
+    return () => controller.abort();
+  }, [fetch]);
+  return state;
+}
+
 /**
- * The Home hub's landing page (U15 slice 1, #1085).
+ * The Home hub's landing page (U15 slice 1, #1085; #1399 OR8).
  *
- * `/` is both the app's entry point and the router's CATCH-ALL, so this is the
- * first thing a new operator and a stale bookmark both land on. It used to
- * signpost the hubs and say nothing whatever about the workspace.
+ * `/` is both the app's entry point and the router's CATCH-ALL. It answers "is
+ * my workspace healthy, and what do I do next?": four tiles (the last 24h of
+ * runs, pipelines needing attention, the next fires, quota), the recently
+ * edited pipelines and the newest runs, three quick actions, and — until every
+ * step is done — the first-run checklist.
  *
- * What it shows is a PREFIX, not a census: the newest few runs, with no counts
- * and no totals anywhere on the page. The distinction is one this repo has
- * already paid for — `RunsPage` once counted its origin tabs over the rows that
- * happened to be loaded, and had to render `12+` to stay honest, because a
- * derived display must say something about the DATA, not about what the client
- * fetched (#1484 moved that filter to the server). Home fetches
- * exactly one page and never walks: there is deliberately no "load more" here,
- * and `hasMore` is ignored rather than surfaced.
+ * Every count is the SERVER's (`GET /api/home`), never a count of rows the
+ * client happened to load: a derived display must say something about the
+ * data. The recent-runs table is a PREFIX: one page, never walked.
  *
- * Settings (`#/settings`, theme + master-key status) is U15 slice 2 and is not
- * built here.
+ * Quota is read ONCE on mount and never on a timer (`fetchAccountQuotaDisplay`
+ * says why); an unreadable reading says so and never reads as 0%.
  */
 export function HomePage() {
   const hubs = HUBS.filter((hub) => hub.id !== 'home');
   const { items: runs, error, loading } = usePagedList(fetchRecentRuns);
+  const summary = useLoadOnce(fetchHomeSummary);
+  const quota = useLoadOnce(fetchAccountQuotaDisplay);
   const navigate = useNavigate();
+  const home = summary !== null && 'value' in summary ? summary.value : null;
 
   return (
     <>
-      <PageHeader title="Home" />
+      <PageHeader title="Home">
+        {/* Toolbar buttons, as on every other page: each lands on its page
+            with that page's own toolbar action pressed (`?do=`). */}
+        {HOME_QUICK_ACTIONS.map((a) => (
+          <button key={a.label} type="button" onClick={() => void navigate(a.to)}>
+            {a.label}
+          </button>
+        ))}
+      </PageHeader>
+
+      {summary !== null && 'error' in summary && (
+        <p role="alert" className="error">
+          {summary.error}
+        </p>
+      )}
+
+      {home !== null && <GetStarted setup={home.setup} />}
+
+      <div className="home-tiles">
+        <Section
+          level={2}
+          landmark
+          heading="Runs, last 24h"
+          help={FORM_SECTION_HINTS.home.runsToday}
+        >
+          {home === null ? (
+            summary === null && <Skeleton label="Loading run counts…" shape="list" />
+          ) : home.runs.total === 0 ? (
+            <p className="home-tile__empty">No runs in the last 24 hours.</p>
+          ) : (
+            <>
+              <p className="home-tile__figure">
+                <Link to={runsInWindowPath(home.runs.since)}>
+                  {home.runs.total} {home.runs.total === 1 ? 'run' : 'runs'}
+                </Link>
+              </p>
+              <ul className="home-tile__list" aria-label="Runs by status">
+                {home.runs.byStatus.map((s) => (
+                  <li key={s.status}>
+                    <Link
+                      to={runsInWindowPath(home.runs.since, s.status)}
+                      aria-label={`${String(s.count)} ${runStatusLabel(s.status)}`}
+                    >
+                      <RunStatusPill status={s.status} />{' '}
+                      <span className="home-tile__count">{s.count}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Section>
+
+        <Section
+          level={2}
+          landmark
+          heading="Needs attention"
+          help={FORM_SECTION_HINTS.home.attention}
+        >
+          {home === null ? (
+            summary === null && <Skeleton label="Loading failures…" shape="list" />
+          ) : home.attention.total === 0 ? (
+            <p className="home-tile__empty">Nothing failing: every pipeline’s latest run passed.</p>
+          ) : (
+            <>
+              <p className="home-tile__figure">
+                {home.attention.total}{' '}
+                {home.attention.total === 1 ? 'pipeline failing' : 'pipelines failing'}
+              </p>
+              <ul className="home-tile__list">
+                {home.attention.items.map((a) => (
+                  <li key={a.pipelineId}>
+                    <OneLine title={a.pipelineName}>
+                      <Link to={runDetailPath(a.runId)}>{a.pipelineName}</Link>
+                    </OneLine>{' '}
+                    <RunStatusPill status={a.status} /> <When ms={a.startedAt} compact />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Section>
+
+        <Section
+          level={2}
+          landmark
+          heading="Next scheduled"
+          help={FORM_SECTION_HINTS.home.nextFires}
+          actions={<Link to={triggersPath()}>Triggers</Link>}
+        >
+          {home === null ? (
+            summary === null && <Skeleton label="Loading schedules…" shape="list" />
+          ) : home.nextFires.length === 0 ? (
+            <p className="home-tile__empty">No schedules armed.</p>
+          ) : (
+            <ul className="home-tile__list">
+              {home.nextFires.map((f) => (
+                <li key={f.triggerId}>
+                  <When ms={f.at} compact />{' '}
+                  <OneLine
+                    title={`${f.triggerName}${f.pipelineName === null ? '' : ` → ${f.pipelineName}`}`}
+                  >
+                    {f.pipelineId === null ? (
+                      f.triggerName
+                    ) : (
+                      <Link to={pipelinePath(f.pipelineId)}>
+                        {f.triggerName} → {f.pipelineName}
+                      </Link>
+                    )}
+                  </OneLine>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        <Section
+          level={2}
+          landmark
+          heading="Quota"
+          help={FORM_SECTION_HINTS.home.quota}
+          actions={<Link to={AI_ACTIVITY_PATH}>AI activity</Link>}
+        >
+          {quota === null && <Skeleton label="Loading quota…" shape="list" />}
+          {quota !== null && 'error' in quota && (
+            <p className="home-tile__empty">Quota could not be read: {quota.error}</p>
+          )}
+          {quota !== null && 'value' in quota && (
+            <ul className="home-tile__list">
+              {readAccountQuotas(quota.value).map((p) => (
+                <QuotaLine key={p.provider} provider={p} />
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
+
+      <Section
+        level={2}
+        landmark
+        heading="Recently edited pipelines"
+        help={FORM_SECTION_HINTS.home.recentPipelines}
+      >
+        {home === null ? (
+          summary === null && <Skeleton label="Loading pipelines…" shape="table" />
+        ) : home.recentPipelines.length === 0 ? (
+          <p className="home-tile__empty">
+            No pipelines yet. <Link to={HOME_QUICK_ACTIONS[0].to}>Create one</Link>.
+          </p>
+        ) : (
+          <table className="recent-pipelines" aria-label="Recently edited pipelines">
+            <thead>
+              <tr>
+                <th scope="col">Pipeline</th>
+                <th scope="col">Modified</th>
+              </tr>
+            </thead>
+            <tbody>
+              {home.recentPipelines.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <OneLine title={p.name}>
+                      <Link to={pipelinePath(p.id)}>{p.name}</Link>
+                    </OneLine>
+                  </td>
+                  <td>
+                    <When ms={p.modifiedAt} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
 
       {/* #1594 OR40 S6 — Home's sections are the one `Section`, a named
           region each (the e2e reaches them by name), and the runs are a row
@@ -79,9 +294,9 @@ export function HomePage() {
             empty line while pending would manufacture an absent fact as a
             benign default — the shape of #473, and the reason `usePagedList`
             draws the null/`[]` distinction at all. */}
-        {loading && error === null && <p>Loading runs…</p>}
+        {loading && error === null && <Skeleton label="Loading runs…" shape="table" />}
 
-        {runs !== null && runs.length === 0 && error === null && <p>{NO_RUNS_YET}</p>}
+        {runs !== null && runs.length === 0 && error === null && <NoRunsYet />}
 
         {runs !== null && runs.length > 0 && (
           <table className="recent-runs" aria-label="Recent runs">
@@ -142,4 +357,58 @@ export function HomePage() {
       </Section>
     </>
   );
+}
+
+/** The first-run checklist, until every step is done. */
+function GetStarted({ setup }: { setup: HomeSummary['setup'] }) {
+  if (GET_STARTED_STEPS.every((s) => setup[s.key])) return null;
+  return (
+    <Section level={2} landmark heading="Get started" help={FORM_SECTION_HINTS.home.getStarted}>
+      <ol className="home-checklist">
+        {GET_STARTED_STEPS.map((s) => {
+          const done = setup[s.key];
+          return (
+            <li key={s.key} data-done={done}>
+              <span className="home-checklist__state">{done ? '✓ Done' : 'To do'}</span>{' '}
+              <Link to={gettingStartedPath(s.heading)}>{s.label}</Link>
+            </li>
+          );
+        })}
+      </ol>
+    </Section>
+  );
+}
+
+/**
+ * One provider's quota: each window's used share, or "Unavailable" with the
+ * reason — never a 0% for a reading nobody took. A retained older reading is
+ * shown only labelled with when it was read.
+ */
+function QuotaLine({ provider }: { provider: ProviderQuotaReading }) {
+  const text = quotaLineText(provider, useDisplayTimeZone());
+  // One line each, cut with the whole text as its tooltip; the AI activity
+  // page beside it says the rest.
+  return (
+    <li>
+      <OneLine title={text} wide>
+        {text}
+      </OneLine>
+    </li>
+  );
+}
+
+function windowsText(windows: readonly { label: string; usedPct: number }[]): string {
+  return windows.map((w) => `${w.label} ${formatPct(w.usedPct)} used`).join(' · ');
+}
+
+/** A provider's quota line, read the same way the AI activity panel reads it. */
+function quotaLineText(
+  { label, provider, reading }: ProviderQuotaReading,
+  zone: DisplayTimeZone,
+): string {
+  if (reading.kind === 'reading') return `${label}: ${windowsText(reading.windows)}`;
+  const unavailable = `${label}: Unavailable. ${quotaUnavailableText(provider, reading.reason)}`;
+  if (reading.lastKnown === undefined) return unavailable;
+  const readAt = formatTimestamp(reading.generatedAtMs - reading.lastKnown.ageMs, zone);
+  return `${unavailable} Last read ${readAt}: ${windowsText(reading.lastKnown.windows)}.`;
 }

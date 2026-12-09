@@ -9,6 +9,7 @@ import type { PipelineRunForm } from './pipelineRunForm';
 import { runDetailPath } from './runs/runPath';
 import { runDisabledReason, runNowRows } from './pipeline/runNowRules';
 import { usePipelineVersions } from './pipeline/usePipelineVersions';
+import { Status } from '../shell/announcer';
 
 /**
  * #1569 OR37 — the pipelines grid's ⋯ → Trigger now, in the page's drawer: the
@@ -115,14 +116,14 @@ export function PipelineRunDrawer({
             </p>
           )}
           {/* Mounted from the start, so a run started is announced as it lands. */}
-          <p role="status" className="run-drawer__started">
+          <Status className="run-drawer__started">
             {started !== null && (
               <>
                 {`Started v${String(started.version)} · `}
                 <Link to={runDetailPath(started.runId)}>Open run</Link>
               </>
             )}
-          </p>
+          </Status>
         </>
       }
       actions={

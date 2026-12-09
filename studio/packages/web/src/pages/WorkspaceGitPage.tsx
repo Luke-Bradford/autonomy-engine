@@ -43,6 +43,8 @@ import { OneLine } from '../lib/OneLine';
 import { Section } from '../lib/Section';
 import { LabelledControl } from '../lib/LabelledControl';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
+import { Skeleton } from '../lib/Skeleton';
+import { Status } from '../shell/announcer';
 
 /**
  * #3 G10 / U18 slices 1-2 — Manage → Git (#956, #962).
@@ -167,7 +169,9 @@ export function WorkspaceGitPage() {
         </p>
       )}
 
-      {status === undefined && !loadError && <p>Loading git connection…</p>}
+      {status === undefined && !loadError && (
+        <Skeleton label="Loading git connection…" shape="list" />
+      )}
 
       {status === null && <ConnectForm onConnected={setStatus} />}
 
@@ -673,11 +677,11 @@ function CommitSection({
             matched the branch tip. Reporting it as a commit would invent a
             commit that does not exist. */}
         {result !== null && (
-          <p role="status">
+          <Status>
             {result.committed
               ? `Committed ${shortSha(result.commitSha)} to ${result.branch} — ${countFiles(result.files)}.`
               : `Nothing to commit — ${result.branch} already matches the workspace (${countFiles(result.files)}).`}
-          </p>
+          </Status>
         )}
 
         <div className="form-actions">
@@ -1093,16 +1097,16 @@ function ImportOutcomeReport({
            condition because "already matches" is a claim about the WHOLE
            branch: with anything deferred it is false, and would otherwise be
            asserted a few lines above the alert that contradicts it. */
-        <p role="status">
+        <Status>
           Nothing to import — this workspace already matches {collabBranch} at{' '}
           {shortSha(result.head)}
           {/* "already matches" is exactly the claim the excused ref left
               unchecked, so the caveat belongs on this sentence above all others
               — it is the one an operator reads as "verified identical". */}
           {unlistedUnverified ? UNVERIFIED_CONTENT_SUFFIX : ''}.
-        </p>
+        </Status>
       ) : (
-        <p role="status">
+        <Status>
           Imported {shortSha(result.head)} from {collabBranch} — {countResources(changed.length)}{' '}
           changed
           {/* The compound case the no-op sentence above cannot cover: an import
@@ -1114,7 +1118,7 @@ function ImportOutcomeReport({
               itself rests on those comparisons, so qualifying it is honest:
               a resource read as `superseded` may differ in the excused ref. */}
           {unlistedUnverified ? UNVERIFIED_CONTENT_SUFFIX : ''}.
-        </p>
+        </Status>
       )}
 
       {changed.length > 0 && (

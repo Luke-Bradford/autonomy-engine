@@ -43,7 +43,7 @@ import { fireTriggerThroughLedger } from './fire-through-ledger.js';
  * response is always a 202 with the full list.
  */
 
-const PublishEventSchema = z.object({
+export const PublishEventSchema = z.object({
   name: z.string().min(1),
   payload: z.unknown().optional(),
   idempotencyKey: z.string().min(1).optional(),

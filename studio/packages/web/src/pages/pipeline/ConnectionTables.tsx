@@ -3,6 +3,7 @@ import type { DatasetTable, DatasetTablesResult, InlineDataset } from '@autonomy
 import { listConnectionTables } from '../../api/datasets';
 import { LabelledControl } from '../../lib/LabelledControl';
 import type { FieldSize } from './configForm';
+import { Status } from '../../shell/announcer';
 
 type Shown =
   | { readonly key: string; readonly loading: true; readonly request: AbortController }
@@ -82,15 +83,9 @@ export function ConnectionTables({
           {current?.loading === true ? 'Listing…' : 'List tables'}
         </button>
       </div>
-      {result !== null && !result.ok && (
-        <p role="status" className="probe-failed">
-          {result.error}
-        </p>
-      )}
+      {result !== null && !result.ok && <Status className="probe-failed">{result.error}</Status>}
       {result?.ok === true && result.tables.length === 0 && (
-        <p role="status" className="page-hint">
-          No tables
-        </p>
+        <Status className="page-hint">No tables</Status>
       )}
       {result?.ok === true && result.tables.length > 0 && (
         <>
@@ -117,9 +112,9 @@ export function ConnectionTables({
             )}
           </LabelledControl>
           {result.truncated && (
-            <p role="status" className="page-hint">
+            <Status className="page-hint">
               First {result.tables.length} {result.tables.length === 1 ? 'table' : 'tables'}
-            </p>
+            </Status>
           )}
         </>
       )}

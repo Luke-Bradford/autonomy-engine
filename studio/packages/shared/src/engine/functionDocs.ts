@@ -443,6 +443,12 @@ export const FUNCTION_DOCS: Readonly<Record<string, FnDocEntry>> = Object.freeze
     params: ['timestamp'],
     examples: [{ expr: "dayOfWeek('2026-03-05T00:00:00Z')", result: 4 }],
   },
+  utcNow: {
+    description:
+      "Returns the UTC time stamped at this activity's first dispatch; a retry and a replay keep it.",
+    params: [],
+    examples: [{ expr: 'utcNow()', result: '2026-03-05T10:00:00.000Z' }],
+  },
   dayOfMonth: {
     description: 'Returns the day of the month in UTC, from 1 to 31.',
     params: ['timestamp'],

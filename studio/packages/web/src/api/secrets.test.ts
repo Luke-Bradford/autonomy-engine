@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSecret, deleteSecret, listSecrets } from './secrets';
+import { SECRETS_PAGE_SIZE, createSecret, deleteSecret, fetchSecretsPage } from './secrets';
 
 const sample = {
   id: 'sec_1',
@@ -25,10 +25,10 @@ afterEach(() => {
 describe('secrets API', () => {
   it('lists secrets and hits GET /api/secrets (paginated envelope, #534)', async () => {
     const fetchMock = stubFetch(200, { items: [sample], nextCursor: null });
-    const out = await listSecrets();
-    expect(out).toEqual([sample]);
+    const out = await fetchSecretsPage(undefined);
+    expect(out).toEqual({ items: [sample], nextCursor: null });
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('/api/secrets?limit=100');
+    expect(url).toBe(`/api/secrets?limit=${SECRETS_PAGE_SIZE}`);
     expect(init?.method ?? 'GET').toBe('GET');
   });
 
@@ -40,7 +40,9 @@ describe('secrets API', () => {
       items: [{ ...sample, ciphertext: 'base64:opaque', ref: 'secref_1' }],
       nextCursor: null,
     });
-    const [out] = await listSecrets();
+    const {
+      items: [out],
+    } = await fetchSecretsPage(undefined);
     expect(out).not.toHaveProperty('ciphertext');
     expect(out).not.toHaveProperty('ref');
   });
@@ -54,34 +56,29 @@ describe('secrets API', () => {
     // offering a delete the route would 404: the DELETE route refuses a
     // `name === null` row on purpose.
     stubFetch(200, { items: [{ ...sample, name: null }], nextCursor: null });
-    await expect(listSecrets()).rejects.toThrow();
+    await expect(fetchSecretsPage(undefined)).rejects.toThrow();
   });
 
   it('applies the public schema — a malformed row rejects', async () => {
     const noCreatedAt: Record<string, unknown> = { ...sample };
     delete noCreatedAt.createdAt;
     stubFetch(200, { items: [noCreatedAt], nextCursor: null });
-    await expect(listSecrets()).rejects.toThrow();
+    await expect(fetchSecretsPage(undefined)).rejects.toThrow();
   });
 
-  it('walks every page, so the list is not silently truncated at one page', async () => {
-    const second = { ...sample, id: 'sec_2', name: 'openai-key' };
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ items: [sample], nextCursor: 'cur_1' }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ items: [second], nextCursor: null }),
-      });
-    vi.stubGlobal('fetch', fetchMock);
+  it('fetches ONE page and hands back nextCursor — it does not walk (#542)', async () => {
+    const fetchMock = stubFetch(200, { items: [sample], nextCursor: 'cur_1' });
+    const page = await fetchSecretsPage(undefined);
+    expect(page.nextCursor).toBe('cur_1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 
-    expect(await listSecrets()).toEqual([sample, second]);
-    expect(fetchMock.mock.calls[1]![0]).toBe('/api/secrets?limit=100&cursor=cur_1');
+  it('sends the cursor it is given, URL-encoded, with the same page size', async () => {
+    const fetchMock = stubFetch(200, { items: [], nextCursor: null });
+    await fetchSecretsPage('cur_1');
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      `/api/secrets?limit=${SECRETS_PAGE_SIZE}&cursor=cur_1`,
+    );
   });
 
   it('creates a secret via POST and returns the public projection', async () => {

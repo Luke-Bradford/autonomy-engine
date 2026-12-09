@@ -1,13 +1,8 @@
 import { useId } from 'react';
-import {
-  Menu,
-  MenuDivider,
-  MenuItem,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-} from '@fluentui/react-components';
+import { Menu, MenuDivider, MenuItem, MenuPopover, MenuTrigger } from '@fluentui/react-components';
 import { MoreHorizontalRegular } from '@fluentui/react-icons';
+import { MainMenuList } from '../shell/MainMenuList';
+import { MAIN_MENU_CLASS, useMainMenu } from '../shell/mainPortal';
 
 /**
  * Where a row action was chosen from: the row's `⋯` button. The menu item that
@@ -56,11 +51,12 @@ interface RowMoreMenuProps {
 /**
  * #1397 OR6: a row's less common actions, in one `⋯` menu.
  *
- * It is built like the editor header's menu (`PipelineCanvas.tsx`). That menu
+ * It is built like the editor header's menu (`EditorMoreMenu.tsx`). That menu
  * stays separate because it has no destructive item and gives a reason under
- * each disabled entry. This one uses Fluent's default body portal, because
- * the resource pane clips its own overflow and the U0 spike forbids
- * reparenting a surface into the React Flow viewport.
+ * each disabled entry. This one portals into `main` (`useMainMenu`, #1636), not
+ * Fluent's default body end, which is outside every landmark; the resource pane
+ * clips its own overflow and the U0 spike forbids reparenting a surface into
+ * the React Flow viewport.
  */
 export function RowMoreMenu({
   name,
@@ -71,6 +67,7 @@ export function RowMoreMenu({
   destructive,
 }: RowMoreMenuProps) {
   const generated = useId();
+  const mainMenu = useMainMenu();
   const triggerId = id ?? `row-menu-${generated}`;
   const find = () => document.getElementById(triggerId);
 
@@ -81,7 +78,7 @@ export function RowMoreMenu({
   };
 
   return (
-    <Menu>
+    <Menu {...mainMenu}>
       <MenuTrigger disableButtonEnhancement>
         <button
           id={triggerId}
@@ -92,8 +89,8 @@ export function RowMoreMenu({
           <MoreHorizontalRegular aria-hidden="true" />
         </button>
       </MenuTrigger>
-      <MenuPopover>
-        <MenuList>
+      <MenuPopover className={MAIN_MENU_CLASS}>
+        <MainMenuList>
           {actions.map((action) => (
             <MenuItem key={action.label} disabled={action.disabled} onClick={select(action)}>
               {action.label}
@@ -113,7 +110,7 @@ export function RowMoreMenu({
               </MenuItem>
             </>
           )}
-        </MenuList>
+        </MainMenuList>
       </MenuPopover>
     </Menu>
   );

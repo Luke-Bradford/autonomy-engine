@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RowMenuOrigin } from '../lib/RowMoreMenu';
 import { useFocusAfterRemoval } from './useFocusAfterRemoval';
 
@@ -61,6 +61,52 @@ function Table({ initial }: { initial: Row[] }): ReactNode {
   );
 }
 
+/** The Factory Resources pane uses list items, with folder items mixed in. */
+function Tree({ initial }: { initial: Row[] }): ReactNode {
+  const [rows, setRows] = useState<Row[] | null>(initial);
+  const createRef = useRef<HTMLButtonElement>(null);
+  const { restoreFocus, removing } = useFocusAfterRemoval(rows, createRef);
+  useEffect(
+    () =>
+      expose({
+        setRows,
+        restoreFocus: (id) => restoreFocus(origin(id)),
+        removing: (id) => removing(id, origin(id)),
+      }),
+    [restoreFocus, removing],
+  );
+  return (
+    <>
+      <button ref={createRef} type="button">
+        New
+      </button>
+      <ul>
+        {(rows ?? []).map((row, index) => (
+          <Fragment key={row.id}>
+            <li>
+              <button id={`menu-${row.id}`} type="button" className="row-menu__trigger">
+                {`Actions for ${row.id}`}
+              </button>
+            </li>
+            {index === 0 && (
+              <li>
+                Folder
+                <ul>
+                  <li>
+                    <button id="menu-folder" type="button" className="row-menu__trigger">
+                      Actions for folder
+                    </button>
+                  </li>
+                </ul>
+              </li>
+            )}
+          </Fragment>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 const ABC = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
 const button = (name: string) => screen.getByRole('button', { name });
 
@@ -76,6 +122,12 @@ describe('useFocusAfterRemoval (#1470)', () => {
     render(<Table initial={ABC} />);
     remove('b', [{ id: 'a' }, { id: 'c' }]);
     expect(button('Actions for c')).toHaveFocus();
+  });
+
+  it('supports list-item rows without treating a folder as its own action row', () => {
+    render(<Tree initial={[{ id: 'a' }, { id: 'b' }]} />);
+    remove('a', [{ id: 'b' }]);
+    expect(button('Actions for b')).toHaveFocus();
   });
 
   it("moves to the previous row's ⋯ when the last row goes", () => {

@@ -74,6 +74,17 @@ export type ActivityRunError = z.infer<typeof ActivityRunErrorSchema>;
 
 const count = z.number().int().nonnegative().nullable();
 
+/** #1746 — why a Wait until is parked on its re-check timer. */
+export const ActivityRunWaitingSchema = z.object({
+  /** What the last check found unmet, e.g. `'in/a.csv' is 2 bytes, waiting for 4`. */
+  reason: z.string(),
+  /** Epoch ms of the next check; `null` until the alarm is armed. */
+  nextCheckAt: z.number().int().nullable(),
+  /** Epoch ms the wait gives up at; `null` until the first alarm fixes it. */
+  giveUpAt: z.number().int().nullable(),
+});
+export type ActivityRunWaiting = z.infer<typeof ActivityRunWaitingSchema>;
+
 export const ActivityRunSchema = z.object({
   /** Unique within the response: the attempt id, or a synthetic key for a row
    * that had no attempt (a skip, or an activity a rerun reused). */
@@ -121,6 +132,10 @@ export const ActivityRunSchema = z.object({
    * it copied (`run.reseeded.copiedUserProperties`), and `null` when it
    * recorded none or the row is a copied container's child. */
   userProperties: z.array(ResolvedUserPropertySchema).nullable(),
+  /** #1746 — a Wait until parked on a re-check: its last not-ready reason and
+   * the times of the next check and the give-up. `null` on every other row, and
+   * once the row settles. */
+  waiting: ActivityRunWaitingSchema.nullable(),
 });
 export type ActivityRun = z.infer<typeof ActivityRunSchema>;
 
@@ -196,10 +211,35 @@ export type ActivityRunGroup = z.infer<typeof ActivityRunGroupSchema>;
 export const ActivityRunsBasisSchema = z.enum(['version', 'log']);
 export type ActivityRunsBasis = z.infer<typeof ActivityRunsBasisSchema>;
 
+/**
+ * #1540 — what a bounded response left out. A run with thousands of ForEach
+ * items has one row per item per body node, so past the server's row cap whole
+ * iterations are left out of `rows` (their group lines stay). `omitted` names
+ * them, and a read that asks for an iteration (`?iteration=<containerId>:<index>`)
+ * gets its rows whatever the cap.
+ */
+export const ActivityRunsTruncatedSchema = z.object({
+  /** Rows the run has. */
+  total: z.number().int().nonnegative(),
+  /** Rows in this response. */
+  shown: z.number().int().nonnegative(),
+  /** The iterations whose rows were left out, per container. */
+  omitted: z.array(
+    z.object({
+      containerId: z.string(),
+      indexes: z.array(z.number().int().nonnegative()),
+    }),
+  ),
+});
+export type ActivityRunsTruncated = z.infer<typeof ActivityRunsTruncatedSchema>;
+
 export const ActivityRunsResponseSchema = z.object({
   runId: z.string(),
   basis: ActivityRunsBasisSchema,
   rows: z.array(ActivityRunSchema),
   groups: z.array(ActivityRunGroupSchema),
+  /** `null` when every row is here. Optional so a reader of an older response
+   * still parses it. */
+  truncated: ActivityRunsTruncatedSchema.nullable().optional(),
 });
 export type ActivityRunsResponse = z.infer<typeof ActivityRunsResponseSchema>;

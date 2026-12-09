@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { optionTitles, presented } from './field-presentation.js';
+import { DURATION_UNIT, optionTitles, presented } from './field-presentation.js';
 import { CATALOG_VERSION } from './version.js';
 import { InlineDatasetKindSchema } from './dataset.js';
 import { VersionBindingSchema } from './version-binding.js';
+import { paginatedResponseSchema } from './pagination.js';
 
 /**
  * The value-type vocabulary shared by declared pipeline `params` and
@@ -1020,8 +1021,9 @@ export const ContainerSchema = z.object({
    */
   timeout: presented(z.number().int().positive().optional(), {
     title: 'Timeout',
-    unit: 'seconds',
-    description: 'The loop fails if it is still running this long after it started.',
+    unit: DURATION_UNIT,
+    description:
+      'The loop fails if it is still running this long after it started, as D.HH:MM:SS (1.00:00:00 is a day) or whole seconds.',
   }),
   /**
    * `${}` whole-value expression resolving to an ARRAY over the container's OUTER
@@ -1412,6 +1414,10 @@ export const PipelineVersionSchema = z.object({
   sourceBranch: z.string().min(1).nullable().default(null),
   sourceFilePath: z.string().min(1).nullable().default(null),
   sourceBlobSha: z.string().min(1).nullable().default(null),
+  /** The authenticated principal who saved this version, if it was saved interactively. */
+  authorId: z.string().min(1).nullable().default(null),
+  /** An optional, operator-authored explanation of this immutable version. */
+  changeNote: z.string().max(500).nullable().default(null),
 });
 export type PipelineVersion = z.infer<typeof PipelineVersionSchema>;
 
@@ -1434,6 +1440,10 @@ export const NewPipelineVersionSchema = PipelineVersionSchema.omit({
   sourceBranch: true,
   sourceFilePath: true,
   sourceBlobSha: true,
+  // F10 audit facts are stamped only by an interactive save route. Git/import
+  // mints remain honestly un-attributed rather than accepting client values.
+  authorId: true,
+  changeNote: true,
 }).extend({
   catalogVersion: z.number().int().default(CATALOG_VERSION),
   // The WRITE path is strict (#1 F13a) — `PipelineVersionSchema` above stays
@@ -1494,6 +1504,13 @@ export const CreatePipelineVersionBodySchema = NewPipelineVersionSchema.omit({
   pipelineId: true,
 }).extend({
   basedOnVersionId: z.string().min(1).nullable(),
+  changeNote: z
+    .string()
+    .trim()
+    .max(500, { message: 'the change note can be at most 500 characters' })
+    .nullable()
+    .optional()
+    .transform((value) => (value === undefined || value === null || value === '' ? null : value)),
 });
 export type CreatePipelineVersionBody = z.input<typeof CreatePipelineVersionBodySchema>;
 
@@ -1596,3 +1613,61 @@ export const PipelineVersionStatesResponseSchema = z.object({
   items: z.array(PipelineVersionStateSchema),
 });
 export type PipelineVersionStatesResponse = z.infer<typeof PipelineVersionStatesResponseSchema>;
+
+/**
+ * #1410 OR19 — one saved version WITHOUT its doc: what a binding picker or a
+ * call-node target needs (its id, number and declared params), not the nodes
+ * and edges an editor needs. The doc is `GET /api/pipelines/:id/versions/:v`.
+ */
+export const PipelineVersionSummarySchema = PipelineVersionSchema.pick({
+  id: true,
+  pipelineId: true,
+  version: true,
+  params: true,
+  createdAt: true,
+});
+export type PipelineVersionSummary = z.infer<typeof PipelineVersionSummarySchema>;
+
+/**
+ * #1410 OR19 — one row of a pipeline's own version list (`GET
+ * /api/pipelines/:id/versions`): the summary, the version's stable
+ * `resourceId`, and how many of each part its doc holds, for the editor's
+ * history. Never the doc itself: that is `GET .../versions/:v` (or
+ * `.../versions/latest`), read when a version is opened.
+ */
+export const PipelineVersionHistoryItemSchema = PipelineVersionSummarySchema.extend({
+  resourceId: z.string().min(1),
+  // Existing API fixtures and versions minted before F10 have no audit fields.
+  // Defaulting them at the read boundary keeps that absence truthfully null.
+  authorId: z.string().min(1).nullable().default(null),
+  changeNote: z.string().max(500).nullable().default(null),
+  nodeCount: z.number().int().nonnegative(),
+  edgeCount: z.number().int().nonnegative(),
+  containerCount: z.number().int().nonnegative(),
+  outputCount: z.number().int().nonnegative(),
+});
+export type PipelineVersionHistoryItem = z.infer<typeof PipelineVersionHistoryItemSchema>;
+
+/** One keyset page of `GET /api/pipelines/:id/versions`, oldest first. */
+export const PipelineVersionHistoryPageSchema = paginatedResponseSchema(
+  PipelineVersionHistoryItemSchema,
+);
+
+/** One summarised version and the pipeline it belongs to. */
+export const PipelineVersionSummaryItemSchema = z.object({
+  pipeline: z.object({ id: z.string().min(1), name: z.string() }),
+  version: PipelineVersionSummarySchema,
+});
+export type PipelineVersionSummaryItem = z.infer<typeof PipelineVersionSummaryItemSchema>;
+
+/**
+ * `GET /api/pipelines/version-summaries` — every saved version of every live
+ * (unarchived) pipeline the owner has, in the pipelines list's order and then by
+ * version number. One read in place of the web's former per-pipeline N+1.
+ */
+export const PipelineVersionSummariesResponseSchema = z.object({
+  items: z.array(PipelineVersionSummaryItemSchema),
+});
+export type PipelineVersionSummariesResponse = z.infer<
+  typeof PipelineVersionSummariesResponseSchema
+>;

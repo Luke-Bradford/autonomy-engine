@@ -223,6 +223,10 @@ export const INCREMENTAL_NEEDS_DATABASE =
 export const PARTITION_NEEDS_POSTGRES =
   'Partition option Dynamic range reads a PostgreSQL table; this source is read with one reader (set Partition option to None)';
 
+/** C6f-3b — Physical partitions, on the same sources. */
+export const PARTITION_PHYSICAL_NEEDS_POSTGRES =
+  'Partition option Physical partitions of table reads a partitioned PostgreSQL table; this source is read with one reader (set Partition option to None)';
+
 const logWriteFailure = (error: string) =>
   new DatasetIoError('permanent', `the session log could not be written: ${error}`);
 
@@ -718,33 +722,37 @@ async function* copyRows(
     parsed.data.writeBatchSize === undefined ? {} : { batchRows: parsed.data.writeBatchSize };
   let plan: PartitionPlan | undefined;
   let usedParallelCopies = 1;
-  if (parsed.data.partitionOption === 'dynamicRange') {
+  if (parsed.data.partitionOption !== 'none') {
     if (io.planPartitions === undefined) {
-      yield* refuse(failed('permanent', PARTITION_NEEDS_POSTGRES));
+      yield* refuse(
+        failed(
+          'permanent',
+          parsed.data.partitionOption === 'physicalPartitions'
+            ? PARTITION_PHYSICAL_NEEDS_POSTGRES
+            : PARTITION_NEEDS_POSTGRES,
+        ),
+      );
       return;
     }
-    const column = parsed.data.partitionColumnName;
-    // Unreachable past the dispatch schema (`copyPartitionIssues` refuses it);
-    // it narrows the type, and says the same sentence save does.
-    if (column === undefined) {
-      yield* refuse(failed('permanent', 'Dynamic range needs a partition column'));
-      return;
-    }
+    const lower = parsed.data.partitionLowerBound;
+    const upper = parsed.data.partitionUpperBound;
     try {
       plan = await io.planPartitions({
         dataset: source,
         signal: ctx.signal,
         ...batchRows,
-        partition: {
-          column,
-          degree: parsed.data.parallelCopies,
-          ...(parsed.data.partitionLowerBound === undefined
-            ? {}
-            : { lower: parsed.data.partitionLowerBound }),
-          ...(parsed.data.partitionUpperBound === undefined
-            ? {}
-            : { upper: parsed.data.partitionUpperBound }),
-        },
+        partition:
+          parsed.data.partitionOption === 'physicalPartitions'
+            ? { kind: 'physicalPartitions', names: parsed.data.partitionNames ?? [] }
+            : {
+                kind: 'dynamicRange',
+                degree: parsed.data.parallelCopies,
+                ...(parsed.data.partitionColumnName === undefined
+                  ? {}
+                  : { column: parsed.data.partitionColumnName }),
+                ...(typeof lower === 'number' || typeof lower === 'string' ? { lower } : {}),
+                ...(typeof upper === 'number' || typeof upper === 'string' ? { upper } : {}),
+              },
       });
     } catch (err) {
       yield* refuse(copyFailure(err));

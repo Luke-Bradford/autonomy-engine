@@ -8,6 +8,16 @@ import type { DatasetColumn } from '@autonomy-studio/shared';
 import { DEFAULT_POSTGRES_PORT } from '@autonomy-studio/shared';
 import { liveSuiteMustRun } from '../connectors/__tests__/live-postgres.js';
 import { buildXlsx, type CellSpec as Cell } from '../connectors/__tests__/xlsx-fixtures.js';
+import { FAKE_AZURE_BLOB_KEY, startFakeAzureBlob, type FakeAzureBlob } from './fake-azure-blob.js';
+import { startFakeGcs, type FakeGcs } from './fake-gcs.js';
+import {
+  FAKE_MYSQL_DATABASE,
+  FAKE_MYSQL_PASSWORD,
+  FAKE_MYSQL_USER,
+  startFakeMysql,
+  type FakeMysql,
+  type FakeMysqlTable,
+} from './fake-mysql.js';
 import { FAKE_S3_CREDENTIALS, FAKE_S3_REGION, startFakeS3, type FakeS3 } from './fake-s3.js';
 import type { Harness } from './harness.js';
 
@@ -249,16 +259,18 @@ function writeSourceFile(kind: FileKind, path: string, rows: Record<string, unkn
   }
 }
 
+/** A CSV document with a header row, in canonical form. */
+function csvRows(text: string): CanonicalRow[] {
+  const [header, ...body] = parseCsv(text);
+  return byId(
+    body.map((cells) => canonical(Object.fromEntries((header ?? []).map((h, i) => [h, cells[i]])))),
+  );
+}
+
 async function readSinkFile(kind: FileKind, path: string): Promise<CanonicalRow[]> {
   switch (kind) {
-    case 'delimited': {
-      const [header, ...body] = parseCsv(readFileSync(path, 'utf8'));
-      return byId(
-        body.map((cells) =>
-          canonical(Object.fromEntries((header ?? []).map((h, i) => [h, cells[i]]))),
-        ),
-      );
-    }
+    case 'delimited':
+      return csvRows(readFileSync(path, 'utf8'));
     case 'json':
       return byId(
         (JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>[]).map(canonical),
@@ -331,21 +343,190 @@ export function benchS3Config(s3: FakeS3, prefix: string): Record<string, unknow
   };
 }
 
-/** A delimited source store on the fake S3, under a prefix of its own. Read-only: S3 is not a sink yet. */
-export async function s3Store(h: Harness): Promise<EndpointStore> {
+/** A delimited store on the fake S3, under a prefix of its own, writable (#1404 S3a). */
+export async function s3Store(h: Harness): Promise<SinkStore> {
   const s3 = await benchS3();
   const prefix = unique('s3');
   const connectionId = await h.createConnection({
     kind: 's3',
-    config: benchS3Config(s3, prefix),
+    config: { ...benchS3Config(s3, prefix), writable: true },
     secret: FAKE_S3_CREDENTIALS.secretAccessKey,
+  });
+  return {
+    connectionId,
+    perItemParam: 'path',
+    async plant(fixture) {
+      const path = `${unique('src')}.csv`;
+      s3.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
+      return { kind: 'delimited', config: fileConfig('delimited', path) };
+    },
+    async sinkAddress() {
+      return { kind: 'delimited', config: fileConfig('delimited', `${unique('sink')}.csv`) };
+    },
+    async readBack(address) {
+      const key = `${prefix}/${String(address.config['path'])}`;
+      const body = s3.get(key);
+      if (body === undefined) throw new Error(`the fake S3 holds no object at ${key}`);
+      return csvRows(body.toString('utf8'));
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// azure_blob — a fake Blob service in this process (`fake-azure-blob.ts`), one per worker
+
+let fakeAzureBlob: Promise<FakeAzureBlob> | undefined;
+
+/** The worker's fake Blob service, started on first use. */
+export function benchAzureBlob(): Promise<FakeAzureBlob> {
+  fakeAzureBlob ??= startFakeAzureBlob();
+  return fakeAzureBlob;
+}
+
+/** An `azure_blob` connection config for the fake, confined under `prefix`. */
+export function benchAzureBlobConfig(blob: FakeAzureBlob, prefix: string): Record<string, unknown> {
+  return {
+    account: blob.account,
+    container: blob.container,
+    prefix,
+    endpoint: blob.endpoint,
+  };
+}
+
+/** A delimited store on the fake Blob service, under a prefix of its own, writable (#1404 S4b). */
+export async function azureBlobStore(h: Harness): Promise<SinkStore> {
+  const blob = await benchAzureBlob();
+  const prefix = unique('azure');
+  const connectionId = await h.createConnection({
+    kind: 'azure_blob',
+    config: { ...benchAzureBlobConfig(blob, prefix), writable: true },
+    secret: FAKE_AZURE_BLOB_KEY,
+  });
+  return {
+    connectionId,
+    perItemParam: 'path',
+    async plant(fixture) {
+      const path = `${unique('src')}.csv`;
+      blob.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
+      return { kind: 'delimited', config: fileConfig('delimited', path) };
+    },
+    async sinkAddress() {
+      return { kind: 'delimited', config: fileConfig('delimited', `${unique('sink')}.csv`) };
+    },
+    async readBack(address) {
+      const name = `${prefix}/${String(address.config['path'])}`;
+      const body = blob.get(name);
+      if (body === undefined) throw new Error(`the fake Blob service holds no blob at ${name}`);
+      return csvRows(body.toString('utf8'));
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// gcs — a fake GCS in this process (`fake-gcs.ts`), one per worker
+
+let fakeGcs: Promise<FakeGcs> | undefined;
+
+/** The worker's fake GCS, started on first use. */
+export function benchGcs(): Promise<FakeGcs> {
+  fakeGcs ??= startFakeGcs();
+  return fakeGcs;
+}
+
+/** A `gcs` connection config for the fake, confined under `prefix`. */
+export function benchGcsConfig(gcs: FakeGcs, prefix: string): Record<string, unknown> {
+  return { bucket: gcs.bucket, prefix, endpoint: gcs.endpoint };
+}
+
+/** A delimited source store on the fake GCS, under a prefix of its own (#1404 S5a). */
+export async function gcsStore(h: Harness): Promise<EndpointStore> {
+  const gcs = await benchGcs();
+  const prefix = unique('gcs');
+  const connectionId = await h.createConnection({
+    kind: 'gcs',
+    config: benchGcsConfig(gcs, prefix),
+    secret: gcs.keyFile(),
   });
   return {
     connectionId,
     async plant(fixture) {
       const path = `${unique('src')}.csv`;
-      s3.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
+      gcs.put(`${prefix}/${path}`, csvText(fixtureRows(fixture)));
       return { kind: 'delimited', config: fileConfig('delimited', path) };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// mysql — a fake MySQL in this process (`fake-mysql.ts`), one per worker
+
+let fakeMysql: Promise<FakeMysql> | undefined;
+
+/** The worker's fake MySQL, started on first use. */
+export function benchMysql(): Promise<FakeMysql> {
+  fakeMysql ??= startFakeMysql();
+  return fakeMysql;
+}
+
+/**
+ * A table source store on the fake MySQL (#1406 OR15 S4b). Each value goes
+ * out as MySQL's text protocol carries it, typed by its column: `id` a BIGINT
+ * (text for the bad-row fixture), `score` a DOUBLE, `born` a DATE. `active` is
+ * text, as sqlite's is: MySQL's BOOLEAN is a TINYINT, and a bare 0/1 is never
+ * guessed to be a boolean.
+ *
+ * S4c — and a sink: a typed table the writer fills, read back from the fake's
+ * own store (`rows`), not through studio's reader. `active` is text there
+ * too, so a boolean lands as MySQL's `1`/`0`.
+ */
+export async function mysqlStore(h: Harness): Promise<SinkStore> {
+  const mysql = await benchMysql();
+  const connectionId = await h.createConnection({
+    kind: 'mysql',
+    config: {
+      host: mysql.host,
+      port: mysql.port,
+      database: FAKE_MYSQL_DATABASE,
+      user: FAKE_MYSQL_USER,
+      sslmode: 'disable',
+      writable: true,
+    },
+    secret: FAKE_MYSQL_PASSWORD,
+  });
+  const columns = (idType: 'LONGLONG' | 'VAR_STRING'): FakeMysqlTable['columns'] => [
+    { name: 'id', type: idType },
+    { name: 'name', type: 'VAR_STRING' },
+    { name: 'score', type: 'DOUBLE' },
+    { name: 'active', type: 'VAR_STRING' },
+    { name: 'born', type: 'DATE' },
+    { name: 'note', type: 'VAR_STRING' },
+  ];
+  return {
+    connectionId,
+    async plant(fixture) {
+      const table = unique('src');
+      const text = (v: unknown): string | null =>
+        v === null || v === undefined ? null : String(v);
+      const planted: FakeMysqlTable = {
+        columns: columns(fixture === 'badRow' ? 'VAR_STRING' : 'LONGLONG'),
+        rows: fixtureRows(fixture).map((r) =>
+          ['id', 'name', 'score', 'active', 'born', 'note'].map((c) => text(r[c])),
+        ),
+      };
+      mysql.put(table, planted);
+      return { kind: 'table', config: { table } };
+    },
+    async sinkAddress() {
+      const table = unique('sink');
+      mysql.put(table, { columns: columns('LONGLONG'), rows: [] });
+      return { kind: 'table', config: { table } };
+    },
+    async readBack(address) {
+      const names = columns('LONGLONG').map((c) => c.name);
+      const rows = mysql
+        .rows(String(address.config['table']))
+        .map((row) => Object.fromEntries(names.map((n, i) => [n, row[i]])));
+      return byId(rows.map(canonical));
     },
   };
 }
@@ -515,7 +696,7 @@ export async function postgresStore(h: Harness): Promise<SinkStore> {
 // Copy endpoints
 
 /** A query endpoint: a table planted as usual, read through `SELECT *`. */
-function asQuery(store: SinkStore, qualify: (config: Record<string, unknown>) => string): Store {
+function asQuery(store: Store, qualify: (config: Record<string, unknown>) => string): Store {
   return {
     connectionId: store.connectionId,
     async plant(fixture) {
@@ -549,6 +730,10 @@ export const ENDPOINT_STORES: Record<string, (h: Harness) => Promise<EndpointSto
   'postgres:query': async (h) =>
     asQuery(await postgresStore(h), (c) => `"${String(c['schema'])}"."${String(c['table'])}"`),
   's3:delimited': (h) => s3Store(h),
+  'azure_blob:delimited': (h) => azureBlobStore(h),
+  'gcs:delimited': (h) => gcsStore(h),
+  'mysql:table': (h) => mysqlStore(h),
+  'mysql:query': async (h) => asQuery(await mysqlStore(h), (c) => `\`${String(c['table'])}\``),
 };
 
 /** Whether an endpoint needs the live postgres. */

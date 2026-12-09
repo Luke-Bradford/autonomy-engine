@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Menu,
-  MenuItem,
-  MenuList,
-  MenuPopover,
-  MenuTrigger,
-  ToggleButton,
-} from '@fluentui/react-components';
+import { Menu, MenuItem, MenuPopover, MenuTrigger, ToggleButton } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
 import {
   RUN_TRIGGERED_BY_KINDS,
@@ -51,7 +44,6 @@ import {
   hasRunFilterParams,
   isDefaultRunSort,
   nextRunSort,
-  NO_RUNS_YET,
   readKinds,
   readRunFilters,
   readRunGridHiddenParam,
@@ -87,6 +79,11 @@ import { PageHeader, ToolbarDivider } from '../../lib/PageHeader';
 import { FilterPill } from '../../lib/FilterPill';
 import { pageHelpId } from '../../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../../lib/form/sectionHints';
+import { Skeleton } from '../../lib/Skeleton';
+import { NoRunsYet } from './NoRunsYet';
+import { Status } from '../../shell/announcer';
+import { MainMenuList } from '../../shell/MainMenuList';
+import { MAIN_MENU_CLASS, useMainMenu } from '../../shell/mainPortal';
 
 /**
  * U29 (#1015) — which rendering of the SAME filtered rows is on screen. A view,
@@ -284,6 +281,7 @@ export function RunsPage({
 
 /** `RunsPage` once any restore has happened: the list itself. */
 function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
+  const mainMenu = useMainMenu();
   const zone = useDisplayTimeZone(ui);
   const live = useStore(ui, (s) => s.runsLive);
   const setLive = useStore(ui, (s) => s.setRunsLive);
@@ -776,7 +774,7 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
         {/* A stalled load is said whether or not Live is on, and ahead of
             Live's own state: while the reader's page hangs no poll runs, so
             "Updating every 5s" would be untrue (#1529). */}
-        <span role="status" className="runs-live-status">
+        <Status as="span" className="runs-live-status">
           {stalled
             ? PAGE_STALLED_LABEL
             : !live
@@ -786,7 +784,7 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
                 : liveFailing
                   ? RUNS_LIVE_FAILING_LABEL
                   : RUNS_LIVE_UPDATING_LABEL}
-        </span>
+        </Status>
         <ToolbarDivider />
         {/* #1484 — how many runs a page reads. Keyset "load more" stays the
             paging model (#1083); this sizes each step of it. Per viewer, and on
@@ -990,15 +988,15 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
         ))}
 
         {OPTIONAL_RUN_FILTERS.some(({ param }) => !shownFilter(param)) && (
-          <Menu>
+          <Menu {...mainMenu}>
             <MenuTrigger disableButtonEnhancement>
               <button type="button" className="subtle run-filters__add" data-filter-add="">
                 <AddRegular aria-hidden="true" />
                 Add filter
               </button>
             </MenuTrigger>
-            <MenuPopover>
-              <MenuList>
+            <MenuPopover className={MAIN_MENU_CLASS}>
+              <MainMenuList>
                 {OPTIONAL_RUN_FILTERS.filter(({ param }) => !shownFilter(param)).map(
                   ({ param, label }) => (
                     <MenuItem key={param} onClick={() => addFilter(param)}>
@@ -1006,7 +1004,7 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
                     </MenuItem>
                   ),
                 )}
-              </MenuList>
+              </MainMenuList>
             </MenuPopover>
           </Menu>
         )}
@@ -1027,15 +1025,13 @@ function RunsList({ store, ui }: { store: PipelinesStore; ui: UiStore }) {
       {costSummary && <PipelineSpend summary={costSummary} />}
       {costError && <p className="page-hint">{costError}</p>}
 
-      {loading && pageError === null && <p>Loading runs…</p>}
+      {loading && pageError === null && <Skeleton label="Loading runs…" shape="table" />}
 
       {/* Three distinct empty states, because they call for three different
           things. "You have none" sends the operator to the Triggers page;
           "none MATCH" sends them to the Clear control right above, and saying
           the first when the second is true is simply false. */}
-      {runs !== null && runs.length === 0 && pageError === null && !filtered && (
-        <p>{NO_RUNS_YET}</p>
-      )}
+      {runs !== null && runs.length === 0 && pageError === null && !filtered && <NoRunsYet />}
       {runs !== null && runs.length === 0 && pageError === null && filtered && (
         <p>No runs match these filters. Widen them, or clear them, to see more.</p>
       )}

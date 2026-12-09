@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { viewportSettled } from './canvasGraph';
 import { fluentRootReady } from './theme';
@@ -84,7 +86,7 @@ export interface SeedNode {
   /** #1600 C1q — an inline Table or Query source beside (or instead of) a saved
    * source dataset. Passed through as authored. */
   inlineDatasets?: {
-    source: { kind: 'table' | 'query'; config: Record<string, unknown> };
+    source: { kind: 'table' | 'query' | 'inline' | 'delimited'; config: Record<string, unknown> };
   };
   /** Per-dispatch overrides of each dataset's declared `parameters` (#1304) —
    * values may be `${}` expressions, e.g. a foreach body's per-item path. */
@@ -186,6 +188,74 @@ export async function seedVersion(
   return { pipelineId: id, pipelineVersionId };
 }
 
+/**
+ * Mint a version the write gate would REFUSE, as a row minted before the refusal
+ * existed: the one way to put such a container on a canvas in a browser.
+ *
+ * Pre-gate rows ONLY. It mints a legal version through the real gate, then
+ * inserts a copy of that row with `containers` swapped for `legacyContainers`
+ * (versions are never updated, so a new immutable row is exactly what an old one
+ * is). It first checks that the gate really does refuse the doc, so a spec cannot
+ * use it to seed something an operator could author, and a rule that later
+ * loosens fails here instead of quietly guarding nothing.
+ *
+ * Writes the e2e server's SQLite file directly, so it needs the spec process to
+ * agree with `playwright.config.ts` on the port.
+ */
+export async function seedLegacyVersion(
+  page: Page,
+  name: string,
+  doc: SeedDoc,
+  legacyContainers: readonly SeedContainer[],
+): Promise<{ pipelineId: string; pipelineVersionId: string }> {
+  const { pipelineId, pipelineVersionId: baseId } = await seedVersion(page, name, doc);
+
+  const refused = await page.request.post(
+    `/api/pipelines/${encodeURIComponent(pipelineId)}/versions`,
+    {
+      data: {
+        params: doc.params ?? [],
+        outputs: doc.outputs ?? [],
+        nodes: (doc.nodes ?? []).map(seedNode),
+        edges: [],
+        containers: legacyContainers,
+        basedOnVersionId: baseId,
+      },
+    },
+  );
+  expect(refused.status(), 'seedLegacyVersion: the write gate accepted this doc').toBe(400);
+
+  const dbPath = join(
+    import.meta.dirname,
+    '..',
+    '..',
+    'data',
+    `e2e-${process.env.E2E_SERVER_PORT || '8199'}`,
+    'app.sqlite',
+  );
+  const db = new DatabaseSync(dbPath);
+  try {
+    const row = db.prepare('SELECT * FROM pipeline_versions WHERE id = ?').get(baseId) as
+      Record<string, unknown> | undefined;
+    if (row === undefined) throw new Error(`seedLegacyVersion: no row '${baseId}' in ${dbPath}`);
+    const id = `pv_legacy_${Date.now()}`;
+    const next = {
+      ...row,
+      id,
+      resource_id: `res_legacy_${Date.now()}`,
+      version: (row['version'] as number) + 1,
+      containers: JSON.stringify(legacyContainers),
+    };
+    const cols = Object.keys(next);
+    db.prepare(
+      `INSERT INTO pipeline_versions (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+    ).run(...(Object.values(next) as never[]));
+    return { pipelineId, pipelineVersionId: id };
+  } finally {
+    db.close();
+  }
+}
+
 /** #1480 — the placeholder URL a seeded `http_request` carries unless the spec sets one. */
 export const SEED_URL = 'https://example.test/seed';
 
@@ -275,7 +345,16 @@ export async function mintVersion(
  */
 export async function openSeededCanvas(page: Page, name: string, doc: SeedDoc): Promise<string> {
   const { pipelineId } = await seedVersion(page, name, doc);
+  await openPipelineCanvas(page, pipelineId, doc);
+  return pipelineId;
+}
 
+/** The open half of `openSeededCanvas`, for a pipeline a spec has already seeded. */
+export async function openPipelineCanvas(
+  page: Page,
+  pipelineId: string,
+  doc: SeedDoc,
+): Promise<void> {
   await page.goto(`/#/author/pipelines/${encodeURIComponent(pipelineId)}`);
   await fluentRootReady(page);
   await page.locator('.react-flow__renderer').waitFor();
@@ -283,7 +362,6 @@ export async function openSeededCanvas(page: Page, name: string, doc: SeedDoc): 
     await expect(nodeById(page, n.id)).toHaveClass(/\bdraggable\b/);
   }
   await viewportSettled(page);
-  return pipelineId;
 }
 
 /**

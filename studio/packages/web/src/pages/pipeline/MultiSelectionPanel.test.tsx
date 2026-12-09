@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { PipelineVersionSchema, type PipelineVersion } from '@autonomy-studio/shared';
-import { MultiSelectionPanel } from './PipelineCanvas';
+import { MultiSelectionPanel } from './MultiSelectionPanel';
 import { createCanvasStore } from './canvasStore';
 import { clearClipboard, readClipboard } from './clipboard';
 

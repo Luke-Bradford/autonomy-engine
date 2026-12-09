@@ -138,7 +138,12 @@ function pushTo<V>(map: Map<string, V[]>, key: string, value: V): void {
 }
 
 export async function createHarness(): Promise<Harness> {
-  const { app, tmpDir } = await buildTestAppWithContext();
+  // #1410 — the matrix runs every kind through every probe and preview on this
+  // one app, far past the per-owner budget a person gets; that budget has its
+  // own test (`routes/__tests__/rate-limit.test.ts`).
+  const { app, tmpDir } = await buildTestAppWithContext({
+    storeProbeRateLimit: { max: Number.MAX_SAFE_INTEGER, windowMs: 60_000 },
+  });
 
   const harness: Harness = {
     app,

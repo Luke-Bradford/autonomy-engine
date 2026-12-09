@@ -4,8 +4,9 @@ import Fastify from 'fastify';
 import fastifyWebsocket from '@fastify/websocket';
 import { eq } from 'drizzle-orm';
 import { buildDedupeKey, HelloSchema, type Hello } from '@autonomy-studio/shared';
-import { openDb } from './db/client.js';
+import { DEFAULT_DB_PATH, openDb } from './db/client.js';
 import { appMeta } from './db/schema.js';
+import { setFingerprintKey } from './util/hash.js';
 import { masterKeyStatusOf, resolveMasterKey } from './secrets/secrets.js';
 import { createSupervisor } from './workers/process-supervisor.js';
 import { drainSettledWakeups, getWakeupByKey } from './repo/scheduled-wakeups.js';
@@ -23,6 +24,8 @@ import { createRunLauncher } from './run/launcher.js';
 import { createRunEventBus } from './run/event-bus.js';
 import { createScheduler } from './scheduler/scheduler.js';
 import { createTumblingService } from './scheduler/tumbling.js';
+import { createStorageEventService } from './scheduler/storage-event.js';
+import { createAdapterFolderLister } from './scheduler/storage-event-listing.js';
 import { createAlarmClock, type AlarmClock } from './scheduler/alarms.js';
 import { createRetryAlarmHandler } from './scheduler/retry-alarm.js';
 import { createWaitAlarmHandler } from './scheduler/wait-alarm.js';
@@ -38,15 +41,16 @@ import { createReseedService } from './run/reseed.js';
 import { cancelLiveChildren, createRunCanceller } from './run/cancel-service.js';
 import { createRunCancels } from './run/cancel.js';
 import { deriveExternalWaitToken } from './webhooks/external-wait-token.js';
-import type { DocResolver, RetryAlarms } from './run/driver.js';
+import type { DocResolver, Executor, RetryAlarms } from './run/driver.js';
 import {
   LOGGED_URL_REDACT_PATHS,
   censorLoggedUrl,
   redactingLogMethod,
 } from './util/log-redaction.js';
 import { registerAuthHook } from './auth/principal.js';
-import { registerErrorHandler } from './errors.js';
-import { REQUEST_BODY_LIMIT_BYTES } from './limits.js';
+import { BusyError, registerErrorHandler } from './errors.js';
+import { REQUEST_BODY_LIMIT_BYTES, REQUEST_TIMEOUT_MS, STORE_PROBE_RATE_LIMIT } from './limits.js';
+import { createRateLimiter, type RateLimit } from './routes/rate-limit.js';
 import { connectionsRoutes } from './routes/connections.js';
 import { datasetsRoutes } from './routes/datasets.js';
 import { secretsRoutes } from './routes/secrets.js';
@@ -64,12 +68,25 @@ import { runStreamRoutes } from './routes/run-stream.js';
 import { importRoutes } from './routes/import.js';
 import { workspaceGitRoutes } from './routes/workspace-git.js';
 import { workspaceAuditRoutes } from './routes/workspace-audit.js';
+import { homeRoutes } from './routes/home.js';
 import { monitorRoutes } from './routes/monitor.js';
+import { alertsRoutes } from './routes/alerts.js';
+import { ALERT_SWEEP_MS, createAlertService } from './alerts/alert-service.js';
 import { quotaRoutes } from './routes/quota.js';
 import { settingsRoutes } from './routes/settings.js';
 import { demoRoutes } from './routes/demo.js';
 import { resolveDemoRoot } from './demo/demo-etl.js';
 import { versionRoutes } from './routes/version.js';
+import { updateRoutes, type UpdateRoutesOptions } from './routes/update.js';
+import { backupRoutes } from './routes/backups.js';
+import { docsRoutes } from './routes/docs.js';
+import type { RegisteredRoute } from './openapi/spec.js';
+import {
+  applyStagedRestore,
+  cancelRestore,
+  createBackup,
+  resolveBackupConfig,
+} from './backup/backup.js';
 import {
   createClaudeAccountQuotaReader,
   describeQuotaLogEvent,
@@ -88,10 +105,15 @@ import {
   codexQuotaSourcePresent,
   createCodexAccountQuotaReader,
 } from './quota/codex-quota.js';
+import type { AccountQuotaReaders } from './quota/registry.js';
 import { createLastKnownQuotaRecorder } from './quota/last-known.js';
 import { registerStaticWeb } from './routes/static-web.js';
 import type { GitProvider } from './git/provider.js';
 import type { GitHostClient } from './git/github-host.js';
+import { createLatestSource, type LatestFetch } from './integrations/latest.js';
+import { defaultProbeExec, type ProbeExec } from './integrations/probe.js';
+import { createIntegrationsService } from './integrations/service.js';
+import { workspaceIntegrationsRoutes } from './routes/workspace-integrations.js';
 import './context.js';
 
 export function resolvePort(raw: string | undefined): number {
@@ -333,6 +355,10 @@ export interface BuildAppOptions {
   dbPath?: string;
   /** Overrides `process.env.AUTONOMY_MASTER_KEY_FILE` for this app instance only; threaded through to `resolveMasterKey`. */
   masterKeyFile?: string;
+  /** #1412 OR21 — read instead of `process.env` for the `AUTONOMY_BACKUP_*` settings. Call-time only, for test isolation. */
+  backupEnv?: Record<string, string | undefined>;
+  /** #1412 OR21 — overrides the scheduled-backup interval (ms; `0` = off). Call-time only, for tests that need it short. */
+  backupIntervalMs?: number;
   /** #464 — overrides `WAKEUP_RETENTION_DAYS`/the 30-day default (ms). `0` disables the wakeup retention sweep. Call-time only, for test isolation + operator override. */
   wakeupRetentionMs?: number;
   /** #421 — overrides `WEBHOOK_RETENTION_DAYS`/the 30-day default (ms). `0` disables the webhook-deliveries retention sweep. Call-time only, for test isolation + operator override. */
@@ -355,6 +381,29 @@ export interface BuildAppOptions {
   workspaceGitRoot?: string;
   /** #1481 OR32 — where the demo ETL pack writes each owner's files (`<demoRoot>/<ownerId>`). Overrides `process.env.AUTONOMY_DEMO_ROOT`; default `<AUTONOMY_DATA_DIR>/demo`, else `demo/` beside the database. Call-time only, for test isolation + operator override. */
   demoRoot?: string;
+  /**
+   * #1418 OR25 — test seams for the Integrations page: the command runner its
+   * version probes use, the latest-version URL (overrides
+   * `STUDIO_INTEGRATIONS_LATEST_URL`; `null` is off, as when airgapped) and the
+   * fetch that reads it. Left unset, the probes run the real commands.
+   */
+  /**
+   * Test seam for the app-update API: the install layout (`null` = not a managed
+   * install), the running build and the fetch that reads the release feed.
+   * Unset, the layout resolves from `STUDIO_HOME` and the feed is GitHub's.
+   */
+  update?: UpdateRoutesOptions;
+  integrations?: { exec?: ProbeExec; latestUrl?: string | null; fetchImpl?: LatestFetch };
+  /**
+   * #912 — test seam: the executor every drive in this app runs through (the run
+   * launcher, the retry/wait alarms, rerun, the external-wait completer, the boot
+   * reconciler). Defaults to the real connector-facing executor. A test hands it a
+   * slow or release-on-demand one (`run/__tests__/stub-executor.ts`) so a run's
+   * TIMING is observable end to end: with the production wiring a one-node run
+   * settles within microtasks, so "answers before / after the downstream work"
+   * cannot be told apart. Call-time only, for test isolation.
+   */
+  executor?: Executor;
   /** #3 G2 — test seam: a `GitProvider` override (e.g. a real `CliGitProvider` pointed at a missing binary to exercise the 503 path). Defaults to a real CLI provider. */
   workspaceGitProvider?: GitProvider;
   /** #3 G9b — the operator-env GitHub token for auto-opening PRs. Overrides `process.env.GH_TOKEN`/`GITHUB_TOKEN`. Call-time only, for test isolation (`process.env` is shared across concurrent test files). `null`/absent = no token → guided-manual PRs. */
@@ -374,6 +423,12 @@ export interface BuildAppOptions {
    * empty mount degrades to a clean 404 rather than a 500 on every navigation.
    */
   webRoot?: string;
+  /**
+   * #1402 OR11 — test seam: the waits between an alert's send attempts
+   * (defaults to `ALERT_RETRY_DELAYS_MS`), so a test of a failing receiver
+   * does not wait out the real backoff.
+   */
+  alertRetryDelaysMs?: readonly number[];
   /**
    * #440 (C1) — switches the account-quota surface (`GET /api/quota`) off.
    * Overrides `process.env.CLAUDE_QUOTA_ENABLED` ('0' disables). Defaults to
@@ -459,6 +514,13 @@ export interface BuildAppOptions {
    * pino uses.
    */
   loggerStream?: { write(msg: string): void };
+  /**
+   * #1410 — the per-owner budget for routes that reach a store
+   * (`STORE_PROBE_RATE_LIMIT` when absent). Overridden only by the connector
+   * conformance harness, which drives every kind through every probe and
+   * preview on one app and is a test of the connectors, not of the limit.
+   */
+  storeProbeRateLimit?: RateLimit;
 }
 
 export async function buildApp(opts?: BuildAppOptions) {
@@ -476,8 +538,30 @@ export async function buildApp(opts?: BuildAppOptions) {
       ...(opts?.loggerStream ? { stream: opts.loggerStream } : {}),
     },
     bodyLimit: REQUEST_BODY_LIMIT_BYTES,
+    requestTimeout: REQUEST_TIMEOUT_MS,
   });
-  const dbPath = opts?.dbPath ?? process.env.DB_PATH ?? 'data/app.sqlite';
+  const dbPath = opts?.dbPath ?? process.env.DB_PATH ?? DEFAULT_DB_PATH;
+
+  // #1412 OR21 — backup settings are checked first, so a mistyped one stops
+  // the boot before any timer is armed; then a restore staged from the API is
+  // applied, before the database opens. A staged file that no longer checks
+  // out is dropped and logged rather than keeping the server down.
+  const backupSettings = resolveBackupConfig(opts?.backupEnv ?? process.env, dbPath);
+  if (opts?.backupIntervalMs !== undefined) {
+    if (!Number.isInteger(opts.backupIntervalMs) || opts.backupIntervalMs < 0) {
+      throw new Error(
+        `Invalid backupIntervalMs ${opts.backupIntervalMs} — must be an integer >= 0`,
+      );
+    }
+    backupSettings.intervalMs = opts.backupIntervalMs;
+  }
+  try {
+    const restored = applyStagedRestore(dbPath);
+    if (restored) fastify.log.warn(restored, 'restored the database from a staged backup');
+  } catch (err) {
+    cancelRestore(dbPath);
+    fastify.log.error({ err }, 'staged restore refused; starting on the current database');
+  }
 
   // Resolve the secret-encryption master key ONCE per process, at boot,
   // fail-fast: `resolveMasterKey()` throws a clear error (never falls back
@@ -498,9 +582,10 @@ export async function buildApp(opts?: BuildAppOptions) {
     fastify.log.warn(masterKeyResolution.warning);
   }
 
-  const { db } = openDb(dbPath);
+  const { db, sqlite } = openDb(dbPath);
   fastify.decorate('db', db);
   fastify.decorate('masterKey', masterKeyResolution.key);
+  setFingerprintKey(masterKeyResolution.key);
 
   // One process supervisor PER app instance (not a module global), so this
   // app's graceful-shutdown reap tree-kills ONLY the `agent_cli` subprocesses
@@ -520,6 +605,17 @@ export async function buildApp(opts?: BuildAppOptions) {
       fastify.log.error({ err, runId }, 'run-event subscriber threw'),
   });
   fastify.decorate('runEventBus', runEventBus);
+
+  // #1402 OR11 — alerts: a finished run is checked from a bus tap; a run still
+  // going past a rule's duration is found by the sweep timer armed below.
+  const alertService = createAlertService({
+    db,
+    masterKey: masterKeyResolution.key,
+    ...(opts?.alertRetryDelaysMs === undefined ? {} : { retryDelaysMs: opts.alertRetryDelaysMs }),
+    log: fastify.log,
+  });
+  fastify.decorate('alerts', alertService);
+  const unsubscribeAlerts = alertService.subscribe(runEventBus);
 
   // #440 (C1) — the account-quota reader. Per-app so two instances in one
   // process never share a TTL cache. LAZY: constructing it does no I/O, so an
@@ -612,7 +708,13 @@ export async function buildApp(opts?: BuildAppOptions) {
         : (await codexQuotaSourcePresent())
           ? createCodexAccountQuotaReader()
           : null;
-  fastify.decorate('codexAccountQuota', codexAccountQuota);
+  // #998 — the display registry, built once. Claude's entry is the SAME reader
+  // the guard route and the sampler use (recorder-wrapped), so the surfaces
+  // cannot disagree; the guard and recorder wiring above stays claude-only.
+  fastify.decorate('accountQuotaReaders', {
+    claude: claudeAccountQuota,
+    codex: codexAccountQuota,
+  } satisfies AccountQuotaReaders);
 
   // #765 — the sampler's flag + cadence are resolved and VALIDATED here, before
   // any timer anywhere in this function is armed, so a mistyped value can only
@@ -666,25 +768,31 @@ export async function buildApp(opts?: BuildAppOptions) {
   // a second adapter instance for the one kind that holds process state.
   const connectors = createConnectorRegistry({ supervisor });
   fastify.decorate('connectors', connectors);
-  const executor = createExecutor({
-    db,
-    masterKey: masterKeyResolution.key,
-    // #1600 OR41 C11c — the base of a Web *Wait for callback*'s `callBackUri`.
-    publicBaseUrl:
-      opts?.publicBaseUrl ?? resolvePublicBaseUrl(process.env.AUTONOMY_PUBLIC_URL, HOST, PORT),
-    resolveDoc,
-    adapters: connectors,
-    // #796 (P3b) — the `call_pipeline` spawn seam, closed LAZILY over `childRuns`
-    // below for the same reason `alarms.arm` is closed over `alarmClock`: the
-    // wiring is genuinely mutually recursive (the executor spawns a child, which
-    // is driven by the driver, which calls the executor), and these closures only
-    // ever run long after this function body has returned.
-    childRuns: {
-      ensure: (command, parentRunId) => childRuns.ensure(command, parentRunId),
-      kick: (run) => childRuns.kick(run),
-      result: (childRunId) => childRuns.result(childRunId),
-    },
-  });
+  fastify.decorate(
+    'storeProbeLimiter',
+    createRateLimiter(opts?.storeProbeRateLimit ?? STORE_PROBE_RATE_LIMIT),
+  );
+  const executor: Executor =
+    opts?.executor ??
+    createExecutor({
+      db,
+      masterKey: masterKeyResolution.key,
+      // #1600 OR41 C11c — the base of a Web *Wait for callback*'s `callBackUri`.
+      publicBaseUrl:
+        opts?.publicBaseUrl ?? resolvePublicBaseUrl(process.env.AUTONOMY_PUBLIC_URL, HOST, PORT),
+      resolveDoc,
+      adapters: connectors,
+      // #796 (P3b) — the `call_pipeline` spawn seam, closed LAZILY over `childRuns`
+      // below for the same reason `alarms.arm` is closed over `alarmClock`: the
+      // wiring is genuinely mutually recursive (the executor spawns a child, which
+      // is driven by the driver, which calls the executor), and these closures only
+      // ever run long after this function body has returned.
+      childRuns: {
+        ensure: (command, parentRunId) => childRuns.ensure(command, parentRunId),
+        kick: (run) => childRuns.kick(run),
+        result: (childRunId) => childRuns.result(childRunId),
+      },
+    });
 
   // #5 S1 + #1 F2c: the ALARM CLOCK, and its first consumer — node retries.
   //
@@ -801,6 +909,20 @@ export async function buildApp(opts?: BuildAppOptions) {
     launcher: { fire: (t, fc) => runLauncher.fire(t, fc) },
     log: fastify.log,
   });
+  // #1408 OR17 — the storage-event poll: the `storage_poll` handler + its
+  // reconciler, with the same lazy closures as the tumbling service above. A
+  // poll lists the watched folder through the connection's own adapter.
+  const storageEventService = createStorageEventService({
+    db,
+    arm: (input) => alarmClock.arm(input),
+    launcher: { fire: (t, fc) => runLauncher.fire(t, fc) },
+    listFolder: createAdapterFolderLister({
+      db,
+      registry: connectors,
+      masterKey: masterKeyResolution.key,
+    }),
+    log: fastify.log,
+  });
   const alarmClock: AlarmClock = createAlarmClock({
     db,
     handlers: [
@@ -824,6 +946,8 @@ export async function buildApp(opts?: BuildAppOptions) {
       tumblingService.handler,
       // #5 S11c — `window_retry` → a failed window's retry interval elapsed.
       tumblingService.retryHandler,
+      // #1408 OR17 — `storage_poll` → list a watched folder, fire for new files.
+      storageEventService.handler,
     ],
     bus: runEventBus,
     log: fastify.log,
@@ -912,10 +1036,12 @@ export async function buildApp(opts?: BuildAppOptions) {
     sync(): void {
       scheduler.sync();
       tumblingService.sync();
+      storageEventService.sync();
     },
     stop(): void {
       scheduler.stop();
       tumblingService.stop();
+      storageEventService.stop();
     },
   };
   fastify.decorate('scheduler', triggerReconciler);
@@ -962,6 +1088,15 @@ export async function buildApp(opts?: BuildAppOptions) {
   // every other housekeeping timer here.
   const leaseTimer = setInterval(() => leaseService.sweep(), LEASE_SWEEP_MS);
   leaseTimer.unref();
+
+  // #1402 OR11 — the long-running-run alert sweep. A rule's duration is at
+  // least a minute, so a 30s sweep alerts at most 30s late.
+  const alertSweepTimer = setInterval(() => {
+    alertService.sweep().catch((err: unknown) => {
+      fastify.log.error({ err }, 'alert sweep failed');
+    });
+  }, ALERT_SWEEP_MS);
+  alertSweepTimer.unref();
 
   // A held retry alarm OR a schedule tick may already be due (armed before the
   // crash, the process down past its `dueAt`). Sweep once at boot so it fires now
@@ -1168,10 +1303,50 @@ export async function buildApp(opts?: BuildAppOptions) {
     drainRuns(db, { before, keepPerPipeline: runRetentionKeepPerPipeline, maxBatches }),
   );
 
+  // #1412 OR21 — the one backup runner, shared by `POST /api/backups` and the
+  // schedule. One at a time: a second ask while a copy runs is refused (429)
+  // rather than racing it for the same file name.
+  let backupInFlight: Promise<unknown> | undefined;
+  const backupNow = async () => {
+    if (backupInFlight !== undefined) throw new BusyError('a backup is already running');
+    const running = createBackup(sqlite, backupSettings);
+    backupInFlight = running;
+    try {
+      const file = await running;
+      fastify.log.info({ backup: file.name }, 'database backed up');
+      return file;
+    } finally {
+      backupInFlight = undefined;
+    }
+  };
+  // The first scheduled backup is one interval after start, not at start: a
+  // restart loop must not fill the directory and push real backups out.
+  const backupTimer =
+    backupSettings.intervalMs === 0
+      ? undefined
+      : setInterval(() => {
+          backupNow().catch((err: unknown) => {
+            if (err instanceof BusyError) return;
+            fastify.log.error({ err }, 'scheduled backup failed');
+          });
+        }, backupSettings.intervalMs);
+  backupTimer?.unref();
+
   // Auth seam + the one global error handler, registered before any route so
   // every request (and every thrown error) is covered.
   registerAuthHook(fastify);
   registerErrorHandler(fastify);
+
+  // #1412 OR21 — every API route, as registered, for the OpenAPI document.
+  // Added before any route so it sees them all. HEAD is Fastify's automatic
+  // twin of each GET, and the static web's `/*` is not part of the API.
+  const apiRoutes: RegisteredRoute[] = [];
+  fastify.addHook('onRoute', (route) => {
+    if (route.url !== '/health' && !route.url.startsWith('/api/')) return;
+    for (const method of [route.method].flat()) {
+      if (method !== 'HEAD') apiRoutes.push({ method, url: route.url });
+    }
+  });
 
   // @fastify/websocket must be registered before any `{ websocket: true }` route;
   // it applies process-wide (fastify-plugin), so the auth `onRequest` hook above
@@ -1183,6 +1358,18 @@ export async function buildApp(opts?: BuildAppOptions) {
   await fastify.register(secretsRoutes);
   await fastify.register(globalParamsRoutes);
   await fastify.register(workspaceSettingsRoutes);
+  await fastify.register(workspaceIntegrationsRoutes, {
+    integrations: createIntegrationsService({
+      exec: opts?.integrations?.exec ?? defaultProbeExec,
+      latest: createLatestSource({
+        url:
+          opts?.integrations?.latestUrl !== undefined
+            ? opts.integrations.latestUrl
+            : process.env.STUDIO_INTEGRATIONS_LATEST_URL || null,
+        ...(opts?.integrations?.fetchImpl ? { fetchImpl: opts.integrations.fetchImpl } : {}),
+      }),
+    }),
+  });
   await fastify.register(pipelinesRoutes);
   await fastify.register(triggersRoutes);
   await fastify.register(webhooksRoutes);
@@ -1214,7 +1401,9 @@ export async function buildApp(opts?: BuildAppOptions) {
     fetchMaxAgeMs: resolveFetchMaxAgeOption(opts?.gitFetchMaxAgeMs),
   });
   await fastify.register(workspaceAuditRoutes);
+  await fastify.register(homeRoutes);
   await fastify.register(monitorRoutes);
+  await fastify.register(alertsRoutes);
   await fastify.register(quotaRoutes);
   // #1481 OR32 — the demo ETL pack's loader; its root is boot-resolved here
   // (see `resolveDemoRoot` for the precedence).
@@ -1225,6 +1414,9 @@ export async function buildApp(opts?: BuildAppOptions) {
   // is the only thing that strips the key material off the resolution.
   await fastify.register(settingsRoutes, { masterKey: masterKeyStatusOf(masterKeyResolution) });
   await fastify.register(versionRoutes);
+  await fastify.register(updateRoutes, opts?.update ?? {});
+  await fastify.register(backupRoutes, { dbPath, settings: backupSettings, backupNow });
+  await fastify.register(docsRoutes, { routes: apiRoutes });
 
   fastify.get('/health', async () => ({ ok: true }));
 
@@ -1270,7 +1462,7 @@ export async function buildApp(opts?: BuildAppOptions) {
     // while we reap; in-flight background runs are left to settle or be
     // recovered by the boot reconciler on next start. Then tree-kill any
     // in-flight `agent_cli` subprocess.
-    triggerReconciler.stop(); // both halves: cron scheduler + tumbling service
+    triggerReconciler.stop(); // every part: cron scheduler, tumbling service, storage poll
     // #5 S9 — drop the window-completion tap so a terminal event after
     // shutdown neither writes nor keeps this instance reachable (the #629
     // launcher-tap discipline; idempotent).
@@ -1293,6 +1485,12 @@ export async function buildApp(opts?: BuildAppOptions) {
     // #5 S7 — no further heartbeat sweeps (arming/renewing would be pointless
     // work against a closing db; pending lease alarms are durable regardless).
     clearInterval(leaseTimer);
+    // #1402 OR11 — no more alert sweeps or bus-tap sends; let sends already
+    // started settle before the db closes.
+    clearInterval(alertSweepTimer);
+    unsubscribeAlerts();
+    alertService.stop();
+    await alertService.idle();
     // #464/#421 — stop both retention sweeps too; they are pure housekeeping, safe
     // to drop instantly (the next boot sweeps again). `undefined` when that sweep
     // is disabled.
@@ -1303,8 +1501,16 @@ export async function buildApp(opts?: BuildAppOptions) {
     }
     if (debugRetentionTimer !== undefined) clearInterval(debugRetentionTimer);
     if (runRetentionTimer !== undefined) clearInterval(runRetentionTimer);
+    // #1412 OR21 — no more scheduled backups, and one already copying finishes
+    // before the database it reads from closes.
+    if (backupTimer !== undefined) clearInterval(backupTimer);
+    await backupInFlight?.catch(() => undefined);
     runLauncher.stop();
     await supervisor.reapAllSupervised();
+    // #1410 — LAST, once nothing above can write again: close the main DB so a
+    // graceful shutdown checkpoints the WAL and releases the file, rather than
+    // leaving both to process exit.
+    sqlite.close();
   });
 
   // #765 — arm the sampler LAST, after the `onClose` teardown above is

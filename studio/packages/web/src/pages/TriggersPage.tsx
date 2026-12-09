@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type TriggerPublic } from '@autonomy-studio/shared';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useLatestSearchParams } from '../lib/useLatestSearchParams';
 import { useDisplayTimeZone } from '../lib/useDisplayTimeZone';
 import { triggersPath } from './triggers/triggersPath';
@@ -31,9 +31,19 @@ import {
   type PipelineOption,
 } from './triggers/triggerFormState';
 import { PageHeader } from '../lib/PageHeader';
+import { FilterPill } from '../lib/FilterPill';
 import { pageHelpId } from '../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { OneLine } from '../lib/OneLine';
+import { Skeleton } from '../lib/Skeleton';
+import { useVirtualRows } from '../lib/useVirtualRows';
+import { VirtualPad } from '../lib/VirtualPad';
+import { gappedRows } from '../lib/gappedRows';
+
+/** Name, Mode, Bound to, Enabled, Actions. */
+const TRIGGER_COLUMNS = 5;
+/** A row holds a line of text and the row's buttons; the estimate for rows not yet measured. */
+const TRIGGER_ROW_HEIGHT = 40;
 
 /**
  * The outcome of one "Fire now", kept per TRIGGER (#1247).
@@ -127,7 +137,7 @@ export function TriggersPage() {
   // every bound row reading as a raw version id, the version picker offering
   // nothing, bind-to-active permanently disabled. One fetcher, one counter, one
   // group of state that moves together. The cost is that each mutation re-pays
-  // `listAllPipelineVersions` (N+1 by design, at MVP scale); the gain beyond
+  // `listAllPipelineVersions` (one summaries read since #1410); the gain beyond
   // correctness is that a version minted elsewhere since mount now shows up.
   //
   // Failures are caught here rather than by the caller (as they were before) so
@@ -306,6 +316,7 @@ export function TriggersPage() {
      editor's Trigger ▾ → View triggers). A stored trigger names a VERSION, so
      the match is on that pipeline's versions — the ones this page already
      loads. `null` = unfiltered. The URL is the only authority, as on Runs. */
+  const navigate = useNavigate();
   const [searchParams] = useLatestSearchParams();
   const pipelineFilter = searchParams.get(RUN_FILTER_PARAMS.pipelineId);
   const filterPipeline =
@@ -319,6 +330,19 @@ export function TriggersPage() {
         : triggersOfPipeline(triggers, filterPipeline),
     [triggers, pipelineFilter, filterPipeline],
   );
+  // #1411 OR20 — past a hundred triggers only the rows in view are drawn.
+  const {
+    attachBody: triggerAttachBody,
+    indexes: triggerIndexes,
+    gapBefore: triggerGapBefore,
+    padTop: triggerPadTop,
+    padBottom: triggerPadBottom,
+    rowCount: triggerRowCount,
+    rowProps: triggerRowProps,
+  } = useVirtualRows({
+    count: shownTriggers?.length ?? 0,
+    rowHeight: TRIGGER_ROW_HEIGHT,
+  });
 
   const visibleOutcomes = useMemo(
     () =>
@@ -367,7 +391,7 @@ export function TriggersPage() {
           something new. `useTransientNotice` was considered and rejected: it
           auto-clears, which would evaporate a run link the operator was given. */}
       {(actionMsg || visibleOutcomes.length > 0) && (
-        <div role="log" className="notice">
+        <div role="log" className="notice fire-outcomes">
           {actionMsg && <p>{actionMsg}</p>}
           {visibleOutcomes.map((outcome) => (
             <p key={outcome.triggerId}>
@@ -402,10 +426,10 @@ export function TriggersPage() {
       )}
 
       {webhookSecret && (
-        <div role="status" className="secret-reveal">
+        <div className="secret-reveal">
           <p>
-            Webhook secret for <strong>{webhookSecret.triggerName}</strong> — copy it now, it is
-            shown only once:
+            Webhook secret for <strong>{webhookSecret.triggerName}</strong>. Copy it now; it is
+            shown only once.
           </p>
           <p>
             <code>{webhookSecret.secret}</code>
@@ -424,14 +448,16 @@ export function TriggersPage() {
       {guard.routeHold}
       <div className={form ? 'drawer-layout-open' : undefined}>
         <div>
-          {triggers === null && !loadError && <p>Loading triggers…</p>}
+          {triggers === null && !loadError && <Skeleton label="Loading triggers…" shape="table" />}
 
+          {/* #1666 — the pipeline filter as a pill, as on Runs: "Pipeline: X ✕". */}
           {pipelineFilter !== null && (
-            <p className="page-hint" data-testid="trigger-pipeline-filter">
-              Showing the triggers of{' '}
-              {filterPipeline !== null ? <strong>{filterPipeline.name}</strong> : 'one pipeline'}.{' '}
-              <Link to={triggersPath()}>Show all triggers</Link>
-            </p>
+            <div className="run-filters" data-testid="trigger-pipeline-filter">
+              <FilterPill name="Pipeline" active onRemove={() => void navigate(triggersPath())}>
+                <span className="filter-pill__axis">Pipeline</span>
+                <strong>{filterPipeline !== null ? filterPipeline.name : 'one pipeline'}</strong>
+              </FilterPill>
+            </div>
           )}
 
           {shownTriggers !== null && shownTriggers.length === 0 && (
@@ -443,7 +469,7 @@ export function TriggersPage() {
           )}
 
           {shownTriggers !== null && shownTriggers.length > 0 && (
-            <table>
+            <table aria-rowcount={triggerRowCount}>
               <thead>
                 <tr>
                   <th scope="col">Name</th>
@@ -453,24 +479,32 @@ export function TriggersPage() {
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
-              <tbody>
-                {shownTriggers.map((t) => (
-                  <tr key={t.id}>
-                    <td>
-                      <OneLine title={t.name}>{t.name}</OneLine>
-                    </td>
-                    <td>
-                      <TriggerModeName mode={t.mode} />
-                    </td>
-                    <td>
-                      <OneLine title={labelFor(t.pipelineVersionId)}>
-                        {labelFor(t.pipelineVersionId)}
-                      </OneLine>
-                    </td>
-                    <td>{t.enabled ? 'yes' : 'no'}</td>
-                    <td>
-                      <div className="row-actions">
-                        {/* #1247 — the busy treatment is `disabled` + `aria-busy`, and the
+              <tbody ref={triggerAttachBody}>
+                <VirtualPad height={triggerPadTop} columns={TRIGGER_COLUMNS} />
+                {gappedRows(
+                  triggerIndexes,
+                  triggerGapBefore,
+                  TRIGGER_COLUMNS,
+                  (i) => shownTriggers[i]!.id,
+                  (i) => {
+                    const t = shownTriggers[i]!;
+                    return (
+                      <tr {...triggerRowProps(i)}>
+                        <td>
+                          <OneLine title={t.name}>{t.name}</OneLine>
+                        </td>
+                        <td>
+                          <TriggerModeName mode={t.mode} />
+                        </td>
+                        <td>
+                          <OneLine title={labelFor(t.pipelineVersionId)}>
+                            {labelFor(t.pipelineVersionId)}
+                          </OneLine>
+                        </td>
+                        <td>{t.enabled ? 'yes' : 'no'}</td>
+                        <td>
+                          <div className="row-actions">
+                            {/* #1247 — the busy treatment is `disabled` + `aria-busy`, and the
                         visible label deliberately does NOT flip to "Firing…". This
                         button carries an `aria-label` naming the row, so a visible
                         string absent from that accessible name violates WCAG 2.5.3
@@ -482,50 +516,53 @@ export function TriggersPage() {
                         visible "Fire now" in half. Lead-then-detail is the shape `runLinkLabel`
                         already uses, and it is the only one that survives the check — hence
                         the assertion in the spec. */}
-                        <button
-                          type="button"
-                          onClick={() => void onFire(t)}
-                          disabled={firing.has(t.id)}
-                          aria-busy={firing.has(t.id)}
-                          aria-label={`Fire now: ${t.name}`}
-                        >
-                          Fire now
-                        </button>
-                        {/* #1397 — Fire now is the row's one inline action; the
+                            <button
+                              type="button"
+                              onClick={() => void onFire(t)}
+                              disabled={firing.has(t.id)}
+                              aria-busy={firing.has(t.id)}
+                              aria-label={`Fire now: ${t.name}`}
+                            >
+                              Fire now
+                            </button>
+                            {/* #1397 — Fire now is the row's one inline action; the
                             rest are in its menu, Delete last. */}
-                        <RowMoreMenu
-                          name={t.name}
-                          actions={[
-                            {
-                              label: 'Edit',
-                              onSelect: (origin) =>
-                                drawer.openFrom(origin.element, () =>
-                                  openForm(formForEdit(t, zone)),
-                                ),
-                            },
-                            {
-                              label: 'Export',
-                              onSelect: () => void onExport(t),
-                              disabled: exporting.has(t.id),
-                            },
-                            ...(t.mode === 'webhook'
-                              ? [
-                                  {
-                                    label: 'Provision webhook secret',
-                                    onSelect: () => void onProvisionSecret(t),
-                                  },
-                                ]
-                              : []),
-                          ]}
-                          destructive={{
-                            label: 'Delete',
-                            onSelect: (origin) => void onDelete(t, origin),
-                          }}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                            <RowMoreMenu
+                              name={t.name}
+                              actions={[
+                                {
+                                  label: 'Edit',
+                                  onSelect: (origin) =>
+                                    drawer.openFrom(origin.element, () =>
+                                      openForm(formForEdit(t, zone)),
+                                    ),
+                                },
+                                {
+                                  label: 'Export',
+                                  onSelect: () => void onExport(t),
+                                  disabled: exporting.has(t.id),
+                                },
+                                ...(t.mode === 'webhook'
+                                  ? [
+                                      {
+                                        label: 'Provision webhook secret',
+                                        onSelect: () => void onProvisionSecret(t),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                              destructive={{
+                                label: 'Delete',
+                                onSelect: (origin) => void onDelete(t, origin),
+                              }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  },
+                )}
+                <VirtualPad height={triggerPadBottom} columns={TRIGGER_COLUMNS} />
               </tbody>
             </table>
           )}

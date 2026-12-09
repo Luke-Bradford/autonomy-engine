@@ -3,7 +3,7 @@ import { resolvePrice } from '@autonomy-studio/shared';
 import { anthropicAdapter } from '../anthropic.js';
 import { DEFAULT_LLM_TIMEOUT_MS } from '../llm-shared.js';
 import type { ActivityContext, ActivityEvent } from '../types.js';
-import { sha256Hex } from '../../util/hash.js';
+import { fingerprintHex } from '../../util/hash.js';
 
 function captured(events: ActivityEvent[]): Extract<ActivityEvent, { type: 'captured' }> {
   const ev = events.find(
@@ -907,10 +907,10 @@ describe('anthropicAdapter — #2 L9a prompt/completion capture', () => {
     expect(capture.latencyMs).toBeGreaterThanOrEqual(0);
     expect(capture.request).toEqual({
       messageCount: 1,
-      system: { chars: 8, contentHash: sha256Hex('be brief') },
-      messages: [{ role: 'user', chars: 11, contentHash: sha256Hex('hello there') }],
+      system: { chars: 8, contentHash: fingerprintHex('be brief') },
+      messages: [{ role: 'user', chars: 11, contentHash: fingerprintHex('hello there') }],
     });
-    expect(capture.completion).toEqual({ chars: 9, contentHash: sha256Hex('Hi there!') });
+    expect(capture.completion).toEqual({ chars: 9, contentHash: fingerprintHex('Hi there!') });
     // No raw prompt/completion text anywhere in the event.
     const blob = JSON.stringify(captured(events));
     for (const raw of ['hello there', 'be brief', 'Hi there!']) expect(blob).not.toContain(raw);
@@ -926,7 +926,7 @@ describe('anthropicAdapter — #2 L9a prompt/completion capture', () => {
     const { capture } = captured(events);
     expect(capture.completion).toBeUndefined();
     expect(capture.request.messages).toEqual([
-      { role: 'user', chars: 2, contentHash: sha256Hex('hi') },
+      { role: 'user', chars: 2, contentHash: fingerprintHex('hi') },
     ]);
     const types = events.map((e) => e.type);
     expect(types.indexOf('captured')).toBeLessThan(types.indexOf('failed'));
@@ -1694,7 +1694,7 @@ describe('anthropicAdapter — reasoning trace (#605)', () => {
     const { capture } = captured(events);
     expect(capture.reasoning).toStrictEqual({
       chars: 'first I\n\nthen I'.length,
-      contentHash: sha256Hex('first I\n\nthen I'),
+      contentHash: fingerprintHex('first I\n\nthen I'),
       text: 'first I\n\nthen I',
     });
     expect(capture.completion).toMatchObject({ text: 'Hi there!' });

@@ -37,7 +37,13 @@ import {
   type PreviewStoreArgs,
 } from '../datamove/preview.js';
 import { connectionSecretRefusal, readConnectionSecret } from '../secrets/connection-secret.js';
-import { pageArgsFromQuery, requireOwned, requireOwnedConnection } from './util.js';
+import { takeRateLimit } from './rate-limit.js';
+import {
+  nameSearchFromQuery,
+  pageArgsFromQuery,
+  requireOwned,
+  requireOwnedConnection,
+} from './util.js';
 
 /**
  * #1114 (M2, data-movement spec §2) — the `datasets` REST surface, mirroring
@@ -57,7 +63,7 @@ import { pageArgsFromQuery, requireOwned, requireOwnedConnection } from './util.
  * The client-facing write body: everything `NewDatasetSchema` needs EXCEPT
  * `ownerId`, which is stamped from `request.principal` and never client-supplied.
  */
-const DatasetWriteBodySchema = NewDatasetSchema.omit({
+export const DatasetWriteBodySchema = NewDatasetSchema.omit({
   ownerId: true,
   parameters: true,
 }).extend({
@@ -88,7 +94,7 @@ const DatasetWriteBodySchema = NewDatasetSchema.omit({
  * operator has not finished filling in, and the answer to it is a refusal
  * sentence in the panel, not a 400 the form has to special-case.
  */
-const DatasetSheetsBodySchema = z.object({
+export const DatasetSheetsBodySchema = z.object({
   connectionId: z.string().min(1),
   /**
    * `path` is NOT `.min(1)`: an empty box is the ordinary state of a form the
@@ -284,6 +290,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * Not applied: a node's `connectionParams` (the form says so beside Preview).
    */
   fastify.post('/api/datasets/preview', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const body = DatasetPreviewRequestSchema.parse(request.body);
     const store = await readableStore(request.principal, body.connectionId);
@@ -306,6 +313,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * owner nothing a Preview or a run of theirs could not.
    */
   fastify.post('/api/datasets/tables', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const body = DatasetTablesRequestSchema.parse(request.body);
     const store = await readableStore(request.principal, body.connectionId);
@@ -331,6 +339,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * concurrency. The dataset is read as stored: no per-dispatch overrides.
    */
   fastify.post<{ Params: { id: string } }>('/api/datasets/:id/preview', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const dataset = ownedDataset(request.principal, request.params.id);
     const store = await readableStore(request.principal, dataset.connectionId);
@@ -358,6 +367,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * the PATCH below once the operator has looked. `/:id/preview`'s gate and read.
    */
   fastify.post<{ Params: { id: string } }>('/api/datasets/:id/schema', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const dataset = ownedDataset(request.principal, request.params.id);
     const store = await readableStore(request.principal, dataset.connectionId);
@@ -386,6 +396,7 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
    * expression already literal. Reads the source only: the sink is not touched.
    */
   fastify.post('/api/datasets/copy-preview', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const left = abortOnLeave(reply);
     const { source, mapping } = CopyPreviewRequestSchema.parse(request.body);
     const saved = source.from === 'dataset';
@@ -414,7 +425,12 @@ export const datasetsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.get('/api/datasets', async (request) => {
     // #534 — keyset-paginated envelope `{ items, nextCursor }`.
-    const page = listDatasetsPage(db, request.principal.ownerId, pageArgsFromQuery(request.query));
+    const page = listDatasetsPage(
+      db,
+      request.principal.ownerId,
+      pageArgsFromQuery(request.query),
+      nameSearchFromQuery(request.query),
+    );
     return { items: page.items, nextCursor: page.nextCursor };
   });
 

@@ -106,10 +106,11 @@ test('every catalog activity shows its required fields without a scroll at 1280Ã
     await expect(nodeById(page, id)).toHaveCount(0);
   }
 
-  // A selector that matched nothing would pass vacuously. At least one per
-  // activity on average: #1600 C12a's retired Append variable (two required
-  // fields) left exactly one.
-  expect(measured).toBeGreaterThanOrEqual(activities.length);
+  // A selector that matched nothing would pass vacuously, so the required
+  // fields measured are held to the count, which may only rise. It was one per
+  // activity on average until #1600 C2a (PR 1825) retired Write file, taking
+  // its two (File path, Content): 14 over 15 activities.
+  expect(measured).toBeGreaterThanOrEqual(14);
   expect(misses).toEqual([]);
   await expectQuiet(page, problems);
 });

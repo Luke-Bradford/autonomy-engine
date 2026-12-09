@@ -1,0 +1,1225 @@
+/* The canvas: nodes, ports, edges, containers, the empty-canvas guide and the refused-connection message. */
+
+/* #1484 OR35 M2 — the run page's views (Gantt · Graph · Events · …) are a page's
+   width of data, not a form: the graph and the event table take the full width
+   the activity runs above them do. */
+.run-views .panel-tab > * {
+  max-width: none;
+}
+
+/* A node is an ICON beside a BODY: the name, then one line saying what this step
+ * does (#1394 OR3).
+ *
+ * It was once a stacked title with a grey second line repeating a per-node
+ * config STATE ("connection bound") on every box — the same words eight times,
+ * which is a wall of text. Then it was an icon and an eliding name, and the
+ * operator could not tell steps apart: "Copy data 1" and "Copy data 2" said
+ * nothing about which file went where. The summary line is different from the
+ * old state line because it differs per node — `orders.csv → orders table`,
+ * `wait 30s` — which is exactly what makes a graph readable without opening
+ * every box. The glyph still says the kind before the words are parsed. */
+.flow-node {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  padding: var(--space-2) var(--space-3);
+  /* A FIXED width, not a minimum, and it is load-bearing rather than cosmetic.
+     The summary line is `nowrap` so it can elide, which means an unconstrained box
+     would GROW with its content — and when the title was `nowrap` too, "HTTP
+     request 1" measured 188 flow units wide. Wide nodes pushed the right-hand
+     one's source port PAST the canvas pane, where a reverse drag lands on the
+     property panel and starts nothing at all — the exact failure
+     `connect-validation.spec.ts` documents at its `WIDE_CANVAS` constant.
+
+     Uniform also reads better: a row of boxes that are all one size looks
+     intentional, where boxes sized by their titles look accidental. The name
+     wraps to two lines and the summary elides, and nothing is lost: each has
+     its whole text as a tooltip, and the accessible name and the property panel
+     carry the whole title.
+
+     #1394 OR3 widened it from 168 to 220 so a summary like
+     `orders.csv → orders table` fits. The narrower sizes were chosen to keep the
+     e2e ports inside the pane, which is a test-layout constraint rather than a
+     reading one: the card takes the size it needs, and `WIDE_CANVAS` gives the
+     specs the room. `UNMEASURED_NODE_SIZE` states the same width, so a box
+     derived before (or without) a measurement covers its children. */
+  width: 220px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  font: var(--type-body);
+  box-sizing: border-box;
+}
+
+.flow-node-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.flow-node-icon svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+/* #1394 OR3 — the name, its summary line and the badges, stacked beside the glyph. */
+.flow-node-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* The name WRAPS to at most two lines and clamps past that; the whole of it is
+   the element's `title`, so a clamped name is still one hover away (and the
+   accessible name never clamps). It used to elide on one line, and a card
+   reading "Webhook (external…" was the operator's first complaint. */
+.flow-node-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: var(--type-body-strong);
+}
+
+/* The summary row is RESERVED at a FIXED height — drawn when there is nothing
+   to say yet, and no taller when there is — so filling in a node's first field
+   never resizes its box (the OR2 rule: the editor does not shift when you
+   edit). A `min-height` was not enough: the text's own line box came out 2px
+   taller than it. The badges share the row rather than adding one. */
+.flow-node-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  /* One body line tall, so a caption and a bordered badge both sit inside it. */
+  height: var(--type-body-line);
+  color: var(--muted);
+  font: var(--type-caption);
+}
+
+.flow-node-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-node-badge {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+}
+
+.flow-node.selected {
+  border-color: var(--accent);
+  /* A ring OUTSIDE the border rather than a tinted halo: `palette.test.ts`
+     refuses a colour literal outside the two palette blocks, and a
+     `color-mix()` is one — correctly, since a mixed colour is a third value no
+     theme owns. `outline` takes the token as-is and costs no layout. */
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* #1600 OR41 C0c — a switched-off activity, greyed as ADF draws it: a dashed
+   border and a faded face. The `inactive · …` badge carries the words, so the
+   fade is never the only signal, and is left out of it so it keeps its contrast. */
+.flow-node--inactive {
+  border-style: dashed;
+}
+
+.flow-node--inactive .flow-node-icon,
+.flow-node--inactive .flow-node-title,
+.flow-node--inactive .flow-node-summary {
+  opacity: 0.6;
+}
+
+/* #863 — a box the validator names as the subject of an issue. `outline`, not
+   `border-color`, for the reason the run canvas records: `.flow-node.selected`
+   owns the border (and a selected box's accent outline wins over this one — the
+   badge keeps saying it). The outline sits outside the box, so no size moves. */
+.flow-node--invalid,
+.flow-container--invalid {
+  outline: 2px solid var(--error);
+  outline-offset: 1px;
+}
+
+/* The count itself. Absolutely positioned on the box's top-right corner so it
+   never takes layout: an activity's height is `nodeBoxHeight(ports)` and a
+   container's rect is derived from its children's, so an in-flow badge would
+   move ports and resize containers as issues come and go. Neither box is
+   positioned by its own rule; the anchor is React Flow's node wrapper, which is
+   absolutely positioned and which both boxes fill. */
+.flow-issue-badge {
+  position: absolute;
+  /* A circle at `--icon-size` centred on the corner, growing into a pill only
+     for a two-digit count. */
+  top: calc(var(--icon-size) / -2);
+  right: calc(var(--icon-size) / -2);
+  min-width: var(--icon-size);
+  height: var(--icon-size);
+  padding: 0 var(--space-1);
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: var(--error);
+  color: var(--bg);
+  font: var(--type-caption);
+  font-weight: var(--weight-strong);
+  line-height: var(--icon-size);
+  text-align: center;
+}
+
+.subject-issues {
+  margin-top: var(--space-3);
+}
+
+.flow-node.selected .flow-node-icon {
+  color: var(--accent);
+}
+
+/* ── U19 outcome ports ───────────────────────────────────────────────────────
+ *
+ * One source port per outcome the node can route, drawn as a labelled column
+ * down its right edge. The COLUMN's geometry is in JS (`sourcePortOffset` sets
+ * each port's inline `top`, `nodeBoxHeight` the box's `min-height`), because a
+ * derived container has to STATE the same offsets it can never measure — one
+ * formula, two consumers. Only the skin is here.
+ *
+ * The labels sit OUTSIDE the box and cost it no width, which is a measured
+ * constraint rather than a preference. Reserving a gutter for them widened every
+ * node by ~30%, and `addNode` staggers a new node only 40px diagonally — so each
+ * freshly-added activity landed on top of the previous one's ports, and thirteen
+ * e2e specs began failing on intercepted pointer events. They are revealed on
+ * request rather than drawn permanently (since #1394: the one port under the
+ * pointer, or every port on a node reached by keyboard), for the same reason:
+ * four to eleven words stacked beside every node, on top of the edges leaving
+ * it, is not legible at canvas zoom. The colour and the accessible name are
+ * always there; the words are what needs asking for.
+ */
+
+/* The dot keeps React Flow's own 6px size and border. Only the FILL says which
+   outcome it routes, in the same hue the edge leaving it will be drawn in — so
+   the port and its line are one convention, not two. */
+.flow-port.react-flow__handle {
+  background: var(--port-color, var(--muted));
+  border-color: var(--port-color, var(--muted));
+
+  /* ── #997 — QUIET AT REST ──────────────────────────────────────────────
+   *
+   * Every source port sits at the node's middle and is not drawn, so each
+   * outgoing edge appears to leave ONE point on the right edge and colour
+   * alone says which outcome it routes (which is what #992 relies on, having
+   * removed the words that used to say it). `data-ports-expanded` below fans
+   * them back out on hover intent or keyboard focus.
+   *
+   * POSITION AND OPACITY ONLY — never conditional rendering. The handles stay
+   * mounted with their ids because React Flow resolves an edge's
+   * `sourceHandle` against them; unmounting at rest would leave every edge
+   * unable to find its endpoint and snap to the node centre, silently (RF's
+   * error channel is a no-op in a production build).
+   *
+   * `top` IS DELIBERATELY NOT TRANSITIONED, and that is not a style choice.
+   * The node calls `updateNodeInternals` the moment the fan state flips, and
+   * RF re-measures the handle's rect AT THAT INSTANT. Animating `top` would
+   * hand it the position the dot is animating FROM, so every edge would
+   * attach to where the port was about to leave. Opacity carries the motion;
+   * geometry lands immediately, and measurement therefore reads the truth. */
+}
+
+/* KEYED ON THE ATTRIBUTE, not on which KIND of box draws the port — #1066.
+ *
+ * #997 scoped this to `.flow-node` because only an activity could fan back out;
+ * a container's ports had no state to reveal them, so an unscoped collapse hid
+ * them permanently (`container-rendering.spec.ts` caught it: a port that could
+ * never be seen or grabbed again). #1066 gave the container the same fan, so the
+ * scope that made the rule safe is now the thing that would make the two kinds
+ * behave differently.
+ *
+ * `[data-ports-expanded]` is therefore the whole condition, and a box that never
+ * carries it stays collapsed — which is the CORRECT reading for the one surface
+ * that does not: the RUN MONITOR (`RunCanvas`) reuses `.flow-node` and
+ * `.flow-container` for a read-only view where no connection can be drawn, so
+ * its ports exist only as the anchors its edges bind to. Nothing there needs a
+ * port to be reachable, and every edge leaving one point is exactly the resting
+ * look #992 and #997 are for. */
+.flow-port.react-flow__handle {
+  top: 50%;
+}
+
+[data-ports-expanded='true'] .flow-port.react-flow__handle {
+  top: calc(50% + var(--port-offset, 0px));
+}
+
+/* THE DOTS ARE UNDRAWN ONLY WHERE SOMETHING CAN DRAW THEM BACK, which is why
+ * this half stays scoped to the activity box while the positions above are not.
+ *
+ * An activity's box is hit-testable, so hovering the NODE fans its ports and an
+ * invisible port at rest costs nothing. A container's box is `pointer-events:
+ * none` by design (#748 — a box spanning a region of canvas must not eat the
+ * pane clicks aimed between its children), so the only thing on it a pointer can
+ * ever reach is a port, the ✕ or the ⚙. Hiding a container's ports would
+ * therefore make its own fan UNREACHABLE by mouse: nothing left to hover.
+ * Shrinking them to an invisible 6px target instead only trades that for a
+ * control the operator cannot find.
+ *
+ * So a container collapses its POSITION and keeps its paint: four dots become
+ * one dot at the middle, which is the operator's ask in their own words ("all
+ * outputs should come from the middle … when hovered over, split so it's easy to
+ * click them") and leaves the affordance visible. Hovering that dot fans the
+ * column, and the fanned targets tile across the middle it sat on, so the
+ * pointer is still over a port afterwards and the fan does not flicker shut. */
+.flow-node .flow-port.react-flow__handle {
+  opacity: 0;
+  /* An invisible dot must not eat a click aimed at the node under it. */
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+
+.flow-node[data-ports-expanded='true'] .flow-port.react-flow__handle {
+  opacity: 1;
+  pointer-events: all;
+}
+
+/* A bigger target than the drawn dot — noise is a function of what is DRAWN,
+   not what is clickable. Inert while collapsed, because the handle it hangs off
+   is `pointer-events: none` there.
+ *
+ * THE HEIGHT IS THE PORT PITCH, AND NOTHING LARGER — a bound the gesture
+ * imposes, where exceeding it authors the WRONG EDGE rather than merely feeling
+ * imprecise. Since #1067 the pitch IS `WCAG_MIN_TARGET`, so the target reaches
+ * the full 24×24 in both axes; that is why the pitch was raised rather than the
+ * target trimmed, and `ports.test.ts` pins the pitch at or above it so a later
+ * tightening cannot quietly buy the overlap back.
+ *
+ * React Flow does NOT decide which port a drag landed on by its own measured
+ * geometry. `isValidHandle` (`@xyflow/system` 0.0.79, index.js:2563-2574) calls
+ * `document.elementFromPoint` and, in its own words, "always want[s] to
+ * prioritize the handle below the mouse cursor over the closest distance
+ * handle". So this invisible box, not the dot and not `connectionRadius`, is
+ * what a drop resolves against. At 24px against a 14px pitch each port's target
+ * covered ±12px and therefore reached both neighbours; a drag approaching
+ * `success` from above crossed `failure`'s target first, and `.connectingto`'s
+ * `scale(1.6)` below then grew the wrongly-picked port's target over `success`'s
+ * own centre, so the pointer finishing EXACTLY on `success` still dropped on
+ * `failure`. MEASURED, not reasoned: `e2e/connect-validation.spec.ts`'s
+ * backwards drag authored a second `on failure` edge where the duplicate refusal
+ * belonged. At exactly the pitch the targets tile instead of overlapping.
+ *
+ * THE WIDTH GROWS INWARD ONLY, for a different reason with the same shape. A
+ * port has no horizontal NEIGHBOUR, but it does have a horizontal neighbour's
+ * worth of traffic just outside it: the reconnect anchor is drawn TANGENT to the
+ * dot and displaced outward by `RECONNECT_RADIUS` (`shiftX`, `@xyflow/react`
+ * 12.11.2 index.mjs:2834-2852), so the only grabbable part of a selected edge's
+ * end is the crescent BEYOND the dot. A target centred on the port covered that
+ * crescent, and since a handle paints above an edge, pressing the anchor pressed
+ * the port instead — starting a NEW connection where the gesture meant to pick
+ * the existing edge up. MEASURED: the anchor's left edge and the dot's right
+ * edge coincide, and `e2e/edge-reconnect.spec.ts`'s retype landed on a
+ * self-connect refusal and left the edge on its original outcome.
+ *
+ * `left: 100%` + `translate(-100%, …)` therefore ends the box exactly at the
+ * dot's outer edge — the target claims the node side, which is empty, and
+ * nothing of the crescent. It is the same rule as the height: take all the room
+ * there is, and none that belongs to another gesture.
+ *
+ * No fallback on either custom property: restating the numbers here would
+ * recreate the two-homes problem they exist to solve, and an unresolved one
+ * leaves `auto` on an empty box, i.e. zero. That fails in the safe direction — a
+ * target that shrank to the dot, never one that reaches a neighbour.
+ * `SourcePorts` publishes both on every port, from `ports.ts`.
+ *
+ * DELIBERATELY UNSCOPED — a CONTAINER'S PORTS CARRY THIS TOO, and #1066 made it
+ * load-bearing there rather than merely nice. A container's box is
+ * `pointer-events: none`, so its single collapsed dot is the only thing a
+ * pointer can use to open the fan — and opening it moves the ports out from
+ * under the pointer that opened them. At a 24px pitch the nearest fanned dot is
+ * 12px away and 6px across, so the DRAWN dots alone leave the pointer over
+ * nothing: pointer-leave fires, the grace elapses, the column collapses back
+ * under the cursor and opens again. Because the targets tile at exactly the
+ * pitch, the point the collapsed dot occupied is still inside a port's target
+ * once the fan is out, and the pointer never leaves. MEASURED — scoping this
+ * rule back to `.flow-node` reds `quiet-canvas.spec.ts`'s "the fan stays open
+ * after the port that opened it has moved away".
+ *
+ * The cost is accepted and bounded: a container's ports are `pointer-events:
+ * all` at all times (they are its only affordance), so this is one live 24x24
+ * box per container at its right edge, growing inward over the box's own
+ * interior. Child nodes paint above it and take their own clicks; the two chrome
+ * buttons are stacked above it explicitly for the same reason. */
+.flow-port.react-flow__handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: var(--port-target);
+  height: var(--port-pitch);
+  transform: translate(-100%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-node .flow-port.react-flow__handle {
+    transition: none;
+  }
+}
+
+.flow-port--success {
+  --port-color: var(--success);
+}
+
+.flow-port--failure {
+  --port-color: var(--error);
+}
+
+.flow-port--completion {
+  --port-color: var(--accent);
+}
+
+.flow-port--skipped {
+  --port-color: var(--muted);
+}
+
+.flow-port--branch {
+  --port-color: var(--branch);
+}
+
+/* An ORPHANED port — an edge routes on it, the source no longer offers it. Drawn
+   muted rather than in its condition's hue, because it is not a thing to draw a
+   NEW edge from; the node panel says the same in words and the validation badge
+   is already refusing the save. */
+.flow-port--orphaned {
+  --port-color: var(--muted);
+}
+
+/* ── U19 slice 2 — the property panel's outcome picker ───────────────────────
+ *
+ * The retired `Fires on` dropdown's replacement. It is deliberately the same
+ * SET, in the same HUES, as the source ports on the canvas: the panel mirrors
+ * the ports rather than offering a second vocabulary for the same fact, and the
+ * swatch below reads the identical `--success`/`--error`/`--accent`/`--muted`/
+ * `--branch` palette entries `.flow-port--*` and `.react-flow__edge.edge-variant-*`
+ * do. Three surfaces, one mapping.
+ *
+ * The control is a radio group because the canvas gesture has no keyboard
+ * equivalent — React Flow's handles carry no `tabIndex` — so this is the whole
+ * keyboard path to retyping an edge, and a group of radios is one tab stop with
+ * arrow-key movement inside it.
+ */
+.edge-outcomes,
+.call-mode {
+  /* The bordered group's skin (above); its options sit closer than its fields
+     would. Same specificity as the group rule, so this wins by coming later. */
+  gap: var(--space-1);
+}
+
+/* #425 — a call's target mode is shaped like an edge's outcome (a small group
+   of radios, one tab stop with arrow-key movement inside it), so its options
+   share these rows. An outcome is a swatch, a radio and a word that read
+   ACROSS: the radio rule
+   (`label:has(> input[type='radio'])`) lays it out and gaps it. This only makes
+   each option a full-width, control-tall row, so the whole row is the target.
+   SCOPED TO THE PANEL as well, to outrank `.property-panel label`. */
+.property-panel .edge-outcome,
+.property-panel .call-mode label,
+.edge-outcome,
+.call-mode label {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: var(--type-caption-size);
+  cursor: pointer;
+  min-height: var(--control-h);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+/* The whole row is the target — a 13px radio is not a pointer target on a panel
+   this size. `--panel-2` because that is already this app's raised-row ground
+   and it is defined in BOTH themes, which a hand-mixed rgba would not be. */
+.property-panel .edge-outcome:hover:not(:has(input:disabled)) {
+  background: var(--panel-2);
+}
+
+/* SELECTION IS NOT LEFT TO THE RADIO GLYPH ALONE — the chosen row is carried by
+   ground and weight as well, the same never-colour-alone rule the edge palette
+   follows on the canvas. */
+.property-panel .edge-outcome:has(input:checked) {
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+/* A taken outcome is shown, not hidden: the operator needs to know the choice
+   exists and why it is unavailable, which is the whole reason the label carries
+   "already used by another edge". */
+.edge-outcome:has(input:disabled) {
+  cursor: not-allowed;
+  color: var(--muted);
+}
+
+.edge-outcome-swatch {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--outcome-color, var(--muted));
+}
+
+.edge-outcome--success {
+  --outcome-color: var(--success);
+}
+
+.edge-outcome--failure {
+  --outcome-color: var(--error);
+}
+
+.edge-outcome--completion {
+  --outcome-color: var(--accent);
+}
+
+.edge-outcome--skipped {
+  --outcome-color: var(--muted);
+}
+
+.edge-outcome--branch {
+  --outcome-color: var(--branch);
+}
+
+/* The persisted condition is one this source no longer declares. Stated in the
+   panel because the group below cannot express it — a radio for an outcome that
+   is not offered would be a choice, and this is a fact. */
+.edge-outcome-orphan {
+  margin: 0 0 var(--space-1);
+  font-size: var(--type-caption-size);
+  color: var(--warning, var(--muted));
+}
+
+.edge-rewire-hint {
+  margin: 0;
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+/* Inert, and a SIBLING of the handle rather than a child: React Flow reads a
+   handle's attach point from its own bounding rect, so text inside the dot would
+   widen it to the width of the word and move every edge's endpoint off the port
+   it is drawn at.
+
+   #1394 — a CHIP, not bare text. The word sits past the node's right edge, in
+   the gap where the next node may be, and bare muted text drawn over a
+   neighbour's card read as part of that card. An opaque ground and a border
+   make it one small object on top of whatever it crosses; the node it belongs
+   to is lifted above its neighbours while it shows (below), because each React
+   Flow node is its own stacking context and a later sibling would otherwise
+   paint over the chip. There is no collision-avoiding placement: the chip is
+   drawn ABOVE a neighbour, not moved around it. */
+.flow-port-label {
+  position: absolute;
+  left: calc(100% + var(--space-2));
+  /* #997 — the label tracks its port's fanned position, from the same
+     `--port-offset` the handle reads. At rest the port is at the middle and the
+     label is hidden anyway, so there is no second geometry to keep in step. */
+  top: calc(50% + var(--port-offset, 0px));
+  transform: translateY(-50%);
+  opacity: 0;
+  transition: opacity 80ms ease-in;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-1);
+  font: var(--type-caption);
+  /* Wider than the bare word's old 4rem by the chip's padding and border, so
+     `completion` and a short switch case still fit whole. */
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* AFTER the rule above, not in the handle's reduced-motion block further up: the
+   two selectors have equal specificity, so an earlier override loses to the
+   later `transition` and the chip would still fade. */
+@media (prefers-reduced-motion: reduce) {
+  .flow-port-label {
+    transition: none;
+  }
+}
+
+/* #1394 — WHICH words show. The operator's report was a selected node's whole
+   column of words spilling over its neighbours: every label used to follow the
+   fan, and clicking a node focuses it, which holds the fan open. So:
+
+   - a POINTER names one port, the one under it. The `::after` hit target is
+     part of the handle, so hovering anywhere in a port's share of the column
+     counts;
+   - a KEYBOARD names them all. React Flow gives a handle no tab stop, so there
+     is no single port a keyboard user can be "on"; `useNodeFan` sets
+     `data-ports-named` only when focus ARRIVED by keyboard, so a click never
+     does. It is decided there, not by a `:focus-visible` selector here, because
+     a clicked node matches `:focus-visible` once a key is pressed, so the
+     selector cannot tell a nudged node from a tabbed one.
+
+   Both arms stay behind `data-ports-expanded`, the state the dots are drawn
+   from, so a word never shows while the port it names is still collapsed at
+   the middle (#997). The accessible name carries every label at all times, so
+   a screen reader never depended on any of this. TOUCH loses the words: a tap
+   used to show the column because it focused the node, and it no longer does,
+   since a tap is a pointer arrival. The panel's outcome picker names every
+   outcome, and the canvas words were never the only place they are said. */
+[data-ports-expanded='true'] .flow-port.react-flow__handle:hover + .flow-port-label,
+[data-ports-expanded='true'][data-ports-named='true'] .flow-port-label {
+  opacity: 1;
+}
+
+/* The lift the chip needs, for an ACTIVITY only. React Flow writes each node's
+   `z-index` inline, which is why this needs `!important`, and it is held only
+   while a word is showing. The number only has to clear React Flow's own
+   selected-node elevation (+1000), so the node being read sits above a selected
+   neighbour too. A container is NOT lifted: raising its box would
+   paint it over its own children. */
+.react-flow__node:has(> .flow-node[data-ports-expanded='true'] .flow-port:hover),
+.react-flow__node:has(> .flow-node[data-ports-expanded='true'][data-ports-named='true']) {
+  z-index: 10000 !important;
+}
+
+/* U21 — React Flow draws a rect over the bounding box of a multi-selection
+   (`.react-flow__nodesselection-rect`, `pointer-events: all; z-index: 3` in its
+   own stylesheet) as the handle for dragging the group. The whole wrapper it
+   nests in — `.react-flow__nodesselection` — is hidden here, which takes the
+   rect with it, because it swallows every gesture aimed at what is UNDER it:
+   with two nodes marquee'd, the nodes inside the box stop being clickable, and
+   so does the empty pane between them — the same interception class as the
+   container box above, which is why that one carries `pointer-events: none`.
+
+   Group drag survives without it. React Flow's `getDragItems` collects every
+   node carrying `selected`, so dragging any ONE member drags the whole set —
+   the rect is a second way to start that drag, not the only one. Pinned by
+   `e2e/multi-select.spec.ts`, which clicks a node inside a live marquee and
+   then drags the group by a member. */
+.react-flow__nodesselection {
+  display: none;
+}
+
+/* ── U6c container groups ────────────────────────────────────────────────────
+ *
+ * The box a container's children sit in. It fills its React Flow node, whose
+ * width/height are DERIVED from those children (`containerLayout.ts`) — so the
+ * geometry is set in JS and only the skin is here.
+ *
+ * `pointer-events: none` keeps the box from swallowing the gesture aimed through
+ * it. The box spans a region of the canvas containing other interactive things,
+ * and a React Flow node is a plain absolutely-positioned div that would otherwise
+ * sit in front of the pane and eat the click on empty space inside a stage that
+ * should DESELECT — the shape of the bug U6b paid for once in its
+ * `.react-flow__panel` form. (A toolbox DROP is not at risk: `onDrop` is bound on
+ * the ReactFlow root, which every node is a descendant of, so the drop bubbles
+ * there whether or not the box is hit-testable. Claiming otherwise would be an
+ * as-built claim the code does not support.)
+ *
+ * Belt and braces, honestly labelled: React Flow ALREADY writes
+ * `pointer-events: none` inline on the wrapper of a node that is neither
+ * selectable nor draggable, and this rule is inert while that holds.
+ *
+ * It was kept in anticipation of U6d making a container SELECTABLE, which would
+ * flip RF's inline value to `all` and leave this as the only thing standing.
+ * #748 settled that the other way: the box stays inert permanently, because
+ * `e2e/container-rendering.spec.ts` mutation-proves the swallowed-gesture bug
+ * directly against `selectable: false` in `FlowCanvas`, and a whole-region hit
+ * target is not worth a selection ring. So this rule is no longer a bet on a
+ * future flag — it is the floor, and the two things that must remain usable
+ * inside an inert box opt back IN individually below: the edge HANDLES (a
+ * container is a legal edge endpoint, so its ports stay draggable) and the
+ * DELETE button (#748 — the only edit the box itself carries).
+ *
+ * Dashed, and one shade off the canvas rather than a filled panel: the box has
+ * to read as a REGION behind its children, not as a large node in front of them.
+ */
+.flow-container {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--container-fill);
+  pointer-events: none;
+}
+
+.flow-container .react-flow__handle {
+  pointer-events: all;
+}
+
+.flow-container-label {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-3);
+  color: var(--muted);
+  font: var(--type-caption);
+  /* #1431 — one line: a long `LOOP 1 · RUNNING · 3 of 10 ITEMS` must not wrap
+     down over the child cards. It stops short of the box's buttons instead. */
+  white-space: nowrap;
+  max-width: calc(100% - var(--space-6) * 2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* #1600 C0e — a described box's label takes the pointer so its tooltip shows;
+   the box itself stays inert. Only then, so an undescribed box is unchanged. */
+.flow-container-label[aria-description] {
+  pointer-events: auto;
+}
+
+/* #1600 C0e — a switched-off container, greyed as an inactive activity is
+   (`.flow-node--inactive`): no fill, a faded name. The `inactive · …` words are
+   left out of the fade so they keep their contrast. */
+.flow-container--inactive {
+  background: none;
+}
+
+.flow-container--inactive .flow-container-name {
+  opacity: 0.6;
+}
+
+/*
+ * #748 — the container's delete button: the second of the box's two opt-ins,
+ * alongside the edge handles above.
+ *
+ * `pointer-events: all` is what makes it clickable at all: the box above is
+ * `none`, and a child re-enables hit-testing for itself without giving the region
+ * back its click-swallowing reach. Same opt-back-in as `.react-flow__handle` —
+ * which is also why the button carries `nodrag nopan` in the markup, exactly as
+ * RF's own `Handle` does: hit-testable is not the same as exempt from the pane's
+ * pan filter, and without those a press-and-twitch on this button would drag the
+ * whole viewport.
+ *
+ * Pinned in the TOP-RIGHT corner deliberately. The two things it must not sit
+ * under are the KIND label (top-left, so they cannot overlap on a narrow box) and
+ * the point `e2e/container-rendering.spec.ts` probes to prove the box does not
+ * swallow gestures, which is the bottom edge at the horizontal centre. Moving
+ * this control to the bottom or the middle would put a hit target under that
+ * probe and turn a real invariant into a test that fails for the wrong reason.
+ *
+ * `--muted` at rest so an authored box does not read as a row of delete buttons;
+ * `--error` on hover/focus, where the intent is committed and the colour should
+ * say what the click does. Never colour ALONE — the accessible name is
+ * "Delete <kind> container" and the same string is the tooltip.
+ */
+/* A VISIBLE CONTROL BEATS AN INVISIBLE ONE — #1066, and it is a correctness fix
+ * rather than polish. Both chrome buttons sit top-RIGHT, which is the same
+ * corner the port column fans into: on an emptied box (220x120) the `success`
+ * port lands 36px above the middle, and its 24px hit target then covers the ✕'s
+ * centre. `.react-flow__handle` carries no `z-index`, so DOM order decided it
+ * and `SourcePorts` renders last — the port won.
+ *
+ * The failure that exposed it is the worst shape available: hovering the ✕ for
+ * the dwell FANS the ports, so the target that steals the click only arrives
+ * once the pointer has been sitting on the button. The hit-test passes, the
+ * button is visibly hovered, and then mousedown starts a connection instead.
+ * `container-membership.spec.ts` caught it as an emptied container that could no
+ * longer be deleted — which is #748's one-way trap, reopened from a new
+ * direction, on a box whose only escape hatch this is. */
+.flow-container-delete,
+.flow-container-configure {
+  z-index: 1;
+}
+
+.flow-container-delete {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  /* A 22px target, not the ~16px the glyph alone would give. The operator may
+     have had to hunt for this box (#785), and the header band is 26px tall and
+     guaranteed child-free — `CONTAINER_HEADER_HEIGHT` is added to the TOP padding
+     only — so the room is already there. Still clear of the bottom-centre point
+     `emptyPointInsideBox` probes. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--type-body);
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.flow-container-delete:hover,
+.flow-container-delete:focus-visible {
+  color: var(--error);
+}
+
+.flow-container-delete:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+/*
+ * U23 (#839) — the container's CONFIGURE button: the box's third opt-in.
+ *
+ * Everything the delete button's note above says about `pointer-events: all`,
+ * `nodrag nopan` and staying out of the bottom-centre probe applies here
+ * verbatim; the two controls share the header band for that reason.
+ *
+ * Placed to the LEFT of the ✕ rather than beside the kind label, so the
+ * destructive control keeps the corner position the operator has learnt and a
+ * mis-aimed click lands on the harmless one. 30px = the ✕'s 22px target plus its
+ * 4px right offset plus a 4px gap, so the two targets do not overlap. The
+ * narrowest real box is one 150px node plus 2 × 20px padding = 190px, which
+ * leaves the kind label (~60px at 12px) clear of both.
+ *
+ * `--muted` at rest, `--accent` on hover/focus and while PRESSED: unlike the ✕,
+ * this control has a state — it is `aria-pressed` while its container is the
+ * panel's subject — and the colour follows that state so the box and the panel
+ * agree about which container is being edited. Never colour alone: the
+ * accessible name is "Configure <kind> <ordinal>", the same string is the
+ * tooltip, and `aria-pressed` carries the state non-visually.
+ */
+.flow-container-configure {
+  position: absolute;
+  top: 2px;
+  right: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--type-body);
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.flow-container-configure:hover,
+.flow-container-configure:focus-visible,
+.flow-container-configure[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.flow-container-configure:focus-visible {
+  outline-offset: var(--focus-ring-inset);
+}
+
+/*
+ * The container the property panel is editing.
+ *
+ * A SOLID border against the box's usual dashed one, plus the accent colour —
+ * two channels, not colour alone, because with two loops on screen this is the
+ * only thing on the canvas that says which rectangle the panel's fields belong
+ * to. Deliberately not React Flow's `.selected` class: a container is never in
+ * RF's selection (`selectable: false`), so this state is the store's alone.
+ */
+.flow-container--selected {
+  border-style: solid;
+  border-color: var(--accent);
+}
+
+/*
+ * A container in the MINIMAP.
+ *
+ * React Flow's minimap draws every node in the lookup as one filled rect, so
+ * without this a container is a large blob in the SAME fill as the activities it
+ * encloses, painted over them (containers come first in the nodes prop, and the
+ * minimap keeps that order). Drawn as an outline instead — the same "region, not
+ * a node" reading the box has on the canvas.
+ *
+ * `fill`/`stroke` here, not `background`: these are SVG `<rect>`s. RF writes both
+ * inline only when a `nodeColor`/`nodeStrokeColor` prop is given — neither is —
+ * so this class rule (0,2,0, beating RF's own `.react-flow__minimap-node`) is
+ * what paints them.
+ */
+.react-flow__minimap-node.minimap-node-container {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+
+/* ── U6a typed edges ─────────────────────────────────────────────────────────
+ *
+ * Each variant class lands on React Flow's edge `<g>` and sets ONE hue,
+ * `--edge-color`, which the rule below feeds into the two variables RF's own
+ * `.react-flow__edge-path` rules read. Setting RF's variables rather than
+ * `stroke` is deliberate: an inline `edge.style.stroke` outranks RF's selected
+ * rule (killing the selection highlight), and a competing class rule on
+ * `.react-flow__edge-path` TIES that rule on specificity (0,3,0), leaving the
+ * winner decided by stylesheet import order. Going through the variables also
+ * NOT true of arrowheads, despite the obvious guess: `MarkerDefinitions` renders
+ * ONCE as a sibling at the top of `.react-flow__edges`, not inside each edge
+ * `<g>`, so a variable set here can never reach it. U6b settled that by giving
+ * the canvas ONE `<marker>` def per condition (`EdgeMarkers`), each keyed to the
+ * same hue as the stroke it caps and pinned equal by `palette.test.ts`.
+ *
+ * The colours are the MVP palette's existing outcome hues, the SAME ones the
+ * run monitor's status pills use (`.run-status-*`/`.node-status-*` below):
+ * success green, failure red, completion blue, skipped grey. One mapping, so
+ * the canvas and the Monitor overlay (U11) cannot come to disagree about what
+ * "success green" means. `--branch` is the one new hue.
+ */
+.react-flow__edge.edge-variant-success {
+  --edge-color: var(--success);
+}
+
+.react-flow__edge.edge-variant-failure {
+  --edge-color: var(--error);
+}
+
+.react-flow__edge.edge-variant-completion {
+  --edge-color: var(--accent);
+}
+
+.react-flow__edge.edge-variant-skipped {
+  --edge-color: var(--muted);
+}
+
+.react-flow__edge.edge-variant-branch {
+  --edge-color: var(--branch);
+}
+
+/* ── U6b arrowheads ──────────────────────────────────────────────────────────
+ *
+ * The marker defs (`EdgeMarkers.tsx`) live OUTSIDE the edge `<g>` — that is a
+ * fact about SVG, and the reason U6a shipped without arrowheads — so a marker
+ * cannot inherit `--edge-color` from the edge that references it. Each one
+ * therefore declares the SAME palette var its stroke rule above declares, and
+ * `palette.test.ts` pins the two lists equal so an added or re-hued condition
+ * cannot end up with a mismatched arrowhead. (Verified in the browser rather than
+ * assumed: `#edge-arrow-success path` computes `fill: rgb(88, 214, 141)`, the
+ * same value the edge stroke computes.)
+ *
+ * `fill: context-stroke` would have removed the duplication outright (it takes
+ * the referencing element's stroke), and was rejected for ONE reason: it cannot
+ * be verified. `getComputedStyle(...).fill` returns the literal
+ * `context-stroke`, so the browser gate could only ever confirm the declaration
+ * applied, never that the arrow paints the hue — whereas a `var()` resolves to a
+ * concrete `rgb(...)` that a Playwright spec can assert.
+ */
+/* ── #992 — the edge label is REVEALED, not permanent ────────────────────────
+ *
+ * U19's palette stands and is doing the work: green/red/blue/grey-dashed/neutral
+ * already say which outcome an edge routes. The always-on word beside every line
+ * said it a second time, and on a four-node graph the labels crowd the canvas and
+ * overlap the boxes. So the text is hidden by default and revealed on demand —
+ * hover, selection, or keyboard focus.
+ *
+ * NOTHING IS LOST TO ASSISTIVE TECH, and that is structural rather than careful:
+ * React Flow renders an edge as `role="img"`/`"group"`, under which the SVG
+ * `<text>` is not exposed at all — so the routing key has ALWAYS been carried by
+ * `edgeAriaLabel` (`toFlowEdge`'s `ariaLabel`), which spells `on <outcome>` and
+ * is untouched here. Hiding the visual label removes a duplicate, not the fact.
+ *
+ * Opacity rather than `display`/`visibility`: the label keeps its layout box, so
+ * revealing it cannot reflow the edge path underneath the pointer that is
+ * reaching for it. */
+.react-flow__edge .react-flow__edge-textwrapper {
+  opacity: 0;
+  transition: opacity 80ms ease-in;
+}
+
+.react-flow__edge:hover .react-flow__edge-textwrapper,
+.react-flow__edge.selected .react-flow__edge-textwrapper,
+.react-flow__edge:focus .react-flow__edge-textwrapper,
+.react-flow__edge:focus-visible .react-flow__edge-textwrapper {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge .react-flow__edge-textwrapper {
+    transition: none;
+  }
+}
+
+/* #1594 OR40 S6n — the label's type on the ramp. React Flow's own sheet draws
+   it at 10px; two classes outrank its one whichever sheet loads last. */
+.react-flow__edge .react-flow__edge-text {
+  font: var(--type-caption);
+}
+
+.edge-marker-defs {
+  /* Zero-size and absolute, NOT `display: none`: a marker inside a
+     `display: none` svg is not guaranteed to resolve when referenced. */
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.edge-marker-defs marker path {
+  fill: var(--edge-color, var(--colorNeutralStroke1));
+}
+
+#edge-arrow-success {
+  --edge-color: var(--success);
+}
+
+#edge-arrow-failure {
+  --edge-color: var(--error);
+}
+
+#edge-arrow-completion {
+  --edge-color: var(--accent);
+}
+
+#edge-arrow-skipped {
+  --edge-color: var(--muted);
+}
+
+#edge-arrow-branch {
+  --edge-color: var(--branch);
+}
+
+/*
+ * Connect-time feedback (U6b). React Flow puts `connectingto` on the handle
+ * under the pointer during a drag and adds `valid` only when the connection
+ * would be accepted — `isValidConnection` is what decides that — so the two
+ * states are distinguishable here without any extra plumbing.
+ *
+ * Colour is NOT the only channel: an invalid handle also loses its grow, and the
+ * refusal panel below names the reason in words.
+ */
+.react-flow__handle.connectingto {
+  transform: scale(1.6);
+}
+
+.react-flow__handle.connectingto.valid {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.react-flow__handle.connectingto:not(.valid) {
+  background: var(--error);
+  border-color: var(--error);
+  transform: none;
+}
+
+/* #1413 OR22 — the empty canvas's guide and starter templates (`FlowCanvas`'s
+   `EmptyCanvasGuide`). Absolute over the pane, so it never shifts the layout,
+   and `pointer-events: none` everywhere but the buttons, so a palette drop, a
+   pane click or a marquee lands on the pane as it would on a bare canvas. The
+   z-index sits just under React Flow's own panels (5) and above the pane. */
+.canvas-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  pointer-events: none;
+}
+
+.canvas-empty__card {
+  max-width: 34rem;
+  padding: var(--space-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--panel-2);
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.canvas-empty__lead {
+  margin: 0 0 var(--space-2);
+}
+
+.canvas-empty__lead strong {
+  color: var(--text);
+}
+
+.canvas-empty__templates {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The title over its caption, each on its own line height: no gap between. */
+.canvas-empty__template {
+  display: grid;
+  gap: 0;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.canvas-empty__title {
+  font-weight: var(--weight-strong);
+}
+
+.canvas-empty__description {
+  color: var(--muted);
+  font: var(--type-caption);
+}
+
+/*
+ * #788 — the implicit-routing advisory. Shares one panel surface with
+ * `.canvas-refusal` (this rule), and the refusal's own rule below diverges only
+ * in TONE (and lays out its buttons): a
+ * refusal answers a gesture the operator just made and takes `--error`, while
+ * this is a standing description of a graph that is not wrong, only easy to
+ * misread — so it takes the neutral border and muted text.
+ *
+ * `pointer-events: none` is load-bearing for exactly the reason spelled out
+ * under `.canvas-refusal` below: U5's drop guard treats ANY `.react-flow__panel`
+ * as canvas chrome that must not accept a toolbox drop, so an opaque strip
+ * across the top of the canvas would silently swallow a dropped activity. Worse
+ * here than there, because this panel is up precisely when the operator has just
+ * removed the routing and is about to re-author it. Nothing opts back in — unlike
+ * the refusal, this carries no control.
+ */
+.canvas-advisory,
+.canvas-refusal {
+  pointer-events: none;
+  max-width: 46rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--panel-2);
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.canvas-advisory strong {
+  /* The sequence itself is the payload — the surrounding sentence is framing. */
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+/* The refused-connection message. Sits in an RF `Panel`, so it is already
+   positioned; this only styles the surface. `max-width` keeps a long reason
+   (which names both endpoints) from spanning a wide canvas.
+ *
+ * `pointer-events: none` is load-bearing, not polish. RF's `Panel` carries the
+ * `react-flow__panel` class, and U5's drop guard treats ANY
+ * `.react-flow__panel` as canvas chrome that must not accept a toolbox drop —
+ * so while a refusal is up, the strip across the bottom of the canvas would
+ * silently swallow a dropped activity. That is a second "the gesture quietly did
+ * nothing" surface inside the feature built to remove the first. Made
+ * transparent to hit-testing instead, with the dismiss button opted back in. */
+.canvas-refusal {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-color: var(--error);
+  color: var(--text);
+}
+
+.canvas-refusal button {
+  /* Opted back into hit-testing — see the `pointer-events: none` above. Never
+     shrunk or wrapped beside a long reason (it names both endpoints), so each
+     stays one `--control-h` line. The look is the shared control layer's: the
+     back-edge offer is a secondary button, the dismiss an `.icon-button`. */
+  pointer-events: auto;
+  flex: none;
+  white-space: nowrap;
+}
+
+/*
+ * A SELECTED edge keeps its variant hue, and says "selected" by getting
+ * heavier instead.
+ *
+ * Browser-verified during U6a, and it is the reason this rule exists: RF's
+ * `.react-flow__edge.selected .react-flow__edge-path` reads
+ * `--xy-edge-stroke-selected`, so out of the box a selected edge is repainted
+ * one brand blue whatever its condition. That masks the colour for the entire
+ * time it can be edited — the picker lives in the property panel, which only
+ * opens for a SELECTED edge — so the operator would pick `failure` and watch
+ * nothing change until they clicked away. Both slots therefore take the variant
+ * hue and the WIDTH carries selection, which is a channel RF leaves free.
+ *
+ * The fallbacks keep an untyped edge (any RF-internal edge with no variant
+ * class) on React Flow's own defaults rather than blanking its stroke.
+ */
+/*
+ * NOTE: this SHADOWS the two edge slots `theme/xyThemeBridge.css` declares on
+ * `.app-fluent-root` — custom properties resolve by proximity, and this rule is
+ * on a descendant. That is deliberate (an edge's colour is its CONDITION now,
+ * not one neutral stroke), and the fallbacks are the bridge's own token values
+ * rather than React Flow's `--xy-*-default`: an edge that somehow reached the
+ * canvas WITHOUT a variant class must land on the Fluent neutral, not on RF's
+ * hardcoded `#b1b1b7`, which is the light-default-leaking-into-dark failure the
+ * bridge exists to kill. Unreachable today (`FlowCanvas` classes every edge),
+ * which is exactly why the fallback has to be right rather than observed.
+ */
+.react-flow__edge {
+  --xy-edge-stroke: var(--edge-color, var(--colorNeutralStroke1));
+  --xy-edge-stroke-selected: var(--edge-color, var(--colorBrandStroke1));
+  /* Edges are hairlines at any zoom-out; 1.5 keeps the hue readable without
+     making the graph heavy. */
+  --xy-edge-stroke-width: 1.5;
+}
+
+/*
+ * Selection AND keyboard focus both widen the stroke.
+ *
+ * `:focus-visible` is NOT redundant with `.selected`: React Flow's own
+ * stylesheet sets `outline: none` on a focused edge and indicates focus SOLELY
+ * by repainting the path with `--xy-edge-stroke-selected`. Once that slot
+ * carries the variant hue (above), a tabbed-to edge would be pixel-identical to
+ * a resting one — no outline, no colour change, no width change — i.e. no focus
+ * affordance at all, against a cross-cutting criterion that names visible focus
+ * rings. `edgesFocusable` defaults to true, so every edge is tab-reachable and
+ * this is reachable, not theoretical.
+ *
+ * Focus and selection look the same here, which is honest: they cannot be
+ * confused, because selecting an edge is what opens the property panel beside
+ * it. (Focus does not currently select — #737.)
+ */
+.react-flow__edge.selected,
+.react-flow__edge:focus-visible {
+  --xy-edge-stroke-width: 3;
+}
+
+/* A skip is the one condition that fires because the activity never RAN, so it
+   gets a second, non-colour channel. `stroke-dasharray` is a property RF sets
+   on no edge rule of its own (only `.animated`, which the canvas never uses),
+   so there is no cascade contest here either. */
+.react-flow__edge.edge-variant-skipped .react-flow__edge-path {
+  stroke-dasharray: 6 4;
+}
+
+.flow-node-sub {
+  color: var(--muted);
+}
+
+.badge-list {
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--error);
+  border-radius: var(--radius-surface);
+  font-size: var(--type-body-size);
+}
+
+/* #1669 — the warnings' list, under the errors' when both show. */
+.badge-list--warning {
+  border-left-color: var(--warning);
+}
+
+.badge-list + .badge-list {
+  margin-top: var(--space-2);
+}
+
+.badge-list ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  color: var(--muted);
+}

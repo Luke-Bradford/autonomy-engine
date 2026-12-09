@@ -26,6 +26,7 @@ describe('delete config (#1600 OR41 C9a)', () => {
       // C9c — §4.1's session log default: warnings, to the run log.
       logLevel: 'warning',
       logTo: 'run',
+      logMode: 'reliable',
     });
   });
 
@@ -88,9 +89,13 @@ describe('delete config (#1600 OR41 C9a)', () => {
     expect(activityNodeErrors(literal)).toHaveLength(1);
   });
 
-  it('is a non-idempotent fs activity whose outputs keep file_delete’s path', () => {
+  it('is a non-idempotent fs, s3 and azure_blob activity whose outputs keep file_delete’s path', () => {
     const entry = getActivity(DELETE_ACTIVITY_TYPE)!;
-    expect(entry).toMatchObject({ idempotent: false, connectionKinds: ['fs'] });
+    // #1404 OR13 S3b — `s3` joins `fs`; S4c — `azure_blob` joins them.
+    expect(entry).toMatchObject({
+      idempotent: false,
+      connectionKinds: ['fs', 's3', 'azure_blob'],
+    });
     expect(entry.outputs.map((o) => [o.name, o.type])).toEqual([
       ['path', 'string'],
       ['filesDeleted', 'number'],
@@ -121,5 +126,16 @@ describe('delete config (#1600 OR41 C9a)', () => {
       'logFolder: only read when the session log is written to a folder',
     ]);
     expect(issuesOf({ path: '/in', logLevel: 'everything' })).toHaveLength(1);
+  });
+
+  it('has a Log mode, Reliable by default, that only a folder log reads (#1753)', () => {
+    expect(deleteConfigSchema.parse({ path: '/in' }).logMode).toBe('reliable');
+    expect(
+      issuesOf({ path: '/in', logTo: 'folder', logFolder: '/logs', logMode: 'bestEffort' }),
+    ).toEqual([]);
+    expect(issuesOf({ path: '/in', logMode: 'bestEffort' })).toEqual([
+      'logMode: only read when the session log is written to a folder',
+    ]);
+    expect(issuesOf({ path: '/in', logMode: 'sometimes' })).toHaveLength(1);
   });
 });

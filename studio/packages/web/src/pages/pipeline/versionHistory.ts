@@ -17,7 +17,11 @@
  * covered by an e2e and everything decidable is decided out here, where a unit
  * test can reach it.
  */
-import type { ActivePipelineVersion, PipelineVersion } from '@autonomy-studio/shared';
+import type {
+  ActivePipelineVersion,
+  PipelineVersion,
+  PipelineVersionHistoryItem,
+} from '@autonomy-studio/shared';
 import { ApiError } from '../../api/client';
 import { latestVersion, type PipelineVersionWrite } from '../../api/pipelines';
 import { toVersionBody } from './canvasDoc';
@@ -34,11 +38,11 @@ import type { Selection } from './canvasStore';
  * still true and keeping it is never stale. Ordered by version number, the order
  * every list here is read in.
  */
-export function mergeVersionLists(
-  current: readonly PipelineVersion[],
-  fresh: readonly PipelineVersion[],
-): PipelineVersion[] {
-  const byId = new Map<string, PipelineVersion>();
+export function mergeVersionLists<T extends { id: string; version: number }>(
+  current: readonly T[],
+  fresh: readonly T[],
+): T[] {
+  const byId = new Map<string, T>();
   for (const v of current) byId.set(v.id, v);
   for (const v of fresh) byId.set(v.id, v);
   return [...byId.values()].sort((a, b) => a.version - b.version);
@@ -57,11 +61,32 @@ export function mergeVersionLists(
  * ever appended past an unseen version would make the next read ask for more,
  * never less.
  */
-export function contiguousVersionCeiling(list: readonly PipelineVersion[]): number {
+export function contiguousVersionCeiling(list: readonly { version: number }[]): number {
   const held = new Set(list.map((v) => v.version));
   let n = 0;
   while (held.has(n + 1)) n += 1;
   return n;
+}
+
+/**
+ * #1410 OR19 — a doc this page holds (one it saved, restored or loaded) as the
+ * version list's row for it, so the list can take it without a re-read.
+ */
+export function versionSummaryOf(v: PipelineVersion): PipelineVersionHistoryItem {
+  return {
+    id: v.id,
+    resourceId: v.resourceId,
+    pipelineId: v.pipelineId,
+    version: v.version,
+    params: v.params,
+    createdAt: v.createdAt,
+    authorId: v.authorId,
+    changeNote: v.changeNote,
+    nodeCount: v.nodes.length,
+    edgeCount: v.edges.length,
+    containerCount: v.containers.length,
+    outputCount: v.outputs.length,
+  };
 }
 
 /** One row of the history list — a version summarised, never its whole doc. */
@@ -74,6 +99,8 @@ export interface VersionEntry {
   containerCount: number;
   paramCount: number;
   outputCount: number;
+  authorId: string | null;
+  changeNote: string | null;
   /** The newest version — what the canvas opens, and what a run binds to. */
   isHead: boolean;
   /** The version the canvas is currently based on (`canvasStore.loaded`). */
@@ -127,7 +154,7 @@ export type ActiveVersionLabel = number | 'unnamed' | null | undefined;
  */
 export function activeVersionLabel(
   active: ActiveVersionState,
-  versions: PipelineVersion[],
+  versions: readonly Pick<PipelineVersion, 'id' | 'version'>[],
 ): ActiveVersionLabel {
   if (active === undefined) return undefined;
   if (active === null) return null;
@@ -151,7 +178,7 @@ export function activePhrase(activeVersion: number | 'unnamed'): string {
  */
 export function initialPreview(
   requested: number | undefined,
-  versions: readonly PipelineVersion[],
+  versions: readonly { version: number }[],
 ): number | null {
   if (requested === undefined) return null;
   const latest = latestVersion(versions);
@@ -209,7 +236,7 @@ export function selectionIn(
  * same millisecond would order arbitrarily under it.
  */
 export function historyEntries(
-  versions: PipelineVersion[],
+  versions: readonly PipelineVersionHistoryItem[],
   currentVersion: number | null,
   /**
    * The active published version's id, `null` for never-published, `undefined`
@@ -231,11 +258,13 @@ export function historyEntries(
       id: v.id,
       version: v.version,
       createdAt: v.createdAt,
-      nodeCount: v.nodes.length,
-      edgeCount: v.edges.length,
-      containerCount: v.containers.length,
+      nodeCount: v.nodeCount,
+      edgeCount: v.edgeCount,
+      containerCount: v.containerCount,
       paramCount: v.params.length,
-      outputCount: v.outputs.length,
+      outputCount: v.outputCount,
+      authorId: v.authorId,
+      changeNote: v.changeNote,
       isHead: v.version === head,
       isCurrent: currentVersion !== null && v.version === currentVersion,
       // By ID, never by version number: the pointer the server projects is a

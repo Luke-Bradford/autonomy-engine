@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { type ConnectionPublic } from '@autonomy-studio/shared';
 import { messageOf } from '../api/client';
 import { deleteConnection, listConnectionDependents, listConnections } from '../api/connections';
+import { getIntegrationChoices } from '../api/integrations';
 import { listDatasets } from '../api/datasets';
 import { downloadTextFile, exportFileName } from '../api/download';
 import { exportConnection } from '../api/portability';
@@ -18,6 +19,7 @@ import { deleteConfirmNodeClause, nodeCheckOf } from './connections/dependentNod
 import { ImportPanel } from './ImportPanel';
 import { LostSaveAlert } from '../lib/form/FormErrors';
 import { useDrawerForm } from '../lib/form/useDrawerForm';
+import { useQuickAction } from '../lib/quickAction';
 import { ConnectionKindName } from '../lib/KindName';
 import { ConnectionKindDrawer } from '../lib/ConnectionKindGallery';
 import { useConfirm } from '../lib/confirm/useConfirm';
@@ -35,6 +37,30 @@ import { PageHeader } from '../lib/PageHeader';
 import { pageHelpId } from '../lib/pageHelpId';
 import { FORM_SECTION_HINTS } from '../lib/form/sectionHints';
 import { OneLine } from '../lib/OneLine';
+import { Skeleton } from '../lib/Skeleton';
+
+/** #1418 OR25 — why a kind the workspace turned off is greyed in the gallery. */
+const TURNED_OFF_IN_INTEGRATIONS = 'Turned off in Integrations';
+
+/**
+ * #1418 OR25 — the connection kinds this workspace turned off (Settings ›
+ * Integrations). A failed read is not this page's error: every kind stays on.
+ */
+function useTurnedOffConnectionKinds(): readonly string[] {
+  const [kinds, setKinds] = useState<readonly string[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    getIntegrationChoices(controller.signal).then(
+      (choices) => {
+        if (!controller.signal.aborted) setKinds(choices.disabled.connection_kinds ?? []);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, []);
+  return kinds;
+}
+
 /**
  * Connections page: the first MVP-bar step ("Add a Connection"). Full CRUD
  * over `/api/connections`. Secrets are write-only end to end — the list never
@@ -46,6 +72,8 @@ export function ConnectionsPage() {
   const [connections, setConnections] = useState<ConnectionPublic[] | null>(null);
   // #1470 — a removed row hands focus to its neighbour's ⋯, else to this.
   const createRef = useRef<HTMLButtonElement>(null);
+  // #1399 OR8 — Home's "New connection" lands here with `?do=new`.
+  useQuickAction({ new: createRef });
   const { restoreFocus: removalFocus, removing: removingRow } = useFocusAfterRemoval(
     connections,
     createRef,
@@ -70,6 +98,7 @@ export function ConnectionsPage() {
    * form (through the guard, via `openFrom`).
    */
   const [choosingKind, setChoosingKind] = useState(false);
+  const turnedOffKinds = useTurnedOffConnectionKinds();
   // Each press of New is a fresh gallery (empty search, focus in it), even
   // when one is already open.
   const [gallerySeq, setGallerySeq] = useState(0);
@@ -320,7 +349,9 @@ export function ConnectionsPage() {
       {guard.routeHold}
       <div className={drawerOpen ? 'drawer-layout-open' : undefined}>
         <div>
-          {connections === null && !loadError && <p>Loading connections…</p>}
+          {connections === null && !loadError && (
+            <Skeleton label="Loading connections…" shape="table" />
+          )}
 
           {connections !== null && connections.length === 0 && (
             <p>No connections yet. Add one to give your pipelines something to run against.</p>
@@ -383,6 +414,9 @@ export function ConnectionsPage() {
         {choosingKind && form === null && (
           <ConnectionKindDrawer
             key={gallerySeq}
+            disabledReason={(kind) =>
+              turnedOffKinds.includes(kind) ? TURNED_OFF_IN_INTEGRATIONS : undefined
+            }
             returnFocusTo={openerRef}
             onClose={() => setChoosingKind(false)}
             onPick={(kind) => {

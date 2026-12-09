@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
+import { Status } from '../../shell/announcer';
 import { Link } from 'react-router';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { newestFirst, type TransientNotice } from './noticeOrder';
+import { newestFirst, stampOf, type TransientNotice } from './noticeOrder';
 
 /** A standing fact about the pipeline that carries the act resolving it. */
 export interface StandingNotice {
@@ -11,7 +12,7 @@ export interface StandingNotice {
 }
 
 function textsOf(notices: readonly TransientNotice[]): Record<string, string | null> {
-  return Object.fromEntries(notices.map((n) => [n.key, n.text]));
+  return Object.fromEntries(notices.map((n) => [n.key, stampOf(n)]));
 }
 
 /**
@@ -54,7 +55,7 @@ export function EditorStatusStrip({
     texts: textsOf(transient),
   }));
   const texts = textsOf(transient);
-  const moved = transient.some((n) => n.text !== seen.texts[n.key]);
+  const moved = transient.some((n) => stampOf(n) !== seen.texts[n.key]);
   const order = moved ? newestFirst(seen.order, seen.texts, transient) : seen.order;
   if (moved) setSeen({ order, texts });
 
@@ -69,19 +70,31 @@ export function EditorStatusStrip({
     if (e.key === 'Escape') setOpen(false);
   };
 
-  const message = (n: TransientNotice & { text: string }) => (
-    <p key={n.key} className="notice" role={n.role} title={n.text}>
-      {/* #1475 — the text truncates, the link does not: in the toolbar row the
+  const message = (n: TransientNotice & { text: string }) => {
+    const body = (
+      <>
+        {/* #1475 — the text truncates, the link does not: in the toolbar row the
           line is narrow, and an ellipsis over "Open run" would hide the act. */}
-      <span className="editor-status-strip__text">{n.text}</span>
-      {n.link && (
-        <>
-          {' '}
-          <Link to={n.link.to}>{n.link.label}</Link>
-        </>
-      )}
-    </p>
-  );
+        <span className="editor-status-strip__text">{n.text}</span>
+        {n.link && (
+          <>
+            {' '}
+            <Link to={n.link.to}>{n.link.label}</Link>
+          </>
+        )}
+      </>
+    );
+    // #1249 — a `status` notice announces through the shell's one region.
+    return n.role === 'status' ? (
+      <Status key={n.key} className="notice" title={n.text}>
+        {body}
+      </Status>
+    ) : (
+      <p key={n.key} className="notice" title={n.text}>
+        {body}
+      </p>
+    );
+  };
 
   return (
     <div className="editor-status-strip" data-testid="editor-status-strip">

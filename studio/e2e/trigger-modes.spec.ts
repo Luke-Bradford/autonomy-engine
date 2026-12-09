@@ -4,6 +4,7 @@ import { seedTrigger } from './support/seedDoc';
 import { fluentRootReady } from './support/theme';
 import { triggerForm } from './support/panels';
 import { chooseRowAction } from './support/rowMenu';
+import { listAllTriggers } from './support/triggers';
 
 /**
  * #854 — the trigger modes that were selectable but not configurable.
@@ -33,9 +34,7 @@ async function openTriggers(page: Page): Promise<string[]> {
 
 /** Read a trigger back from the API by name — what was actually PERSISTED. */
 async function storedTrigger(page: Page, name: string) {
-  const res = await page.request.get('/api/triggers');
-  expect(res.status()).toBe(200);
-  const list = (await res.json()) as Array<Record<string, unknown> & { name: string }>;
+  const list = await listAllTriggers<Record<string, unknown> & { name: string }>(page);
   const found = list.find((t) => t.name === name);
   expect(found, `no trigger named ${name}`).toBeDefined();
   return found!;
@@ -229,14 +228,18 @@ test.describe('#854 tumbling mode', () => {
   });
 });
 
-test.describe('#854 continuous mode', () => {
-  test('says plainly that nothing dispatches a continuous trigger', async ({ page }) => {
+test.describe('#1408 continuous mode', () => {
+  // Nothing dispatches a continuous trigger, so a new one cannot pick it. The
+  // API refuses to create one too, which is why no existing row is seeded here;
+  // storageEventForm.test.ts covers a stored continuous row keeping its mode.
+  test('offers no Continuous mode on a new trigger', async ({ page }) => {
     const problems = await openTriggers(page);
 
     await page.getByRole('button', { name: /New trigger/i }).click();
     const form = triggerForm(page);
-    await form.getByLabel(/^Mode/).selectOption('continuous');
-    await expect(form.getByText(/not dispatched yet/i)).toBeVisible();
+    const mode = form.getByLabel(/^Mode/);
+    await expect(mode.locator('option[value="schedule"]')).toHaveCount(1);
+    await expect(mode.locator('option[value="continuous"]')).toHaveCount(0);
 
     await expectQuiet(page, problems);
   });

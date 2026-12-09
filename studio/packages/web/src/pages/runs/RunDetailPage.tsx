@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Status } from '../../shell/announcer';
 import { computeRunUsage, TERMINAL_RUN_ROW_STATUS } from '@autonomy-studio/shared';
 import type { PipelineVersion, RerunKind, Run, RunStatus } from '@autonomy-studio/shared';
 import { useNavigate } from 'react-router';
@@ -88,6 +89,7 @@ import { useDisplayTimeZone } from '../../lib/useDisplayTimeZone';
 import { formatTimeOfDay, zoneLabel } from '../../lib/displayTime';
 import { OneLine } from '../../lib/OneLine';
 import { RunStatusPill } from './RunStatusPill';
+import { Skeleton } from '../../lib/Skeleton';
 
 /* The local `message(err)` this file used to declare was one of the twenty-odd
    inline copies `messageOf` was named to replace; `api/client.ts` asks each to
@@ -343,6 +345,15 @@ export function RunDetailPage({ runId }: { runId: string }) {
        longer resolves has always depended on. */
     () => (overlay.ready ? reconcileNodeActivity(folded, overlay.state) : folded),
     [folded, overlay],
+  );
+  const warningCounts = useMemo(
+    () =>
+      new Map(
+        nodes
+          .filter((node) => node.warningCount > 0)
+          .map((node) => [node.nodeId, node.warningCount]),
+      ),
+    [nodes],
   );
   const lifecycle = useMemo(() => deriveRunLifecycle(stream.events), [stream.events]);
   /* U27 (#930) — what the whole run spent. Folded INDEPENDENTLY of `folded`
@@ -709,17 +720,20 @@ export function RunDetailPage({ runId }: { runId: string }) {
      run views below). */
   const graphView =
     detailTab !== 'graph' ? null : doc === null ? (
-      <p>
-        {loadError === null
-          ? 'Loading the pipeline graph…'
-          : 'The pipeline graph is unavailable, so there is no node overlay. The event feed is unaffected.'}
-      </p>
+      loadError === null ? (
+        <Skeleton label="Loading the pipeline graph…" shape="canvas" />
+      ) : (
+        <p>
+          The pipeline graph is unavailable, so there is no node overlay. The event feed is
+          unaffected.
+        </p>
+      )
     ) : (
       /* #698 — React Flow loads on demand, so the run metadata, activity
          runs and event feed paint without waiting on it. The boundary is HERE
          rather than at the route for that reason: all of that is useful
          without the graph. */
-      <Suspense fallback={<p className="page-hint">Loading the graph…</p>}>
+      <Suspense fallback={<Skeleton label="Loading the graph…" shape="canvas" />}>
         <RunGraph
           doc={doc}
           overlay={overlay}
@@ -752,9 +766,9 @@ export function RunDetailPage({ runId }: { runId: string }) {
             ) : (
               <RunStatusPill status={status} waitingReason={waitingReason} />
             )}{' '}
-            <span className={`stream-phase stream-phase-${stream.phase}`} role="status">
+            <Status as="span" className={`stream-phase stream-phase-${stream.phase}`}>
               {phaseLabel(stream.phase)}
-            </span>
+            </Status>
           </>
         }
         endedAt={endedAt}
@@ -932,6 +946,8 @@ export function RunDetailPage({ runId }: { runId: string }) {
         rows={activityRuns.rows}
         groups={activityRuns.groups}
         basis={activityRuns.basis}
+        truncated={activityRuns.truncated}
+        onLoadIteration={activityRuns.loadIteration}
         error={activityRuns.error}
         runStatus={status}
         nameOf={nameOf}
@@ -946,6 +962,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
           openDrawer(key, opener);
         }}
         latestOutputs={latestOutputs}
+        warningCounts={warningCounts}
       />
 
       {/* The run's inputs and its downward rerun lineage (RS6): facts about the

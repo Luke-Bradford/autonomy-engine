@@ -79,9 +79,26 @@ export const DEFAULT_POSTGRES_CONNECT_TIMEOUT_MS = 10_000;
  * each — no cap at all on either side. */
 export const DEFAULT_POSTGRES_STATEMENT_TIMEOUT_MS = 30_000;
 
+/** #1406 OR15 S4a — MySQL's default port, applied when `config.port` is absent. */
+export const DEFAULT_MYSQL_PORT = 3306;
+/** Applied when a `mysql` connection's `connectTimeoutMs` is absent. */
+export const DEFAULT_MYSQL_CONNECT_TIMEOUT_MS = 10_000;
+/** Applied when a `mysql` connection's `statementTimeoutMs` is absent: the
+ * client-side cap on one statement. `mysql2` sets none by default. */
+export const DEFAULT_MYSQL_STATEMENT_TIMEOUT_MS = 30_000;
+
 /** #1404 — applied when an `s3` connection's `timeoutMs` is absent: the wait
  * for a response's HEADERS. A body streams for as long as it has bytes. */
 export const DEFAULT_S3_TIMEOUT_MS = 30_000;
+
+/** #1404 S4 — the same wait, for an `azure_blob` connection. */
+export const DEFAULT_AZURE_BLOB_TIMEOUT_MS = 30_000;
+
+/** #1404 S5 — the same wait, for a `gcs` connection. */
+export const DEFAULT_GCS_TIMEOUT_MS = 30_000;
+
+/** #1404 S4f — where an `azure_blob` service principal signs in, absent `authorityHost`. */
+export const DEFAULT_AZURE_AUTHORITY_HOST = 'https://login.microsoftonline.com';
 
 /**
  * Default wall-clock bound so a hung agent never permanently holds a
@@ -354,6 +371,77 @@ export const postgresConnectionConfigSchema = z.object({
 });
 
 /**
+ * #1406 OR15 S4a — the Connection-level (non-secret) config for a `mysql`
+ * STORE connection. The password is the connection secret, as `postgres`'s is.
+ *
+ * The field names are `postgres`'s on purpose: the connections form carries
+ * same-named fields across a kind change, and host, database, user, TLS mode,
+ * and the two timeouts are the same questions for either server. `sslmode` takes the same three values, which MySQL calls
+ * DISABLED, REQUIRED and VERIFY_IDENTITY.
+ *
+ * Every identity field is required. `mysql2` does not read the environment the
+ * way `pg` does, but a connection that names no host would still go to
+ * `localhost`, which the operator never chose.
+ */
+export const mysqlConnectionConfigSchema = z.object({
+  host: presented(singleLine(z.string()).min(1, 'a mysql connection needs a host'), {
+    title: 'Host',
+  }),
+  port: presented(z.number().int().min(1).max(65535).optional(), {
+    title: 'Port',
+    description: defaultNote(DEFAULT_MYSQL_PORT),
+  }),
+  database: presented(singleLine(z.string()).min(1, 'a mysql connection needs a database'), {
+    title: 'Database',
+  }),
+  user: presented(singleLine(z.string()).min(1, 'a mysql connection needs a user'), {
+    title: 'User',
+  }),
+  sslmode: presented(PostgresSslModeSchema, {
+    title: 'TLS mode',
+    description: 'Disable sends in plaintext; Verify full checks the certificate and host name.',
+    options: optionTitles(PostgresSslModeSchema, {
+      disable: 'Disable',
+      require: 'Require',
+      'verify-full': 'Verify full',
+    }),
+  }),
+  connectTimeoutMs: presented(timeoutMsSchema(), {
+    title: 'Connect timeout',
+    unit: 'ms',
+    description: defaultNote(DEFAULT_MYSQL_CONNECT_TIMEOUT_MS, 'ms'),
+  }),
+  statementTimeoutMs: presented(timeoutMsSchema(), {
+    title: 'Statement timeout',
+    unit: 'ms',
+    description: defaultNote(DEFAULT_MYSQL_STATEMENT_TIMEOUT_MS, 'ms'),
+  }),
+  /** #1406 OR15 S4c — whether this store may be a copy SINK. Absent = read-only. */
+  writable: presented(z.boolean().optional(), {
+    title: 'Allow writes',
+    description: 'Lets a Copy write rows into its tables. Unticked, it only reads.',
+  }),
+});
+
+/**
+ * #1404 — a remote store's folder prefix: its ROOT, refused when it could climb
+ * out of itself. `s3` and `azure_blob` share it, and the server re-checks every
+ * joined key (`connectors/object-key.ts`).
+ */
+const objectPrefixSchema = () =>
+  singleLine(z.string())
+    .refine((p) => !p.startsWith('/'), 'prefix must not start with /')
+    .refine((p) => !p.includes('\\'), 'prefix must not contain a backslash')
+    .refine((p) => !p.split('/').includes('..'), 'prefix must not contain ..')
+    .optional();
+
+/** #1404 — an endpoint override: an http(s) URL with no query or fragment. */
+const endpointUrlSchema = () =>
+  singleLine(z.string())
+    .regex(/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i, 'endpoint must be an http:// or https:// URL')
+    .optional();
+
+/**
  * #1404 OR13 S1 — the Connection-level (non-secret) config for an `s3` store.
  * The SECRET access key is the connection's secret (`secretRef`), never here.
  *
@@ -375,27 +463,15 @@ export const s3ConnectionConfigSchema = z.object({
   bucket: presented(singleLine(z.string()).min(1, 'an s3 connection needs a bucket'), {
     title: 'Bucket',
   }),
-  prefix: presented(
-    singleLine(z.string())
-      .refine((p) => !p.startsWith('/'), 'prefix must not start with /')
-      .refine((p) => !p.includes('\\'), 'prefix must not contain a backslash')
-      .refine((p) => !p.split('/').includes('..'), 'prefix must not contain ..')
-      .optional(),
-    {
-      title: 'Folder prefix',
-      description:
-        'Every path is read under this prefix, for example team-a/. Empty means the whole bucket.',
-    },
-  ),
-  endpoint: presented(
-    singleLine(z.string())
-      .regex(/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i, 'endpoint must be an http:// or https:// URL')
-      .optional(),
-    {
-      title: 'Endpoint',
-      description: 'Only for an S3-compatible store such as MinIO. Empty means AWS.',
-    },
-  ),
+  prefix: presented(objectPrefixSchema(), {
+    title: 'Folder prefix',
+    description:
+      'Every path is read under this prefix, for example team-a/. Empty means the whole bucket.',
+  }),
+  endpoint: presented(endpointUrlSchema(), {
+    title: 'Endpoint',
+    description: 'Only for an S3-compatible store such as MinIO. Empty means AWS.',
+  }),
   forcePathStyle: presented(z.boolean().optional(), {
     title: 'Path-style addresses',
     description: 'Defaults to on with an endpoint and off for AWS.',
@@ -404,16 +480,167 @@ export const s3ConnectionConfigSchema = z.object({
     title: 'Access key ID',
     description: 'The secret access key is the connection secret.',
   }),
-  /** Whether a later slice's writers may write here. Absent = read-only. */
+  /** Whether a Copy may write objects here (S3a). Absent = read-only. */
   writable: presented(z.boolean().optional(), {
     title: 'Allow writes',
-    description: 'Not used yet: an s3 connection only reads.',
+    description: 'Lets a Copy write files here. Unticked, it only reads.',
   }),
   /** The wait for each response's headers. */
   timeoutMs: presented(timeoutMsSchema(), {
     title: 'Timeout',
     unit: 'ms',
     description: defaultNote(DEFAULT_S3_TIMEOUT_MS, 'ms'),
+  }),
+});
+
+/**
+ * #1404 S4 — how an `azure_blob` connection's secret signs its requests. S4f:
+ * `service_principal` signs in to Microsoft Entra ID with a client secret.
+ */
+export const AzureBlobAuthSchema = z.enum(['shared_key', 'sas', 'service_principal']);
+export type AzureBlobAuth = z.infer<typeof AzureBlobAuthSchema>;
+
+/**
+ * #1404 OR13 S4 — the Connection-level (non-secret) config for an `azure_blob`
+ * store: one container in one storage account. The SECRET is the account key
+ * (`auth: 'shared_key'`, the default), a SAS token (`auth: 'sas'`), or a
+ * service principal's client secret (`auth: 'service_principal'`, S4f, which
+ * also needs `tenantId` and `clientId`), never here.
+ *
+ * `prefix` is this store's ROOT, as it is for `s3`. An ADLS Gen2 account is
+ * read through the same Blob endpoint, where its directories are `/` in a name.
+ *
+ * `endpoint` is the Blob service URL, for the Azurite emulator or a private
+ * endpoint, account included (`http://127.0.0.1:10000/devstoreaccount1`).
+ * Absent, requests go to `https://<account>.blob.core.windows.net`.
+ */
+export const azureBlobConnectionConfigSchema = z
+  .object({
+    account: presented(
+      singleLine(z.string()).regex(
+        /^[a-z0-9]{3,24}$/,
+        'an azure_blob account is 3 to 24 lower-case letters and digits',
+      ),
+      { title: 'Storage account' },
+    ),
+    container: presented(
+      singleLine(z.string()).regex(
+        /^(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*$/,
+        'an azure_blob container is 3 to 63 lower-case letters, digits and single hyphens',
+      ),
+      { title: 'Container' },
+    ),
+    prefix: presented(objectPrefixSchema(), {
+      title: 'Folder prefix',
+      description:
+        'Every path is read under this prefix, for example team-a/. Empty means the whole container.',
+    }),
+    endpoint: presented(endpointUrlSchema(), {
+      title: 'Endpoint',
+      description:
+        'Only for the Azurite emulator or a private endpoint, with the account in the path. Empty means Azure.',
+    }),
+    auth: presented(AzureBlobAuthSchema.optional(), {
+      title: 'Authentication',
+      description: 'What the connection secret is. Defaults to the account key.',
+      options: optionTitles(AzureBlobAuthSchema, {
+        shared_key: 'Account key',
+        sas: 'SAS token',
+        service_principal: 'Service principal',
+      }),
+    }),
+    /** S4f — the Entra ID tenant a service principal signs in to: a GUID or a domain. */
+    tenantId: presented(
+      singleLine(z.string())
+        .regex(
+          /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/,
+          'a tenant is its GUID or its domain, such as contoso.onmicrosoft.com',
+        )
+        .optional(),
+      { title: 'Tenant ID', description: 'Only for a service principal.' },
+    ),
+    /** S4f — the service principal's application (client) ID. */
+    clientId: presented(
+      singleLine(z.string())
+        .regex(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+          'a client ID is a GUID',
+        )
+        .optional(),
+      { title: 'Client ID', description: 'Only for a service principal: its application ID.' },
+    ),
+    /** S4f — where a service principal signs in; absent, Azure's public cloud. */
+    authorityHost: presented(endpointUrlSchema(), {
+      title: 'Sign-in endpoint',
+      description: `Only for a national cloud or a test server. Empty means ${DEFAULT_AZURE_AUTHORITY_HOST}.`,
+    }),
+    /** Whether a Copy may write blobs here (S4b). Absent = read-only. */
+    writable: presented(z.boolean().optional(), {
+      title: 'Allow writes',
+      description: 'Lets a Copy write files here. Unticked, it only reads.',
+    }),
+    /** The wait for each response's headers. */
+    timeoutMs: presented(timeoutMsSchema(), {
+      title: 'Timeout',
+      unit: 'ms',
+      description: defaultNote(DEFAULT_AZURE_BLOB_TIMEOUT_MS, 'ms'),
+    }),
+  })
+  .superRefine((config, ctx) => {
+    if (config.auth !== 'service_principal') return;
+    for (const key of ['tenantId', 'clientId'] as const) {
+      if (config[key] === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `a service principal needs its ${key === 'tenantId' ? 'tenant' : 'client'} ID`,
+        });
+      }
+    }
+  });
+
+/**
+ * #1404 OR13 S5 — the Connection-level (non-secret) config for a `gcs` store:
+ * one Google Cloud Storage bucket. The SECRET is a service account's JSON key
+ * file, whole, never here: its private key signs the sign-in, and its
+ * `client_email` and `token_uri` say who signs in and where.
+ *
+ * `prefix` is this store's ROOT, as it is for `s3`. `endpoint` is the storage
+ * API's base URL, for an emulator or a private endpoint; absent, requests go to
+ * `https://storage.googleapis.com`.
+ */
+export const gcsConnectionConfigSchema = z.object({
+  bucket: presented(
+    singleLine(z.string())
+      .regex(
+        /^(?=.{3,222}$)[a-z0-9][a-z0-9._-]*[a-z0-9]$/,
+        'a gcs bucket is 3 to 222 lower-case letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit',
+      )
+      .refine(
+        (b) => b.split('.').every((part) => part.length <= 63),
+        'each dot-separated part of a gcs bucket is at most 63 characters',
+      ),
+    { title: 'Bucket' },
+  ),
+  prefix: presented(objectPrefixSchema(), {
+    title: 'Folder prefix',
+    description:
+      'Every path is read under this prefix, for example team-a/. Empty means the whole bucket.',
+  }),
+  endpoint: presented(endpointUrlSchema(), {
+    title: 'Endpoint',
+    description: 'Only for an emulator or a private endpoint. Empty means Google Cloud.',
+  }),
+  /** Whether a later slice's writers may write here. Absent = read-only. */
+  writable: presented(z.boolean().optional(), {
+    title: 'Allow writes',
+    description: 'Not used yet: a gcs connection only reads.',
+  }),
+  /** The wait for each response's headers. */
+  timeoutMs: presented(timeoutMsSchema(), {
+    title: 'Timeout',
+    unit: 'ms',
+    description: defaultNote(DEFAULT_GCS_TIMEOUT_MS, 'ms'),
   }),
 });
 
@@ -488,6 +715,48 @@ export const agentConnectionConfigSchema = z.object({
     unit: 'bytes',
     description: `Stdout and stderr combined. ${defaultNote(DEFAULT_MAX_OUTPUT_BYTES, 'bytes')}`,
   }),
+  /**
+   * #830 — the CLI's STDOUT FORMAT, a fact about the command the operator
+   * configured (studio never injects `--output-format`/`--json`; `args` is theirs).
+   * ABSENT = `text` = stdout is the agent's answer verbatim, exactly as before.
+   *
+   * `json-lines` declares a JSON-per-line protocol and names WHERE the answer
+   * lives: `answer.type` is the top-level `type` of the envelope that carries it
+   * and `answer.path` the keys down to the string (claude stream-json:
+   * `{type:'result', path:['result']}`; codex --json: `{type:'item.completed',
+   * path:['item','text']}`). Under it an `agent_task`'s `outputs.output` is that
+   * answer text (matching envelopes joined by a newline; none = empty) instead of
+   * the raw JSONL, and the sentinel-fenced structured mode reads the fence from
+   * that decoded text — in the raw stream it is JSON-escaped inside an envelope
+   * and can't be found. The raw stream still feeds the live log, the telemetry
+   * hash and the quota diagnostic.
+   *
+   * Additive and opt-in: nothing changes for a connection that omits it. It does
+   * NOT replace `quota.matchSource` — a Connection row is unversioned and that
+   * schema is strict, so retiring it would break saved connections.
+   */
+  outputFormat: presented(
+    z
+      .discriminatedUnion('format', [
+        z.object({ format: z.literal('text') }).strict(),
+        z
+          .object({
+            format: z.literal('json-lines'),
+            answer: z
+              .object({
+                type: z.string().min(1).max(200),
+                path: z.array(z.string().min(1).max(200)).min(1).max(8),
+              })
+              .strict(),
+          })
+          .strict(),
+      ])
+      .optional(),
+    {
+      title: 'Output format',
+      description: 'How to read the answer out of a CLI that prints JSON lines.',
+    },
+  ),
   /**
    * #2 L14c — the subscription/quota reset-window hint. A subscription CLI's
    * usage quota resets on a rolling window; when a non-zero-exit's combined
@@ -609,9 +878,9 @@ export const agentConnectionConfigSchema = z.object({
          *   (`claude --output-format stream-json`, `codex … --json`). Studio never
          *   injects that flag — the operator owns `args` — so this is an ASSERTION
          *   about a command they configured. It also has a PRECONDITION worth
-         *   knowing before choosing it: on such a connection `agent_task`'s success
-         *   `outputs.output` is raw JSONL and the sentinel-fenced structured-output
-         *   mode is incoherent, because neither is taught the protocol here (#830).
+         *   knowing before choosing it: unless the connection also declares
+         *   `outputFormat`, `agent_task`'s success `outputs.output` is raw JSONL and
+         *   the sentinel-fenced structured-output mode cannot find its fence (#830).
          *   On a plain `claude -p` connection, `stderr` is the format that applies.
          *
          * Under `json-lines` the match surface becomes: stderr IN FULL, plus, from
@@ -674,11 +943,9 @@ export const agentConnectionConfigSchema = z.object({
          * `result.result` IS the model's final message, which re-opens the hole this
          * field closes.
          *
-         * SCOPED TO QUOTA MATCHING ON PURPOSE. It is named for what it governs and
-         * lives where it is honoured. A connection-level `outputFormat` would be a
-         * broader promise than this delivers: `agent_task`'s success `outputs` and
-         * the sentinel-fenced structured-output mode also read this stdout and are
-         * NOT taught the protocol here (#830).
+         * SCOPED TO QUOTA MATCHING ON PURPOSE: this knob governs only which text
+         * the pattern may read. How outputs are READ from the same protocol is the
+         * connection-level `outputFormat` (#830).
          *
          * Applies to both shapes uniformly. A `json-lines` connection's `llm_call`
          * completion is raw JSONL rather than prose, so declaring it effectively
@@ -734,6 +1001,9 @@ export const CONNECTION_CONFIG_SCHEMAS: Record<ConnectionKind, z.ZodObject> = {
   sqlite: sqliteConnectionConfigSchema,
   postgres: postgresConnectionConfigSchema,
   s3: s3ConnectionConfigSchema,
+  azure_blob: azureBlobConnectionConfigSchema,
+  gcs: gcsConnectionConfigSchema,
+  mysql: mysqlConnectionConfigSchema,
 };
 
 /**
@@ -761,6 +1031,10 @@ export const CONNECTION_SECRET_USE: Record<ConnectionKind, string> = {
   sqlite: 'Not used by this kind — a local SQLite file takes no credential; `roots` is its guard.',
   postgres: 'The password for `user`, sent when the connection is opened. Required.',
   s3: 'The secret access key for `accessKeyId`, used to sign every request. Required.',
+  azure_blob:
+    'The storage account key (Account key), the SAS token without its leading ? (SAS token), or the client secret (Service principal). Required.',
+  gcs: "A service account's JSON key file, whole. Its private key signs in to Google and never leaves the server. Required.",
+  mysql: 'The password for `user`, sent when the connection is opened. Required.',
 };
 
 /**
@@ -783,8 +1057,8 @@ export const ROOT_CONFINED_CONNECTION_KINDS: ReadonlySet<ConnectionKind> = new S
  *
  * `Connection.parameters` (#2 L13b) lets an owner declare which config keys a
  * node may set per dispatch, and the executor merges the resolved values over
- * the stored config. That is right for a model name or a base URL. It is NOT
- * right for a SECURITY BOUNDARY: `fs`'s adapter docblock states its own trust
+ * the stored config. That is right for an ordinary operational setting such as
+ * a model name. It is NOT right for a SECURITY BOUNDARY: `fs`'s adapter docblock states its own trust
  * model as "the connection `config.roots` is ADMIN-authored, server-side, never
  * pipeline-supplied", and an allowlist the confined party can rewrite is not an
  * allowlist. With `roots` overridable, a node could dispatch `roots: ['/']` and
@@ -801,11 +1075,17 @@ export const ROOT_CONFINED_CONNECTION_KINDS: ReadonlySet<ConnectionKind> = new S
  * of these keys — a gate that only guards new writes would not gate those.
  */
 export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, readonly string[]> = {
-  anthropic_api: [],
-  openai_api: [],
+  // An overridden base URL would send the API key to a server the connection's
+  // owner never named. The destination is fixed wherever this kind sends a
+  // decrypted credential.
+  anthropic_api: ['baseUrl'],
+  openai_api: ['baseUrl'],
   ollama: [],
-  agent_cli: [],
-  http: [],
+  // The command, its environment and its working directory jointly define the
+  // process that receives the secret. A node with USE of a connection must not
+  // select that process or secret injection point.
+  agent_cli: ['command', 'env', 'secretEnv', 'cwd'],
+  http: ['baseUrl'],
   // #1600 C1a — `writable` on sqlite's argument: a permission, not a setting.
   fs: ['roots', 'writable'],
   // `writable` joins the two path keys even though NOTHING consumes it yet (the
@@ -819,8 +1099,8 @@ export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, read
   // a postgres connection's IDENTITY and its TRANSPORT are fixed by whoever
   // bound the credential; only how long it waits is a per-dispatch tunable.
   //
-  // This kind is the first where an override could move a DECRYPTED CREDENTIAL,
-  // which is what makes the line stricter than `sqlite`'s:
+  // Like every credential-bearing destination, this kind fixes where its
+  // decrypted credential can be sent. It also has database-specific boundaries:
   // - `host`/`port` are the destination. An overridable host sends the password
   //   to a server the connection's owner never named — straight exfiltration,
   //   authored from inside a pipeline that was only ever granted USE of the
@@ -847,6 +1127,30 @@ export const CONNECTION_NON_OVERRIDABLE_CONFIG_KEYS: Record<ConnectionKind, read
   // `endpoint` would sign requests for a server the owner never named; an
   // overridable `prefix` would widen the folder the connection is confined to.
   s3: ['region', 'bucket', 'prefix', 'endpoint', 'forcePathStyle', 'accessKeyId', 'writable'],
+  // #1404 S4 — s3's rule: the account, container and endpoint name the store,
+  // `auth` says what the bound secret is, and `prefix` is the confinement.
+  // S4f: `tenantId` and `clientId` are the credential's id, and an overridable
+  // `authorityHost` would send the client secret to a server the owner never named.
+  azure_blob: [
+    'account',
+    'container',
+    'prefix',
+    'endpoint',
+    'auth',
+    'writable',
+    'tenantId',
+    'clientId',
+    'authorityHost',
+  ],
+  // #1404 S5 — s3's rule: the bucket and endpoint name the store, and `prefix`
+  // is the confinement. An overridable `endpoint` would send the bearer token
+  // to a server the owner never named.
+  gcs: ['bucket', 'prefix', 'endpoint', 'writable'],
+  // #1406 OR15 S4a — postgres's rule, for postgres's reasons: an overridable
+  // host or port would send the password to a server the owner never named,
+  // and an overridable `sslmode` could turn TLS off. `writable` is closed
+  // before the writer exists, on `sqlite`'s argument above.
+  mysql: ['host', 'port', 'database', 'user', 'sslmode', 'writable'],
 };
 
 /** Whether `key` is a security-boundary config key that no per-dispatch

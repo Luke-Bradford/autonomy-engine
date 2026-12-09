@@ -4,12 +4,14 @@
  * that walk every page (`page-header`, `heading-structure`).
  */
 export const TITLED_PAGES: readonly { path: string; title: string; controls: number }[] = [
-  { path: '/', title: 'Home', controls: 0 },
+  { path: '/', title: 'Home', controls: 3 },
   { path: '/settings', title: 'Settings', controls: 0 },
+  { path: '/settings/integrations', title: 'Integrations', controls: 0 },
   { path: '/author/pipelines', title: 'Pipelines', controls: 3 },
   { path: '/monitor/runs', title: 'Runs', controls: 9 },
   { path: '/monitor/ai', title: 'AI activity', controls: 1 },
   { path: '/monitor/audit', title: 'Audit', controls: 1 },
+  { path: '/monitor/alerts', title: 'Alerts', controls: 1 },
   { path: '/manage/connections', title: 'Connections', controls: 1 },
   { path: '/manage/datasets', title: 'Datasets', controls: 1 },
   { path: '/manage/secrets', title: 'Secrets', controls: 1 },

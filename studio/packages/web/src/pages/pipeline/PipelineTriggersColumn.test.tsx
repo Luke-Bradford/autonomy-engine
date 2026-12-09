@@ -47,6 +47,7 @@ function trigger(overrides: Partial<TriggerPublic> = {}): TriggerPublic {
     webhook: null,
     event: null,
     window: null,
+    storageEvent: null,
     concurrency: { policy: 'skip_if_running' },
     runWindows: null,
     recurrence: null,
@@ -91,6 +92,8 @@ function version(id: string, pipelineId: string, n: number): PipelineVersion {
     sourceBranch: null,
     sourceFilePath: null,
     sourceBlobSha: null,
+    authorId: null,
+    changeNote: null,
   };
 }
 

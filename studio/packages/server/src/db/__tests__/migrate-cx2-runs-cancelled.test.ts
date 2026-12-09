@@ -105,6 +105,8 @@ describe('0039 migration: runs.status accepts cancelled on an upgrading DB', () 
     ).toThrow(/CHECK constraint failed/);
   });
 
+  // `runMigrations` applies every later migration too, so the list also holds
+  // the two composite indexes #1410's 0060 adds on top of 0039's seven.
   it('recreates all seven indexes', () => {
     const sqlite = upgradingDb();
     runMigrations(sqlite);
@@ -118,12 +120,14 @@ describe('0039 migration: runs.status accepts cancelled on an upgrading DB', () 
     ).map((r) => r.name);
     expect(names).toEqual([
       'runs_owner_id_idx',
+      'runs_owner_started_idx',
       'runs_parent_run_id_idx',
       'runs_pipeline_version_id_idx',
       'runs_rerun_of_idx',
       'runs_started_at_idx',
       'runs_status_idx',
       'runs_trigger_id_idx',
+      'runs_trigger_status_queued_idx',
     ]);
   });
 

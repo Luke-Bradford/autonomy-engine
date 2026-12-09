@@ -7,6 +7,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fireAndSettle, nodeById, openSeededCanvas } from './support/seedDoc';
 import { problemsToggle, properties } from './support/panels';
 import { seedConnection, seedDataset } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C2b — a rows Copy from Inline rows (activity catalogue §4.1's
@@ -94,7 +95,7 @@ test.describe('#1600 C2b — Inline rows', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as {
         id: string;
         version: number;
@@ -102,7 +103,7 @@ test.describe('#1600 C2b — Inline rows', () => {
         nodes: Record<string, unknown>[];
       }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-      expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
+      expect(latest.catalogVersion).toBe(97); // #1753 — Delete Log mode
       expect(latest.nodes.find((n) => n['id'] === 'copy1')!['inlineDatasets']).toEqual({
         source: { kind: 'inline', config: { content: '[{"id": 1, "name": "Ada"}, {"id": 2}]' } },
       });

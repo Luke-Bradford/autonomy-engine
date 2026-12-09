@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { disconnectWorkspaceGit, makeBareRepo } from './support/workspaceGit';
+import { disconnectWorkspaceGit, makeBareRepo, SYNC_SETTLES } from './support/workspaceGit';
 import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { mintVersion, seedVersion } from './support/seedDoc';
 import { seedConnection } from './support/seedResources';
@@ -58,6 +58,9 @@ async function post(page: Page, url: string, data: unknown): Promise<void> {
 test('a pull over a version whose connection was deleted proceeds, and says what it did not compare', async ({
   page,
 }) => {
+  // 90 s, not the 30 s default: two readings wait on a check and an import over
+  // the suite's whole shared workspace (`SYNC_SETTLES`, #1857).
+  test.setTimeout(90_000);
   const problems = collectPageProblems(page);
   const stamp = String(Date.now());
   const pipelineName = `git-delconn-${stamp}`;
@@ -93,7 +96,14 @@ test('a pull over a version whose connection was deleted proceeds, and says what
   // ── the preview says it ────────────────────────────────────────────────────
   await page.goto('/#/manage/git');
   const incoming = page.getByRole('region', { name: 'Incoming', exact: true });
-  await incoming.getByRole('button', { name: 'Check for incoming' }).click();
+  const check = incoming.getByRole('button', { name: 'Check for incoming' });
+  await check.click();
+
+  /* The pull's completion signal: the button reads "Working…" (disabled) for the
+     whole check, and the readings — rows and their notes together — publish only
+     when it ends. Wait on that, not on the note's own timeout (#1809). */
+  await expect(check).toBeEnabled(SYNC_SETTLES);
+  await expect(incoming.getByLabel('Incoming changes')).toBeVisible();
 
   const row = incoming.getByRole('table').getByRole('row').filter({ hasText: pipelineName });
   await expect(row).toContainText(CAVEAT);
@@ -107,7 +117,8 @@ test('a pull over a version whose connection was deleted proceeds, and says what
   await incoming.getByRole('button', { name: 'Import' }).click();
   await answerConfirm(page, 'accept');
 
-  const outcome = incoming.getByRole('status');
+  const outcome = incoming.locator('[data-status]:visible');
+  await expect(outcome).toBeVisible(SYNC_SETTLES);
   await expect(outcome).toContainText(CAVEAT);
   await expect(incoming.getByRole('alert')).toHaveCount(0);
 

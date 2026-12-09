@@ -4,6 +4,7 @@ import { canvasNodes } from './support/canvasGraph';
 import { nodeById, openSeededCanvas } from './support/seedDoc';
 import { seedConnection } from './support/seedResources';
 import { properties, expectTabNames } from './support/panels';
+import { versionDocs } from './support/versions';
 
 /**
  * U7 — authoring an activity's settings through NAMED controls.
@@ -34,7 +35,7 @@ import { properties, expectTabNames } from './support/panels';
  */
 /** The stored config of the seeded node, read back from the LATEST version. */
 async function persistedConfig(page: Page, pipelineId: string): Promise<Record<string, unknown>> {
-  const res = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+  const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
   expect(res.status()).toBe(200);
   const items = (await res.json()) as {
     version: number;
@@ -389,7 +390,7 @@ test.describe('U7 — per-activity node config form', () => {
     await expectQuiet(page, problems);
   });
 
-  test('a config the form cannot show falls back to the JSON editor, not to corruption', async ({
+  test('a config the form cannot show falls back only that field to JSON, not to corruption', async ({
     page,
   }) => {
     // The kind comes from the SCHEMA, the value from the DOC. `http_request`'s
@@ -413,16 +414,17 @@ test.describe('U7 — per-activity node config form', () => {
 
     await canvasNodes(page).first().click();
 
-    await expect(properties(page).getByLabel('Config (JSON)')).toBeVisible();
-    // EXACT: the fallback textarea is wrapped by its own <label>, whose text
-    // content includes the JSON being edited — which here literally contains the
-    // word "url". A substring match would resolve to the escape hatch itself and
-    // pass for the wrong reason.
+    await expect(properties(page).getByLabel('Headers — JSON')).toBeVisible();
+    await expect(properties(page).getByLabel('Config (JSON)')).toHaveCount(0);
+    // The other schema-derived controls stay available, so an author can repair
+    // the one field without losing the rest of the form to a JSON blob.
     await expect(
       properties(page).getByRole('textbox', { name: 'Request URL', exact: true }),
-    ).toHaveCount(0);
+    ).toBeVisible();
     await expect(
-      properties(page).getByText(/Saved settings this form cannot show \(headers\)/),
+      properties(page)
+        .getByText(/Saved settings use JSON controls \(headers\)/)
+        .first(),
     ).toBeVisible();
 
     await expectQuiet(page, problems);

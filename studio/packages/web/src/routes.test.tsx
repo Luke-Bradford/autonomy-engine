@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { lazy } from 'react';
+import { createMemoryRouter, Navigate, RouterProvider } from 'react-router';
 import { LEGACY_REDIRECTS, ROUTES } from './routes';
+import { LegacyRunRedirect } from './pages/runs/LegacyRunRedirect';
+import { preloadAllPages } from './pages/lazyPages';
+import { AppShell } from './shell/AppShell';
 import { HUBS } from './shell/hubs';
 import { PANE_ELEMENT_ID } from './shell/SecondaryPane';
 import { pipelinesStore } from './stores/pipelinesStore';
@@ -22,9 +26,15 @@ import { PANE_DEFAULT_WIDTH, uiStore } from './stores/uiStore';
 // the same pair, which is the pattern the guard in `vitest.setup.ts` exists to
 // stop repeating.
 vi.mock('./api/demo', async () => (await import('./testing/apiModuleMocks')).demoModuleMock());
+vi.mock('./api/home', async () => (await import('./testing/apiModuleMocks')).homeModuleMock());
 
 vi.mock('./api/version', async () =>
   (await import('./testing/apiModuleMocks')).versionModuleMock(),
+);
+
+// #1418 — Connections and Datasets read the workspace's integration choices on mount.
+vi.mock('./api/integrations', async () =>
+  (await import('./testing/apiModuleMocks')).integrationsModuleMock(),
 );
 
 // The Monitor hub's AI-activity page loads a cross-run snapshot and the account
@@ -146,9 +156,13 @@ vi.mock('./api/workspaceAudit', async (importActual) => ({
   ...(await importActual<typeof import('./api/workspaceAudit')>()),
   fetchWorkspaceAuditPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
 }));
+vi.mock('./api/alerts', async (importActual) => ({
+  ...(await importActual<typeof import('./api/alerts')>()),
+  fetchAlertDeliveriesPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+}));
 vi.mock('./api/secrets', async (importActual) => ({
   ...(await importActual<typeof import('./api/secrets')>()),
-  listSecrets: vi.fn().mockResolvedValue([]),
+  fetchSecretsPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
 }));
 vi.mock('./api/globalParams', async (importActual) => ({
   ...(await importActual<typeof import('./api/globalParams')>()),
@@ -198,13 +212,15 @@ vi.mock('./api/triggers', async (importActual) => ({
 }));
 
 /**
- * #985 / #969 — warm the two `React.lazy` chunks BEFORE any case renders.
+ * #985 / #969 — warm the `React.lazy` chunks BEFORE any case renders. (#1411
+ * OR20 made every page lazy; `preloadAllPages` loads them all, and a preloaded
+ * `lazyPage` renders in the first pass, so no case waits on a skeleton.)
  *
  * The canvas heading assertion below was racing a cold dynamic `import()`.
- * `routes.tsx` pulls `PipelineCanvasRoute` from `PipelineCanvasRoute.lazy.ts`,
- * which is `lazy(() => import('./PipelineCanvasRoute.js'))`, and `AppShell`
- * renders the outlet under `<Suspense fallback={null}>`. So until that chunk
- * resolves, `<main class="content">` contains LITERALLY NOTHING.
+ * `routes.tsx` pulled `PipelineCanvasRoute` from a `React.lazy` wrapper, and `AppShell`
+ * rendered the outlet under `<Suspense fallback={null}>`. So until that chunk
+ * resolved, `<main class="content">` contained LITERALLY NOTHING. (#1398 OR7
+ * made the fallback a page skeleton; the warm-up below still applies.)
  *
  * That empty `<main class="content" />` is exactly what #985 reported, and it
  * is what identifies the cause rather than merely being consistent with it: if
@@ -219,7 +235,7 @@ vi.mock('./api/triggers', async (importActual) => ({
  * fork. And the canvas case does not even pay it alone — the run-detail case
  * above it mounts `RunDetailPage`, which starts `RunGraph.lazy`'s import and
  * never awaits it, so the two compete. Both are warmed here for that reason;
- * they are the only two `React.lazy` modules in the app.
+ * they were the only two `React.lazy` modules in the app before #1411.
  *
  * MODULE SCOPE, deliberately NOT `beforeAll`. `packages/web/vitest.config.ts`
  * raises `testTimeout` to 20s but sets no `hookTimeout`, so hooks keep
@@ -228,9 +244,9 @@ vi.mock('./api/triggers', async (importActual) => ({
  * timeout fails every case in it. A top-level await runs during collection,
  * under no hook budget.
  *
- * Both specifiers resolve to the same absolute file as the ones the `.lazy`
- * wrappers use (`src/pages/author/PipelineCanvasRoute.tsx` and
- * `src/pages/runs/RunGraph.tsx`), and Vite keys its module registry by resolved
+ * `preloadAllPages` calls the very loaders `routes.tsx` renders, and the
+ * `RunGraph` specifier resolves to the same absolute file `RunGraph.lazy.ts`
+ * imports, and Vite keys its module registry by resolved
  * id, so this populates the same cache entry rather than a parallel one.
  *
  * WHAT THIS DOES NOT DO, stated because the obvious check misleads: it does not
@@ -248,7 +264,7 @@ vi.mock('./api/triggers', async (importActual) => ({
  * it somewhere no deadline applies, so the assertion can no longer lose the
  * race however long it takes.
  */
-await import('./pages/author/PipelineCanvasRoute.js');
+await preloadAllPages();
 await import('./pages/runs/RunGraph.js');
 
 /** Mount the REAL route tree at a path, exactly as the hash router would. */
@@ -617,6 +633,61 @@ describe('route tree', () => {
 
   /* #1392 — an unknown path used to redirect to Home, silently showing a page
      the operator had not asked for. It now stays put and says so. */
+  // #1414 OR23 S3 — the user guide, in the app.
+  it('renders the user guide at /help, with its contents linking each page', async () => {
+    renderAt('/help');
+    expect(
+      await page().findByRole('heading', { level: 1, name: 'Autonomy Studio user guide' }),
+    ).toBeInTheDocument();
+    expect(page().getByRole('link', { name: 'Getting started' })).toHaveAttribute(
+      'href',
+      '/help/getting-started',
+    );
+    await waitFor(() =>
+      expect(document.title).toBe('Autonomy Studio user guide — Autonomy studio'),
+    );
+  });
+
+  it('renders a guide page at /help/<page>, its tables and its links', async () => {
+    renderAt('/help/activities/copy');
+    expect(await page().findByRole('heading', { level: 1, name: 'Copy data' })).toBeInTheDocument();
+    expect(page().getByRole('columnheader', { name: 'Setting' })).toBeInTheDocument();
+    expect(page().getByRole('cell', { name: 'Write behaviour' })).toBeInTheDocument();
+    expect(page().getByRole('link', { name: 'Copy data (files)' })).toHaveAttribute(
+      'href',
+      '/help/activities/copy_files',
+    );
+  });
+
+  it('says so for a guide page that does not exist', async () => {
+    renderAt('/help/nope');
+    expect(
+      await page().findByRole('heading', { name: 'Guide page not found' }),
+    ).toBeInTheDocument();
+    expect(page().getByRole('link', { name: 'Go to the guide’s contents' })).toHaveAttribute(
+      'href',
+      '/help',
+    );
+  });
+
+  /**
+   * #1398 OR7 — while a lazy route's chunk loads, `<main>` holds a page
+   * skeleton, not nothing. The empty `<main class="content" />` #985 found is
+   * what the operator saw on a slow load: a blank editor for about 2s. A chunk
+   * that never resolves holds the shell in exactly that state.
+   */
+  it('fills main with a page skeleton while a lazy route loads', async () => {
+    const Pending = lazy(() => new Promise<{ default: () => null }>(() => {}));
+    const router = createMemoryRouter(
+      [{ path: '/', element: <AppShell />, children: [{ index: true, element: <Pending /> }] }],
+      { initialEntries: ['/'] },
+    );
+    render(<RouterProvider router={router} />);
+    // #1249 — in the shell the skeleton is plain text; the shell's one region
+    // announces it.
+    expect(await page().findByLabelText('Loading page…')).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('renders a not-found page for an unknown path, and stays on it', async () => {
     const { router } = renderAt('/nope/not/a/route');
     expect(await page().findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
@@ -769,6 +840,32 @@ describe('route tree', () => {
       expect(landed === hub.path || landed.startsWith(`${hub.path}/`)).toBe(true);
     }
   });
+
+  /**
+   * #1411 OR20 — every page route loads on demand, so the entry chunk carries
+   * the shell and the router, not every page's code. A page element is any
+   * routed element that is not the shell itself or a redirect; each must be a
+   * `lazyPage` (it carries `preload`).
+   */
+  it('loads every page route on demand', () => {
+    const eager: string[] = [];
+    const walk = (routes: typeof ROUTES) => {
+      for (const route of routes) {
+        const type = (route.element as { type?: unknown } | undefined)?.type;
+        const isPage =
+          type !== undefined &&
+          type !== AppShell &&
+          type !== Navigate &&
+          type !== LegacyRunRedirect;
+        if (isPage && typeof (type as { preload?: unknown }).preload !== 'function') {
+          eager.push(route.path ?? '(index)');
+        }
+        if (route.children) walk(route.children);
+      }
+    };
+    walk(ROUTES);
+    expect(eager).toEqual([]);
+  });
 });
 
 /**
@@ -793,6 +890,7 @@ describe('shell chrome over the real route tree', () => {
     ['/manage/global-params', ['Manage', 'Global parameters']],
     ['/manage/triggers', ['Manage', 'Triggers']],
     ['/manage/git', ['Manage', 'Git']],
+    ['/settings/integrations', ['Settings', 'Integrations']],
   ])('breadcrumbs %s as %j', async (path, expected) => {
     renderAt(path);
     await waitFor(() =>

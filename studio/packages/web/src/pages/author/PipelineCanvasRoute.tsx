@@ -7,12 +7,11 @@ import { ApiError } from '../../api/client';
 import { getPipeline } from '../../api/pipelines';
 import { pipelinesStore, type PipelinesStore } from '../../stores/pipelinesStore';
 import { PipelineCanvas } from '../pipeline/PipelineCanvas';
+import { prefetchCanvasReads } from '../pipeline/canvasPrefetch';
 import { useShellLabel } from '../../shell/shellLabel';
-import { readOpenNode, readOpenVersion } from './pipelinePath';
+import { PIPELINES_PATH, readOpenNode, readOpenVersion } from './pipelinePath';
 import { PageHeader } from '../../lib/PageHeader';
-
-/** Where "back" goes, and where a missing pipeline sends you. */
-const PIPELINES_PATH = '/author/pipelines';
+import { Skeleton } from '../../lib/Skeleton';
 
 /**
  * Reads `:pipelineId` out of the URL, resolves the pipeline, and hands both to
@@ -89,6 +88,8 @@ function CanvasFor({
   // (React's `set-state-in-effect` guidance) — as the canvas's own load does.
   useEffect(() => {
     const ctrl = new AbortController();
+    // #720 — the canvas's own reads start NOW, beside this fetch, not after it.
+    prefetchCanvasReads(pipelineId);
     getPipeline(pipelineId, ctrl.signal)
       .then(setPipeline)
       .catch((err: unknown) => {
@@ -124,7 +125,7 @@ function CanvasFor({
   // Nothing to draw yet. The canvas needs the NAME to render its heading, and a
   // placeholder heading that is later replaced reads as a flicker of the wrong
   // pipeline — worse than a moment of "Loading".
-  if (!pipeline) return <p className="page-hint">Loading pipeline…</p>;
+  if (!pipeline) return <Skeleton label="Loading pipeline…" shape="canvas" />;
 
   return (
     <PipelineCanvas

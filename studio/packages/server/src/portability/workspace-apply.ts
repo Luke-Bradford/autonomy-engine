@@ -5,6 +5,7 @@ import {
   GlobalParamValueSchema,
   NewTriggerSchema,
   RESOURCE_KINDS,
+  STORAGE_EVENT_CONNECTION_KINDS,
   connectionContentForm,
   datasetContentForm,
   globalParamContentForm,
@@ -14,12 +15,14 @@ import {
   pipelineVersionContentForm,
   triggerContentForm,
   windowBindingErrors,
+  type ConnectionKind,
   type NewTrigger,
   type Node,
   type NodeExport,
   type PipelineVersion,
   type PipelineVersionExport,
   type ResourceKind,
+  type StorageEventConfig,
   type Trigger,
   type TriggerExportData,
   type WorkspaceGitAppliedAction,
@@ -513,6 +516,9 @@ function buildTriggerWriteInput(
   binding: string | null,
   webhook: Trigger['webhook'],
   connectionsReady: boolean,
+  // #1408 OR17 — the watch with its connection resolved to a DB id (null when
+  // the file has none, or its connection is not in this workspace).
+  storageEvent: StorageEventConfig | null,
 ): NewTrigger {
   return {
     ownerId,
@@ -527,6 +533,7 @@ function buildTriggerWriteInput(
     // geometry only on tumbling-mode. Force null off-mode (import.ts parity).
     event: data.mode === 'event' ? data.event : null,
     window: data.mode === 'tumbling' ? data.window : null,
+    storageEvent: data.mode === 'storage_event' ? storageEvent : null,
     concurrency: data.concurrency,
     runWindows: data.runWindows,
     // #1483 — absent in the file means `pin` (every pre-#1483 trigger file).
@@ -677,6 +684,10 @@ export const SERVER_SUPPLIED_WRITE_KEYS: ReadonlySet<string> = new Set([
   'sourceBranch',
   'sourceFilePath',
   'sourceBlobSha',
+  // F10 local audit facts: a git/import mint has no authenticated principal
+  // or operator note, so apply supplies their null values.
+  'authorId',
+  'changeNote',
   // Input-side.
   'ownerId',
   'secretRef',
@@ -1064,6 +1075,33 @@ export function applyWorkspace(
     // (the `enabledForReadiness` fold short-circuits on it anyway).
     const connectionsReadyForBinding = (binding: string | null): boolean =>
       binding !== null && unreadyConnectionsForVersion(db, ownerId, binding).length === 0;
+
+    // #1408 OR17 — a branch trigger's storage watch names its connection by
+    // resourceId. Resolved to the local DB id; a watch whose connection is not
+    // here (or cannot be watched) is dropped, as a dangling binding is unbound,
+    // and the trigger lands disabled. `data` is the branch content with that
+    // drop applied, so the update compare reads what the apply would persist
+    // and a dropped watch does not re-classify as `update` on every pull.
+    const resolveWatch = (
+      data: TriggerExportData,
+    ): { data: TriggerExportData; storageEvent: StorageEventConfig | null; ready: boolean } => {
+      if (data.mode !== 'storage_event') return { data, storageEvent: null, ready: true };
+      const watch = data.storageEvent ?? null;
+      const id = watch === null ? undefined : connById.get(watch.connectionId);
+      const connection = id === undefined ? null : getConnection(db, id);
+      if (
+        watch === null ||
+        connection === null ||
+        !(STORAGE_EVENT_CONNECTION_KINDS as readonly ConnectionKind[]).includes(connection.kind)
+      ) {
+        return { data: { ...data, storageEvent: null }, storageEvent: null, ready: false };
+      }
+      return {
+        data,
+        storageEvent: { ...watch, connectionId: connection.id },
+        ready: connectionNotReadyReason(connection) === null,
+      };
+    };
 
     // #1112 (M2, data-movement spec §2.3) — the three apply PHASES, one per
     // resource kind, behind an EXHAUSTIVE `Record<ResourceKind, …>`. This is the
@@ -1531,11 +1569,20 @@ export function applyWorkspace(
           // unready imports disabled (secrets never travel in git → a
           // secret-requiring connection lands `needs_secret`); the dispatch gate
           // backstops. `buildTriggerWriteInput` folds this via `enabledForReadiness`.
-          const connectionsReady = connectionsReadyForBinding(binding);
+          // #1408 OR17 — and so does one whose watched connection is not ready.
+          const watch = resolveWatch(data);
+          const connectionsReady = connectionsReadyForBinding(binding) && watch.ready;
           // webhook: the branch carries only the PUBLIC config (no `secretRef`,
           // which `NewTriggerSchema` requires), so a fresh webhook trigger starts
           // with no secret — the operator provisions it via the normal route (G8).
-          const writeInput = buildTriggerWriteInput(data, ownerId, binding, null, connectionsReady);
+          const writeInput = buildTriggerWriteInput(
+            watch.data,
+            ownerId,
+            binding,
+            null,
+            connectionsReady,
+            watch.storageEvent,
+          );
           gateTriggerWrite(writeInput, inc.path);
           const created = createTrigger(
             db,
@@ -1550,7 +1597,8 @@ export function applyWorkspace(
           // and reused by BOTH the content compare (below) and the write (so the two
           // can never disagree, keeping a readiness-force-disabled trigger idempotent
           // — no perpetual `update` churn while the connection stays unready).
-          const connectionsReady = connectionsReadyForBinding(binding);
+          const watch = resolveWatch(data);
+          const connectionsReady = connectionsReadyForBinding(binding) && watch.ready;
           // #3 G7 — compare in RESOLVED space: a branch trigger whose binding does
           // not resolve to an owned version normalizes to (null, disabled) — exactly
           // what this apply would persist — so a force-disabled unbound trigger stops
@@ -1563,7 +1611,7 @@ export function applyWorkspace(
           // is the exact fact needed.
           const contentChanged =
             normalizedTriggerContentForm(
-              data,
+              watch.data,
               (rid) => versionById.has(rid),
               () => connectionsReady,
             ) !== dbTriggerContentForm(existing, dbRefMaps);
@@ -1575,11 +1623,12 @@ export function applyWorkspace(
             // now-stale config on a mode change away from webhook.
             const webhook = data.mode === 'webhook' ? existing.webhook : null;
             const writeInput = buildTriggerWriteInput(
-              data,
+              watch.data,
               ownerId,
               binding,
               webhook,
               connectionsReady,
+              watch.storageEvent,
             );
             gateTriggerWrite(writeInput, inc.path);
             updateTrigger(db, existing.id, writeInput);

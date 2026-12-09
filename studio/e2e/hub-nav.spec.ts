@@ -159,7 +159,9 @@ test.describe('U2 hub rail', () => {
     await monitor.focus();
     await page.keyboard.press('Enter');
 
-    await expect(page.getByRole('heading', { name: 'Runs' })).toBeVisible();
+    // The Runs page's own title, exactly: Home's "Recent runs" and "Runs, last
+    // 24h" headings would match a substring before the navigation lands.
+    await expect(page.getByRole('heading', { name: 'Runs', exact: true, level: 1 })).toBeVisible();
     await expect(monitor).toBeFocused();
   });
 

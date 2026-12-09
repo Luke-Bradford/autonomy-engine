@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, max } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, max } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   GlobalReadSchema,
@@ -15,10 +15,10 @@ import {
   summarizeIssueList,
   switchedOffNodeIds,
 } from '@autonomy-studio/shared';
-import { pipelineVersions } from '../db/schema.js';
+import { pipelines, pipelineVersions } from '../db/schema.js';
 import { listOwnerGlobalTypes } from './global-params.js';
 import { newId } from './ids.js';
-import { getPipeline, listPipelines, type CreateResourceOptions } from './pipelines.js';
+import { getPipeline, type CreateResourceOptions } from './pipelines.js';
 import type { Db } from './types.js';
 
 /**
@@ -75,6 +75,9 @@ export class InvalidPipelineDocError extends Error {
  * this transaction.
  */
 export interface CreatePipelineVersionOptions extends CreateResourceOptions {
+  /** F10: audit facts supplied only by the authenticated interactive-save route. */
+  authorId?: string | null;
+  changeNote?: string | null;
   /**
    * #1395 OR4 — mint a DEBUG version (the editor's unsaved draft). It numbers in
    * its own sequence, never appears in a listing or as the head, and is deletable
@@ -183,6 +186,8 @@ export function createPipelineVersion(
       sourceBranch: opts?.sourceBranch ?? null,
       sourceFilePath: opts?.sourceFilePath ?? null,
       sourceBlobSha: opts?.sourceBlobSha ?? null,
+      authorId: opts?.authorId ?? null,
+      changeNote: opts?.changeNote ?? null,
     };
     tx.insert(pipelineVersions)
       .values({ ...row, globalReads: JSON.stringify(globalReads), debug })
@@ -468,6 +473,30 @@ export function listPipelineVersions(
 }
 
 /**
+ * #1410 OR19 — one SAVED version of a pipeline by its number, or `null`. A Debug
+ * numbers in its own sequence (#1395), so it is never what a number names here,
+ * as it is never in `listPipelineVersions`.
+ */
+export function getSavedPipelineVersion(
+  db: Db,
+  pipelineId: string,
+  version: number,
+): PipelineVersion | null {
+  const row = db
+    .select()
+    .from(pipelineVersions)
+    .where(
+      and(
+        eq(pipelineVersions.pipelineId, pipelineId),
+        eq(pipelineVersions.debug, false),
+        eq(pipelineVersions.version, version),
+      ),
+    )
+    .get();
+  return row ? PipelineVersionSchema.parse(row) : null;
+}
+
+/**
  * #3 G7 — every version `resourceId` owned by `ownerId`, across ALL pipelines
  * (INCLUDING archived) and ALL versions (not just latest). This is the EXACT
  * domain `applyWorkspace` resolves a trigger binding against (its `versionById`
@@ -479,11 +508,68 @@ export function listPipelineVersions(
  * LATEST version per pipeline and omits archived pipelines entirely.
  */
 export function listVersionResourceIds(db: Db, ownerId: string): Set<string> {
-  const ids = new Set<string>();
-  for (const pipeline of listPipelines(db, ownerId)) {
-    for (const version of listPipelineVersions(db, pipeline.id)) ids.add(version.resourceId);
+  return new Set(listOwnedVersionIdentities(db, ownerId).map((row) => row.versionResourceId));
+}
+
+/** #1020 — one owned version's identity: its DB id and stable `resourceId`, and
+ * the same two for the pipeline that owns it. */
+export interface OwnedVersionIdentity {
+  versionId: string;
+  versionResourceId: string;
+  pipelineId: string;
+  pipelineResourceId: string;
+}
+
+/**
+ * #1020 — the identity of EVERY saved version `ownerId` owns, across all
+ * pipelines (archived included) in ONE join. `listPipelineVersions` is per
+ * pipeline, so every owner-wide view that only needs ids (the preview's ref
+ * maps, the trigger-binding domain, the branch's version lookup) used to walk
+ * pipeline by pipeline and parse every version's document just to read two
+ * columns. Debug versions are excluded, as `listPipelineVersions` excludes them.
+ * No document is read or parsed here.
+ */
+export function listOwnedVersionIdentities(db: Db, ownerId: string): OwnedVersionIdentity[] {
+  const rows = db
+    .select({
+      versionId: pipelineVersions.id,
+      versionResourceId: pipelineVersions.resourceId,
+      pipelineId: pipelines.id,
+      pipelineResourceId: pipelines.resourceId,
+    })
+    .from(pipelineVersions)
+    .innerJoin(pipelines, eq(pipelineVersions.pipelineId, pipelines.id))
+    .where(and(eq(pipelines.ownerId, ownerId), eq(pipelineVersions.debug, false)))
+    .all();
+  const identities: OwnedVersionIdentity[] = [];
+  for (const row of rows) {
+    // resource_id is nullable in SQL, Zod-enforced NOT NULL; a null row is one
+    // the per-pipeline walk would have refused to parse, so it is left out.
+    if (row.versionResourceId == null || row.pipelineResourceId == null) continue;
+    identities.push({
+      versionId: row.versionId,
+      versionResourceId: row.versionResourceId,
+      pipelineId: row.pipelineId,
+      pipelineResourceId: row.pipelineResourceId,
+    });
   }
-  return ids;
+  return identities;
+}
+
+/** #1020 — the full rows of the saved versions with these DB ids. The lazy half
+ * of `ownedVersionForms`: documents are read and parsed only for the ids asked
+ * for. The caller owns the scoping (its ids come from `listOwnedVersionIdentities`). */
+export function listPipelineVersionsByIds(
+  db: Db,
+  versionIds: readonly string[],
+): PipelineVersion[] {
+  if (versionIds.length === 0) return [];
+  const rows = db
+    .select()
+    .from(pipelineVersions)
+    .where(inArray(pipelineVersions.id, [...versionIds]))
+    .all();
+  return rows.map((row) => PipelineVersionSchema.parse(row));
 }
 
 /**
@@ -493,8 +579,15 @@ export function listVersionResourceIds(db: Db, ownerId: string): Set<string> {
  * indirection stored anywhere.
  */
 export function getLatestPipelineVersion(db: Db, pipelineId: string): PipelineVersion | null {
-  const rows = listPipelineVersions(db, pipelineId);
-  return rows.length > 0 ? rows[rows.length - 1]! : null;
+  // #1410 OR19 — one row, not every version's doc read to keep the last.
+  const row = db
+    .select()
+    .from(pipelineVersions)
+    .where(and(eq(pipelineVersions.pipelineId, pipelineId), eq(pipelineVersions.debug, false)))
+    .orderBy(desc(pipelineVersions.version))
+    .limit(1)
+    .get();
+  return row ? PipelineVersionSchema.parse(row) : null;
 }
 
 /**

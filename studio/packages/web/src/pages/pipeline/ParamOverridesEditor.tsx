@@ -177,6 +177,8 @@ function OverrideRow({
   }
 
   const label = overrideLabel(field, name);
+  // #1415 OR24 — the row's problem is its input's description, and marks it invalid.
+  const problemId = useId();
   const target: PickerTarget = {
     place: (node, text) => place(node, name, coerceOverride(field, text)),
     // The row is written through on every keystroke, so the stored doc holds
@@ -207,6 +209,8 @@ function OverrideRow({
             picker={picker}
             pickerName={name}
             target={target}
+            invalid={problem !== null}
+            describedBy={problem !== null ? problemId : undefined}
           >
             <span className="visually-hidden">{label}</span>
           </PickableInput>
@@ -225,7 +229,9 @@ function OverrideRow({
       </tr>
       {problem !== null && (
         <RowNotes span={COLUMNS.length + 1}>
-          <p className="contract-advisory">{problem}</p>
+          <p id={problemId} className="contract-advisory">
+            {problem}
+          </p>
         </RowNotes>
       )}
     </>

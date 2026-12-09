@@ -14,8 +14,11 @@ import {
   type DatasetAddress,
   type DatasetKind,
   type SqlParameterValue,
+  type StoreIdentityUnavailable,
 } from '@autonomy-studio/shared';
-import { COPY_BATCH_ROWS, SQLITE_BUSY_TIMEOUT_MS } from '../limits.js';
+import { storeIdentityUnavailableReason } from './store-identity.js';
+import { rawCellBytes } from './lookup-bounds.js';
+import { COPY_BATCH_ROWS, SQLITE_BATCH_BYTES, SQLITE_BUSY_TIMEOUT_MS } from '../limits.js';
 // #1196 — the store leaf and the sink, lifted out so `copy-sink.ts` can reach
 // the writer without importing this adapter back. Re-exported below, so every
 // call site outside `connectors/` is unchanged.
@@ -151,6 +154,8 @@ export interface SqliteDatasetRead {
   readonly datasetConfig: Record<string, unknown>;
   /** Rows per pull, and per event-loop yield. Defaults to `COPY_BATCH_ROWS`. */
   readonly batchRows?: number;
+  /** #1237 — raw cell bytes after which a batch ends early. Defaults to `SQLITE_BATCH_BYTES`. */
+  readonly batchBytes?: number;
   /** Honoured at BATCH BOUNDARIES (§10) — a run cancel stops the next pull. */
   readonly signal?: AbortSignal;
   /** #1600 OR41 C5a — an Incremental read's bounds: `old < column <= next`. */
@@ -431,6 +436,7 @@ export async function* readSqliteDatasetBatches(
   if (!Number.isInteger(batchRows) || batchRows < 1) {
     throw new DatasetIoError('permanent', `batchRows must be a positive integer, got ${batchRows}`);
   }
+  const batchBytes = read.batchBytes ?? SQLITE_BATCH_BYTES;
 
   // §8: "a file-backed dataset must re-validate at dispatch and must not assume
   // the stored connection is well-formed" — `routes/connections.ts` runs no
@@ -481,14 +487,17 @@ export async function* readSqliteDatasetBatches(
 
       const batch: SqliteRow[] = [];
       let done = false;
+      let bytes = 0;
       try {
-        while (batch.length < batchRows) {
+        while (batch.length < batchRows && bytes < batchBytes) {
           const next = cursor.next();
           if (next.done === true) {
             done = true;
             break;
           }
-          batch.push(normaliseRow(next.value as Record<string, unknown>));
+          const raw = next.value as Record<string, unknown>;
+          bytes += rawCellBytes(raw);
+          batch.push(normaliseRow(raw));
         }
       } catch (err) {
         throw storeFailure(err, 'the dataset statement failed mid-scan');
@@ -616,10 +625,13 @@ async function resolveSqliteDatasetAddress(args: {
   const dbPath = await confineStorePath(cfg.data.roots, cfg.data.path);
 
   let storeIdentity: string | null = null;
+  let storeIdentityUnavailable: StoreIdentityUnavailable | undefined;
   try {
     const stats = await stat(dbPath);
     storeIdentity = `${stats.dev}:${stats.ino}`;
-  } catch {
+  } catch (err) {
+    // #1202 — the null is explained by a fixed code, never by the errno text.
+    storeIdentityUnavailable = storeIdentityUnavailableReason(err);
     // Unidentifiable — recorded as such. This must never become a refusal, and
     // never a FALSE identity either.
     //
@@ -645,7 +657,13 @@ async function resolveSqliteDatasetAddress(args: {
           return `${nocaseFold(target.schema)}.${nocaseFold(target.table)}`;
         })();
 
-  return { kind: 'sqlite', store: dbPath, storeIdentity, object };
+  return {
+    kind: 'sqlite',
+    store: dbPath,
+    storeIdentity,
+    ...(storeIdentityUnavailable === undefined ? {} : { storeIdentityUnavailable }),
+    object,
+  };
 }
 
 // ---------------------------------------------------------------------------

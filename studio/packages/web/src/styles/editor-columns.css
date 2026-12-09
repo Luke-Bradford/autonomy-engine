@@ -1,0 +1,424 @@
+/* The editor's side columns: triggers, version history and the Code view. */
+
+/* --- #1476 OR28: the editor's Triggers column ------------------------------ */
+
+.pipeline-triggers,
+.pipeline-connection-column {
+  /* A column beside the editor, like version history, but as wide as the
+     shared drawer form inside it needs (`.drawer-layout-open` gives a drawer
+     340px at least). The column scrolls, which keeps the form's sticky footer
+     (Save) in view. */
+  flex: 0 0 clamp(340px, 28vw, 420px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--panel);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-surface);
+}
+
+/* The column is the panel; the form inside it needs no second frame.
+   #1477 slice 5 — the connection column (New or Edit) is the same column. */
+.pipeline-triggers .form-drawer,
+.pipeline-connection-column .form-drawer {
+  border: 0;
+  border-radius: 0;
+}
+
+.pipeline-triggers__list-view {
+  display: flex;
+  flex-direction: column;
+  /* #1594 OR40 S6t — the Activities and version-history columns' padding and gap. */
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.pipeline-triggers__list-view > p {
+  margin: 0;
+}
+
+.pipeline-triggers__list-view[hidden] {
+  display: none;
+}
+
+.pipeline-triggers__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.pipeline-triggers__header h2 {
+  margin: 0;
+  /* No size of its own: the ramp's h2 (the section type). */
+}
+
+.pipeline-triggers__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.pipeline-triggers__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.pipeline-triggers__summary {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pipeline-triggers__meta {
+  font: var(--type-caption);
+  color: var(--muted);
+}
+
+.pipeline-triggers__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* --- U22 slice 1: pipeline version history (#903) ------------------------- */
+
+.version-history {
+  /* #1475 OR27 — a column beside the editor, the full height of `.canvas-body`.
+     Narrower on a small screen, so it does not take a laptop canvas's width;
+     the list scrolls inside it once a pipeline has a long history. */
+  flex: 0 1 clamp(240px, 22vw, 300px);
+  /* Yields to `.canvas-grid`'s floor first, down to a still-readable list. */
+  min-width: 180px;
+  min-height: 0;
+  overflow-y: auto;
+  /* #1594 OR40 S6s — its panel, padding, gap and heading are the Activities
+     column's (the rule shared with `.activity-toolbox`). */
+}
+
+/* #1573 OR38 — the Code view: the version-history column's frame, wider,
+   since a JSON line is long. The editor fills the height between the help and
+   the actions; the problems list scrolls on its own. */
+.pipeline-code {
+  flex-basis: clamp(320px, 32vw, 520px);
+  min-width: 260px;
+  overflow: hidden;
+}
+
+.pipeline-code__editor {
+  flex: 1 1 auto;
+  min-height: 160px;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  font-family: var(--font-mono);
+}
+
+.pipeline-code__editor:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pipeline-code__gutter {
+  flex: none;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-1) var(--space-1) 0;
+  min-width: 48px;
+  text-align: right;
+  color: var(--muted);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.pipeline-code__gutter > div[data-mark='refused'] {
+  color: var(--error);
+  font-weight: var(--weight-strong);
+}
+
+.pipeline-code__gutter > div[data-mark='issue'] {
+  color: var(--warning);
+  font-weight: var(--weight-strong);
+}
+
+.pipeline-code__mark {
+  margin-right: var(--space-1);
+}
+
+.pipeline-code__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  white-space: pre;
+  overflow: auto;
+}
+
+.pipeline-code__summary,
+.pipeline-code__note,
+.pipeline-code__status {
+  margin: 0;
+}
+
+.pipeline-code__status:empty {
+  display: none;
+}
+
+.pipeline-code__problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.pipeline-code__problems li[data-kind='refused'] > span {
+  color: var(--error);
+}
+
+.pipeline-code__actions,
+.pipeline-code__modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* #1573 OR38 S2 — two Code view texts side by side. Scrolls inside its
+   region, both ways: a JSON line is not wrapped, as in the editor. */
+.code-diff {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.code-diff:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.code-diff table {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.code-diff th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.code-diff td {
+  padding: 0 var(--space-2);
+  vertical-align: top;
+}
+
+.code-diff__num {
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.code-diff__text {
+  white-space: pre;
+  color: var(--text);
+}
+
+/* A changed line carries a bar at its edge, in the palette's own token (a
+   tint would be a `color-mix()`, a colour no theme owns; see `.flow-node.selected`).
+   The text keeps full contrast, and the change's kind is also in the cell's
+   hidden word and its side, so it is not colour alone. */
+.code-diff__text[data-mark='removed'] {
+  box-shadow: inset 3px 0 0 var(--error);
+}
+
+.code-diff__text[data-mark='added'] {
+  box-shadow: inset 3px 0 0 var(--success);
+}
+
+.code-diff__fold {
+  color: var(--muted);
+  font-style: italic;
+  padding: var(--space-1) var(--space-2);
+  border-block: 1px dashed var(--border);
+}
+
+.version-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.version-history-row {
+  width: 100%;
+  display: flex;
+  /* The column is 240–300px: the date and shape summary go under the tags
+     rather than being squeezed into one line. */
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  /* No top padding: the first line is the version number's control-height
+     line, so the row's ⋯ beside it lines up by construction. */
+  padding: 0 var(--space-2) var(--space-1);
+  text-align: left;
+  background: transparent;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.version-history-row > strong {
+  line-height: var(--control-h);
+}
+
+.version-history-row:focus-visible {
+  /* Inside the column's scroll box, which clips a ring drawn outside the row. */
+  outline-offset: var(--focus-ring-inset);
+}
+
+.version-history-row:hover {
+  background: var(--bg);
+}
+
+/* The previewed row, marked by more than colour — `aria-pressed` carries it to
+   a screen reader, and the border carries it where colour alone would not. */
+.version-history-row.is-previewing {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+
+.version-history-tag {
+  font-size: var(--type-caption-size);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+}
+
+.version-history-when,
+.version-history-shape {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+/* Pushes the shape summary to the right edge, so the version numbers and the
+   dates stay in scannable columns. */
+.version-history-shape {
+  margin-left: auto;
+}
+
+/* #1569 OR37 — a row and its ⋯ side by side; the row keeps every pixel the
+   ⋯ does not need. */
+.version-history-item__line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.version-history-item__line .version-history-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.version-history-item__line .row-menu__trigger {
+  flex: 0 0 auto;
+  /* Level with the row's first line: both are a control tall, and the row's
+     line starts inside its border. */
+  margin-top: var(--border-width);
+  color: var(--text);
+}
+
+/* "Clone vN as new pipeline" — the name on its own line under the row, so the
+   input has the column's width rather than what is left beside the tags. */
+.version-history-clone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+
+.version-history-clone-status {
+  margin: 0 var(--space-2) var(--space-1);
+  font: var(--type-caption);
+  overflow-wrap: anywhere;
+}
+
+.canvas-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  /* Takes the leftover width exactly as `.canvas-grid` does — swapping between
+     the editor and a preview must not resize the page. */
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.canvas-preview .run-canvas {
+  /* The monitor's `.run-canvas` is a fixed 60vh frame inside a scrolling page.
+     Here the parent flex column already owns the height, so the frame yields to
+     it rather than fighting it. */
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.version-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-surface);
+}
+
+.version-preview-bar .form-actions {
+  margin-left: auto;
+}
+
+.version-preview-refusal {
+  color: var(--warning);
+}
+
+/* #1666 — the version history's empty-state hint sits at the column's own gap,
+   with no paragraph margin added to it. */
+.version-history > .page-hint {
+  margin: 0;
+}

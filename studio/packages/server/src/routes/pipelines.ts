@@ -9,9 +9,11 @@ import {
   DebugRunRequestSchema,
   ManualRunRequestSchema,
   NewPipelineSchema,
+  PaginationQuerySchema,
   PipelineFolderSchema,
   PipelineSummariesResponseSchema,
   PipelineVersionStatesResponseSchema,
+  PipelineVersionSummariesResponseSchema,
   PublishPipelineBodySchema,
   PublishPipelineResultSchema,
   canonicalStringify,
@@ -40,7 +42,11 @@ import {
   getWorkspaceGit,
   isDebugVersion,
   listPipelineVersionStates,
-  listPipelineVersions,
+  listPipelineVersionSummaries,
+  decodeVersionCursor,
+  getLatestPipelineVersion,
+  getSavedPipelineVersion,
+  listPipelineVersionHistoryPage,
   listPipelinesPage,
   restorePipeline,
   updatePipeline,
@@ -53,12 +59,12 @@ import {
   refuseUnresolvableParams,
 } from '../run/start-checks.js';
 import { ArchivedPipelineError } from '../run/launcher.js';
-import { pageArgsFromQuery, requireOwned } from './util.js';
+import { nameSearchFromQuery, pageArgsFromQuery, requireOwned } from './util.js';
 import { exportPipeline, exportPipelineBundle } from '../portability/index.js';
 import { REQUEST_BODY_LIMIT_BYTES } from '../limits.js';
 
 /** `ownerId` is stamped from `request.principal`, never client-supplied. */
-const PipelineWriteBodySchema = NewPipelineSchema.omit({ ownerId: true });
+export const PipelineWriteBodySchema = NewPipelineSchema.omit({ ownerId: true });
 
 /**
  * PATCH body: like the write shape but with NO `.default()` on `concurrency` or
@@ -68,7 +74,7 @@ const PipelineWriteBodySchema = NewPipelineSchema.omit({ ownerId: true });
  * never become a value). Absent = preserve; explicit `null` = clear; the write
  * rules still hold.
  */
-const PipelinePatchBodySchema = PipelineWriteBodySchema.extend({
+export const PipelinePatchBodySchema = PipelineWriteBodySchema.extend({
   concurrency: z.number().int().positive().nullable(),
   folder: PipelineFolderSchema.nullable(),
 }).partial();
@@ -91,7 +97,7 @@ const PipelinePatchBodySchema = PipelineWriteBodySchema.extend({
  *
  * Absent means live-only, matching the pre-#1058 default.
  */
-const ListPipelinesQuerystringSchema = z.object({
+export const ListPipelinesQuerystringSchema = z.object({
   archived: z.enum(['true', 'false']).optional(),
 });
 
@@ -103,13 +109,16 @@ const ListPipelinesQuerystringSchema = z.object({
  * gives: `z.coerce.number()` would read `?after=` as 0 and widen the answer to
  * everything, where a malformed cursor should be a 400.
  */
-const ListVersionsQuerystringSchema = z.object({
+export const ListVersionsQuerystringSchema = z.object({
   after: z
     .string()
     .regex(/^\d{1,15}$/)
     .transform(Number)
     .optional(),
 });
+
+/** #1410 OR19 — the `:v` of `GET .../versions/:v` that names the head. */
+const LATEST_VERSION_SEGMENT = 'latest';
 
 export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
   const { db } = fastify;
@@ -130,8 +139,10 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
     // #1058 — plus the archived selector, parsed ALONGSIDE the pagination args
     // (the `ListRunsQuerystringSchema` idiom) rather than inside them.
     const { archived } = ListPipelinesQuerystringSchema.parse(request.query);
+    // #1410 OR19 — and the picker's `?q=` name search.
     return listPipelinesPage(db, request.principal.ownerId, pageArgsFromQuery(request.query), {
       archived: archived === 'true',
+      ...nameSearchFromQuery(request.query),
     });
   });
 
@@ -145,6 +156,19 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/pipelines/version-states', async (request) =>
     PipelineVersionStatesResponseSchema.parse({
       items: listPipelineVersionStates(db, request.principal.ownerId),
+    }),
+  );
+
+  /**
+   * #1410 OR19 — every saved version of every live pipeline, as summaries (no
+   * doc), in one read: the Triggers page's binding pickers, the editor's
+   * Triggers column and the call-node target picker. It replaces their
+   * per-pipeline N+1 over `/:id/versions`. A static path, so it is matched ahead
+   * of `/:id`.
+   */
+  fastify.get('/api/pipelines/version-summaries', async (request) =>
+    PipelineVersionSummariesResponseSchema.parse({
+      items: listPipelineVersionSummaries(db, request.principal.ownerId),
     }),
   );
 
@@ -464,7 +488,9 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
         'pipeline',
         request.params.id,
       );
-      const { basedOnVersionId, ...doc } = CreatePipelineVersionBodySchema.parse(request.body);
+      const { basedOnVersionId, changeNote, ...doc } = CreatePipelineVersionBodySchema.parse(
+        request.body,
+      );
       /* #907 — an archived pipeline refuses new versions, as publish already
          does on the same resource. Archive is a "stop editing this", not
          merely a "stop running this": it drops the pipeline off the default
@@ -528,7 +554,14 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
               : `stale save for pipeline "${pipeline.id}": it is now at v${String(head.version)}, which is not the version this save was based on — reload or save again from v${String(head.version)}`,
           );
         }
-        return createPipelineVersion(db, { ...doc, pipelineId: pipeline.id });
+        return createPipelineVersion(
+          db,
+          { ...doc, pipelineId: pipeline.id },
+          {
+            authorId: request.principal.id,
+            changeNote,
+          },
+        );
       });
       reply.status(201).send(created);
     },
@@ -704,8 +737,16 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
       'pipeline',
       request.params.id,
     );
+    // #1410 OR19 — a bounded page of summaries, oldest first; a doc is read
+    // from `/versions/:v` when it is opened.
     const { after } = ListVersionsQuerystringSchema.parse(request.query);
-    return listPipelineVersions(db, pipeline.id, { after });
+    const { limit, cursor } = PaginationQuerySchema.parse(request.query);
+    const fromCursor = cursor === undefined ? 0 : decodeVersionCursor(cursor);
+    if (fromCursor === null) throw new BadRequestError('invalid cursor');
+    return listPipelineVersionHistoryPage(db, pipeline.id, {
+      limit,
+      afterVersion: Math.max(after ?? 0, fromCursor),
+    });
   });
 
   fastify.get<{ Params: { id: string; v: string } }>(
@@ -718,9 +759,15 @@ export const pipelinesRoutes: FastifyPluginAsync = async (fastify) => {
         request.params.id,
       );
       const versionNumber = Number(request.params.v);
-      const version = Number.isInteger(versionNumber)
-        ? listPipelineVersions(db, pipeline.id).find((v) => v.version === versionNumber)
-        : undefined;
+      // #1410 OR19 — one row, not the whole history read to find it. `latest`
+      // is the head, for a reader that wants the newest doc without first
+      // listing the versions to learn its number.
+      const version =
+        request.params.v === LATEST_VERSION_SEGMENT
+          ? getLatestPipelineVersion(db, pipeline.id)
+          : Number.isInteger(versionNumber)
+            ? getSavedPipelineVersion(db, pipeline.id, versionNumber)
+            : null;
       if (!version) throw new NotFoundError('pipeline version', request.params.v);
       return version;
     },

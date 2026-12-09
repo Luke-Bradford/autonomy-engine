@@ -33,7 +33,7 @@ Studio: Copy data (copy).
 | enableSkipIncompatibleRow | Supported | Skip incompatible rows |  | [`copy/fs:delimited→sqlite:table`](../packages/server/src/conformance/__tests__/copy-matrix.test.ts)<br>[`copy/postgres:table→fs:json`](../packages/server/src/conformance/__tests__/copy-matrix.test.ts) |
 | redirectIncompatibleRowSettings | Not yet |  | Skipped rows are counted, not written to a side file. |  |
 | logSettings | Supported | Logging, to the run or to a folder on a log connection |  | [`fs/log:copy`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts) |
-| parallelCopies, source partitionOption | Supported | Degree of copy parallelism, Partition option: Dynamic range |  | [postgres-partitions.test.ts](../packages/server/src/connectors/__tests__/postgres-partitions.test.ts) |
+| parallelCopies, source partitionOption | Supported | Degree of copy parallelism, Partition option: Dynamic range (integer, date and time columns, the primary key by default, a Query hook) and Physical partitions of table |  | [postgres-partitions.test.ts](../packages/server/src/connectors/__tests__/postgres-partitions.test.ts) |
 | incremental load (watermark pattern) | Supported | Load: Incremental, with a watermark column |  | [postgres-incremental.test.ts](../packages/server/src/connectors/__tests__/postgres-incremental.test.ts) |
 | parallel runs into one store | Supported | Copies in a parallel ForEach |  | [`copy/parallel→sqlite:table`](../packages/server/src/conformance/__tests__/copy-matrix.test.ts)<br>[`copy/parallel→postgres:table`](../packages/server/src/conformance/__tests__/copy-matrix.test.ts)<br>[`copy/parallel→fs:delimited`](../packages/server/src/conformance/__tests__/copy-matrix.test.ts) |
 | dataIntegrationUnits, enableStaging, preserve | Not yet |  | Studio runs on one machine and has no staging store or ACL copy. |  |
@@ -44,7 +44,7 @@ Studio: Copy data, Files as-is (copy_files).
 
 | ADF property | Status | Studio | Note | Proved by |
 | --- | --- | --- | --- | --- |
-| source and sink file paths, wildcard, recursive | Supported | Source path, Wildcard, Recursive, Sink folder |  | [`fs/activity:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`fs/sink:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`dynamic/copy_files.wildcard`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
+| source and sink file paths, wildcard, recursive | Supported | Source path, Wildcard, Recursive, Sink folder |  | [`fs/activity:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`fs/sink:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`s3/activity:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`s3/sink:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`azure_blob/activity:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`azure_blob/sink:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`dynamic/copy_files.wildcard`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
 | deleteFilesAfterCompletion | Supported | After copy: Delete or Move |  | [`dynamic/copy_files.afterCopy`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
 | logSettings | Supported | Logging to a folder on a log connection |  | [`fs/log:copy_files`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts) |
 
@@ -63,7 +63,7 @@ Studio: Get metadata (get_metadata).
 
 | ADF property | Status | Studio | Note | Proved by |
 | --- | --- | --- | --- | --- |
-| dataset, fieldList | Supported | Path or dataset, Field list |  | [`fs/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`sqlite/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`postgres/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts) |
+| dataset, fieldList | Supported | Path or dataset, Field list |  | [`fs/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`sqlite/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`postgres/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`s3/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`azure_blob/activity:get_metadata`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts) |
 | storeSettings: modifiedDatetimeStart, modifiedDatetimeEnd | Supported | Modified start, Modified end |  | [`dynamic/get_metadata.modifiedStart`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts)<br>[`dynamic/get_metadata.modifiedEnd`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
 
 ## Validation
@@ -82,6 +82,7 @@ Studio: Delete (delete).
 | --- | --- | --- | --- | --- |
 | dataset, recursive, wildcard | Supported | Path type, Path, Wildcard, Recursive |  | [`fs/activity:delete`](../packages/server/src/conformance/__tests__/connector-matrix.test.ts)<br>[`dynamic/delete.wildcard`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
 | enableLogging, logStorageSettings | Supported | Logging, to the run or to a folder |  | [`dynamic/delete.logTo`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts)<br>[`dynamic/delete.logFolder`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
+| enableReliableLogging | Supported | Log mode: Best effort or Reliable |  | [`dynamic/delete.logMode`](../packages/server/src/conformance/__tests__/dynamic-field-matrix.test.ts) |
 | maxConcurrentConnections | Supported | Max concurrent connections |  | [fs-delete.test.ts](../packages/server/src/connectors/__tests__/fs-delete.test.ts) |
 
 ## Script

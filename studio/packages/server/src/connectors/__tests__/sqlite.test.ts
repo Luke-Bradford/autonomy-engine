@@ -137,6 +137,49 @@ describe('reading a `table` dataset', () => {
   });
 });
 
+describe('a batch of large cells (#1237)', () => {
+  it('ends a batch once its cells reach batchBytes, so oversized rows are not pulled together', async () => {
+    const root = tempRoot();
+    const path = join(root, 'blobs.db');
+    const db = new Database(path);
+    db.exec('CREATE TABLE b (id INTEGER PRIMARY KEY, data BLOB)');
+    const insert = db.prepare('INSERT INTO b (id, data) VALUES (?, ?)');
+    for (let i = 1; i <= 6; i += 1) insert.run(i, Buffer.alloc(1000, i));
+    db.close();
+    const batches = await collect(
+      readSqliteDatasetBatches({
+        connectionConfig: { roots: [root], path },
+        datasetKind: 'table',
+        datasetConfig: { table: 'b' },
+        batchRows: 100,
+        batchBytes: 2500,
+      }),
+    );
+    // 1000 B per row: the third row takes the batch to 3000 >= 2500.
+    expect(batches.map((b) => b.length)).toEqual([3, 3]);
+    expect(batches.flat().map((r) => r.id)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('yields a single row that alone exceeds batchBytes, never drops it', async () => {
+    const root = tempRoot();
+    const path = join(root, 'big.db');
+    const db = new Database(path);
+    db.exec('CREATE TABLE b (id INTEGER PRIMARY KEY, data BLOB)');
+    db.prepare('INSERT INTO b (id, data) VALUES (?, ?)').run(1, Buffer.alloc(5000));
+    db.prepare('INSERT INTO b (id, data) VALUES (?, ?)').run(2, Buffer.alloc(10));
+    db.close();
+    const batches = await collect(
+      readSqliteDatasetBatches({
+        connectionConfig: { roots: [root], path },
+        datasetKind: 'table',
+        datasetConfig: { table: 'b' },
+        batchBytes: 100,
+      }),
+    );
+    expect(batches.map((b) => b.length)).toEqual([1, 1]);
+  });
+});
+
 describe('reading a `query` dataset', () => {
   it('binds named parameters as DATA, never as SQL', async () => {
     const root = tempRoot();
@@ -773,7 +816,19 @@ describe('resolveDatasetAddress', () => {
       { kind: 'table', config: { table: 't' } },
     );
     expect(address.storeIdentity).toBeNull();
+    // #1202 — and the null is explained, with a fixed code (ENOENT is not a privilege).
+    expect(address.storeIdentityUnavailable).toBe('error');
     expect(address.object).toBe('main.t');
+  });
+
+  it('leaves storeIdentityUnavailable absent when the identity resolved (#1202)', async () => {
+    const root = tempRoot();
+    const path = seedDb(root, 1);
+    const address = await resolveAddress(
+      { roots: [root], path },
+      { kind: 'table', config: { table: 't' } },
+    );
+    expect('storeIdentityUnavailable' in address).toBe(false);
   });
 
   it('refuses a path outside the connection roots, permanently', async () => {

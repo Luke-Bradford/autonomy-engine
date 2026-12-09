@@ -202,6 +202,70 @@ describe('applyWorkspace (#3 G5c-1)', () => {
     expect(tgtVersion.nodes[0]!.connectionId).not.toBe(conn.id);
   });
 
+  // #1408 OR17 — a storage watch's connection, resourceId → the target's DB id.
+  describe('a storage event trigger', () => {
+    function watchedWorkspace(src: ReturnType<typeof freshDb>['db']) {
+      const conn = createConnection(src, {
+        ownerId: 'local',
+        name: 'Drop folder',
+        kind: 'fs',
+        config: { roots: ['/tmp'] },
+        secretRef: null,
+      });
+      const pipe = createPipeline(src, { ownerId: 'local', name: 'P' });
+      const version = createPipelineVersion(src, baseVersion(pipe.id));
+      const trigger = createTrigger(src, {
+        ...triggerOn(version.id),
+        name: 'On arrival',
+        mode: 'storage_event',
+        schedule: null,
+        storageEvent: { connectionId: conn.id, folderPath: 'inbox', fileName: '*.csv' },
+      });
+      return { conn, trigger };
+    }
+
+    it("remaps the watch onto the target's connection, and a re-pull is unchanged", () => {
+      const src = freshDb().db;
+      const { conn, trigger } = watchedWorkspace(src);
+      const incoming = snapshot(src);
+
+      const tgt = freshDb().db;
+      expect(applyWorkspace(tgt, 'local', incoming, 'sha1', 'main').refused).toBe(false);
+      const tgtConn = getConnectionByResourceId(tgt, 'local', conn.resourceId)!;
+      const applied = getTriggerByResourceId(tgt, 'local', trigger.resourceId)!;
+      expect(applied.storageEvent).toEqual({
+        connectionId: tgtConn.id,
+        folderPath: 'inbox',
+        fileName: '*.csv',
+        recursive: false,
+        pollSeconds: 60,
+      });
+      expect(applied.enabled).toBe(true);
+
+      const again = applyWorkspace(tgt, 'local', incoming, 'sha2', 'main');
+      expect(again.applied.find((a) => a.kind === 'trigger')?.action).toBe('unchanged');
+    });
+
+    it('drops a watch whose connection is not on the branch or here, and lands it disabled, once', () => {
+      const src = freshDb().db;
+      const { conn, trigger } = watchedWorkspace(src);
+      const incoming = snapshot(src);
+      const withoutConn: ParsedWorkspace = {
+        ...incoming,
+        connections: incoming.connections.filter((c) => c.resourceId !== conn.resourceId),
+      };
+
+      const tgt = freshDb().db;
+      expect(applyWorkspace(tgt, 'local', withoutConn, 'sha1', 'main').refused).toBe(false);
+      const applied = getTriggerByResourceId(tgt, 'local', trigger.resourceId)!;
+      expect(applied.storageEvent).toBeNull();
+      expect(applied.enabled).toBe(false);
+
+      const again = applyWorkspace(tgt, 'local', withoutConn, 'sha2', 'main');
+      expect(again.applied.find((a) => a.kind === 'trigger')?.action).toBe('unchanged');
+    });
+  });
+
   /** M1 (#1104) — a one-pipeline workspace whose only node binds a SOURCE and a
    * SINK, plus the branch snapshot of it (both ends already in resourceId-space,
    * which is what an apply consumes). */

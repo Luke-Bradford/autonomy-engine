@@ -698,3 +698,47 @@ describe('availableRefs — item fields from a known element shape (#1420)', () 
     ).toBe(false);
   });
 });
+
+// --- a container's user-property value (#1814) -------------------------------
+
+/** `d` with row 0 of a container's user properties holding `text`. */
+const withUserProperty = (d: Doc, containerId: string, text: string): Doc => ({
+  ...d,
+  containers: d.containers.map((c) =>
+    c.id === containerId ? { ...c, userProperties: [{ name: 'p', value: text }] } : c,
+  ),
+});
+
+describe('availableRefs — a container user-property value (#1814)', () => {
+  const site = (containerId: string) =>
+    ({ kind: 'container', containerId, field: 'userProperties' }) as const;
+
+  for (const [name, d] of CONTAINER_FIXTURES) {
+    it(`${name}: every offer is accepted by the save`, () => {
+      const id = d.containers[0]!.id;
+      const offers = availableRefs(d, site(id), WITH_GLOBALS);
+      expect(offers.length).toBeGreaterThan(0);
+      const before = validatePipelineDoc(d, WITH_GLOBALS);
+      for (const s of offers) {
+        const after = validatePipelineDoc(withUserProperty(d, id, s.insert), WITH_GLOBALS);
+        expect(
+          after.filter((e) => !before.includes(e)),
+          `${id}: ${s.insert}`,
+        ).toEqual([]);
+      }
+    });
+  }
+
+  it('reads the OUTER scope — upstream yes, its own body and ${item} never', () => {
+    const refs = availableRefs(FOREACH, site('loop')).map((s) => s.ref);
+    expect(refs).toContain('nodes.src.output.rows');
+    expect(refs.some((r) => r.startsWith('nodes.body.'))).toBe(false);
+    expect(refs).not.toContain('item');
+    expect(refs).not.toContain('params.apiKey');
+  });
+
+  it('is offered on every kind, and nothing for an unknown id', () => {
+    expect(availableRefs(LOOP, site('lp')).length).toBeGreaterThan(0);
+    expect(availableRefs(LOOP, site('ghost'))).toEqual([]);
+  });
+});

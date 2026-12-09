@@ -245,8 +245,12 @@ export function getRunDetail(id: string, signal?: AbortSignal): Promise<RunDetai
 export function getRunActivityRuns(
   id: string,
   signal?: AbortSignal,
+  /** #1540 — iterations whose rows the page opened, as `<containerId>:<index>`:
+   * kept in the response whatever the server's row cap. */
+  iterations: readonly string[] = [],
 ): Promise<ActivityRunsResponse> {
-  return apiFetch(`/api/runs/${encodeURIComponent(id)}/activity-runs`, {
+  const query = iterations.map((i) => `iteration=${encodeURIComponent(i)}`).join('&');
+  return apiFetch(`/api/runs/${encodeURIComponent(id)}/activity-runs${query ? `?${query}` : ''}`, {
     schema: ActivityRunsResponseSchema,
     signal,
   });

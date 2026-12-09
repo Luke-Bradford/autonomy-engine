@@ -10,6 +10,7 @@ import {
   type ConnectionProbeResult,
 } from '@autonomy-studio/shared';
 import {
+  appendWorkspaceEvent,
   connectionNotReadyReason,
   createConnection,
   createSecret,
@@ -23,11 +24,16 @@ import {
 } from '../repo/index.js';
 import { newId } from '../repo/ids.js';
 import { connectionDependents, regateTriggersForConnection } from '../run/connection-readiness.js';
-import { configKeysChangedByOverlay, probeConnection } from '../connectors/probe.js';
+import {
+  configKeysChangedByOverlay,
+  probeConnection,
+  probeDestinationKeys,
+} from '../connectors/probe.js';
 import { encrypt } from '../secrets/secrets.js';
 import { connectionSecretRefusal, readConnectionSecret } from '../secrets/connection-secret.js';
 import { NotFoundError } from '../errors.js';
-import { pageArgsFromQuery, requireOwned } from './util.js';
+import { takeRateLimit } from './rate-limit.js';
+import { nameSearchFromQuery, pageArgsFromQuery, requireOwned } from './util.js';
 import { exportConnection } from '../portability/index.js';
 
 /**
@@ -38,7 +44,7 @@ import { exportConnection } from '../portability/index.js';
  * plaintext `secret` — encrypted server-side into a `secrets` row before
  * anything touches the DB.
  */
-const ConnectionWriteBodySchema = NewConnectionSchema.omit({
+export const ConnectionWriteBodySchema = NewConnectionSchema.omit({
   ownerId: true,
   secretRef: true,
   parameters: true,
@@ -70,7 +76,7 @@ function toPublic(connection: Connection) {
  * row behind it. `kind` is parsed through the shared enum, so an unknown kind is
  * an honest 400 rather than a sentence about a missing adapter.
  */
-const ProbeDraftBodySchema = z.object({
+export const ProbeDraftBodySchema = z.object({
   kind: ConnectionKindSchema,
   config: z.record(z.string(), z.unknown()),
   secret: z.string().min(1).optional(),
@@ -81,13 +87,36 @@ const ProbeDraftBodySchema = z.object({
  * Both keys absent means "probe exactly what is stored", which is what the
  * connections list needs; the edit form sends the config on screen.
  */
-const ProbeSavedBodySchema = z.object({
+export const ProbeSavedBodySchema = z.object({
   config: z.record(z.string(), z.unknown()).optional(),
   secret: z.string().min(1).optional(),
 });
 
 export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
   const { db, masterKey } = fastify;
+
+  /**
+   * #1203 — every probe attempt is on the workspace-audit record: kind, which
+   * config keys aimed it, the verdict. Never the secret, never a config value.
+   */
+  function auditProbe(
+    principal: { id: string; ownerId: string },
+    kind: string,
+    connection: { id: string; name: string } | null,
+    config: Record<string, unknown>,
+    result: ConnectionProbeResult,
+  ): ConnectionProbeResult {
+    appendWorkspaceEvent(db, principal.ownerId, {
+      type: 'connection.probed',
+      kind,
+      connectionId: connection?.id ?? null,
+      connectionName: connection?.name ?? null,
+      destinationKeys: probeDestinationKeys(config),
+      ok: result.ok,
+      by: principal.id,
+    });
+    return result;
+  }
 
   fastify.post('/api/connections', async (request, reply) => {
     const { secret, ...rest } = ConnectionWriteBodySchema.parse(request.body);
@@ -114,6 +143,7 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
       db,
       request.principal.ownerId,
       pageArgsFromQuery(request.query),
+      nameSearchFromQuery(request.query),
     );
     return { items: page.items.map(toPublic), nextCursor: page.nextCursor };
   });
@@ -260,14 +290,16 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
    * than built here. What bounds it in this fire: `probeConnection`'s
    * process-wide concurrency cap and its per-probe backstop.
    */
-  fastify.post('/api/connections/test', async (request) => {
+  fastify.post('/api/connections/test', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const body = ProbeDraftBodySchema.parse(request.body);
-    return probeConnection({
+    const result = await probeConnection({
       registry: fastify.connectors,
       kind: body.kind,
       config: body.config,
       secret: body.secret ?? null,
     });
+    return auditProbe(request.principal, body.kind, null, body.config, result);
   });
 
   /**
@@ -312,7 +344,8 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
    * was sent at all. It names the changed keys and the two ways forward rather
    * than failing blank.
    */
-  fastify.post<{ Params: { id: string } }>('/api/connections/:id/test', async (request) => {
+  fastify.post<{ Params: { id: string } }>('/api/connections/:id/test', async (request, reply) => {
+    takeRateLimit(fastify.storeProbeLimiter, request, reply);
     const existing = requireOwned(
       getConnection(db, request.params.id),
       request.principal,
@@ -333,7 +366,7 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
             `this test would spend the stored secret on settings the saved connection does not have ` +
             `(${changed.join(', ')} changed) — save the change, or type the secret to test it here`,
         };
-        return result;
+        return auditProbe(request.principal, existing.kind, existing, config, result);
       }
     }
 
@@ -350,16 +383,17 @@ export const connectionsRoutes: FastifyPluginAsync = async (fastify) => {
           ok: false,
           error: connectionSecretRefusal(read.reason),
         };
-        return result;
+        return auditProbe(request.principal, existing.kind, existing, config, result);
       }
     }
 
-    return probeConnection({
+    const result = await probeConnection({
       registry: fastify.connectors,
       kind: existing.kind,
       config,
       secret,
     });
+    return auditProbe(request.principal, existing.kind, existing, config, result);
   });
 
   // Version-stamped JSON export (P1c). `exportConnection` does its own

@@ -31,20 +31,20 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import {
+  LAUNCHD_LABEL,
+  SERVICE_HOME,
+  SERVICE_REPO,
+  SERVICE_URL,
+  control,
+  readInfo,
+} from './service-control.mjs';
 
-/** Everything about the installed service, in one place. */
-const SERVICE_HOME = join(homedir(), '.autonomy-studio', 'service');
-const SERVICE_REPO = join(SERVICE_HOME, 'repo');
 const SERVICE_STUDIO = join(SERVICE_REPO, 'studio');
 const BUILT_SHA = join(SERVICE_HOME, 'built.sha');
-const LAUNCHD_LABEL = 'com.autonomy.studio-server';
 /** Held for the duration of a refresh — see `withLock`. */
 const REFRESH_LOCK = join(SERVICE_HOME, 'refresh.lock');
-/** The address the launchd plist binds. Stated here so `status` can probe it. */
-const SERVICE_URL = 'http://127.0.0.1:8788';
-
 /**
  * A failure this script REPORTS, as against one it lets escape as a stack trace.
  *
@@ -284,6 +284,18 @@ async function doRefresh() {
   return 0;
 }
 
+/** The applet's one read: a single JSON line, never an error for a stopped service. */
+async function info() {
+  console.log(JSON.stringify(await readInfo()));
+  return 0;
+}
+
+/** start | stop | restart: `launchctl` against the one installed agent. */
+function operate(action) {
+  control(action);
+  return 0;
+}
+
 const [, , command = 'status'] = process.argv;
 let exit = 1;
 try {
@@ -292,7 +304,14 @@ try {
       ? await refresh()
       : command === 'status'
         ? await status()
-        : (console.error(`unknown command '${command}' — use status or refresh`), 1);
+        : command === 'info'
+          ? await info()
+          : ['start', 'stop', 'restart'].includes(command)
+            ? operate(command)
+            : (console.error(
+                `unknown command '${command}' — use status, info, refresh, start, stop or restart`,
+              ),
+              1);
 } catch (err) {
   /* A REPORTED failure prints its message; anything else is a bug in this
      script and keeps its stack, because that is what a stack is for. */

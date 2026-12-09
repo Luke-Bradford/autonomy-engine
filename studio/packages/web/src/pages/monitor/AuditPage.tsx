@@ -6,6 +6,16 @@ import { describeWorkspaceEvent } from './describeWorkspaceEvent';
 import { When } from '../../lib/When';
 import { PageHeader } from '../../lib/PageHeader';
 import { OneLine } from '../../lib/OneLine';
+import { Skeleton } from '../../lib/Skeleton';
+import { useVirtualRows, type VirtualRows } from '../../lib/useVirtualRows';
+import { VirtualPad } from '../../lib/VirtualPad';
+import { gappedRows } from '../../lib/gappedRows';
+import { Status } from '../../shell/announcer';
+
+/** When, Who, What happened. */
+const AUDIT_COLUMNS = 3;
+/** One line per entry (`OneLine`); the estimate for rows not yet measured. */
+const AUDIT_ROW_HEIGHT = 36;
 
 /**
  * #1075 — Monitor › Audit: the workspace's own history.
@@ -50,6 +60,17 @@ export function AuditPage() {
   );
   const { items, error, loading, busy, stalled, hasMore, lastUpdatedAt, loadMore, refresh } =
     usePagedList(fetchPage);
+  // #1411 OR20 — the log only grows as older pages load; past a hundred
+  // entries only the rows in view are drawn.
+  const {
+    attachBody: auditAttachBody,
+    indexes: auditIndexes,
+    gapBefore: auditGapBefore,
+    padTop: auditPadTop,
+    padBottom: auditPadBottom,
+    rowCount: auditRowCount,
+    rowProps: auditRowProps,
+  } = useVirtualRows({ count: items?.length ?? 0, rowHeight: AUDIT_ROW_HEIGHT });
 
   return (
     <section aria-labelledby="audit-heading">
@@ -66,7 +87,7 @@ export function AuditPage() {
         <button type="button" onClick={refresh} disabled={busy && !stalled}>
           Refresh audit log
         </button>
-        <span role="status">{stalled ? PAGE_STALLED_LABEL : ''}</span>
+        <Status as="span">{stalled ? PAGE_STALLED_LABEL : ''}</Status>
       </PageHeader>
 
       <p className="page-hint">
@@ -86,7 +107,7 @@ export function AuditPage() {
         </p>
       )}
 
-      {loading && error === null && <p className="notice">Loading the audit log…</p>}
+      {loading && error === null && <Skeleton label="Loading the audit log…" shape="table" />}
 
       {/* Suppressed while an error is showing. Both sentences can be true at
           once — the log WAS empty as of the last good read, and the refresh
@@ -95,14 +116,14 @@ export function AuditPage() {
           is the newer fact, and it is the one that says the screen is not
           current. */}
       {items !== null && items.length === 0 && error === null && (
-        <p role="status" className="notice">
+        <Status className="notice">
           Nothing has happened to this workspace yet. Connecting a repository, archiving a pipeline
           or applying an import records an entry here.
-        </p>
+        </Status>
       )}
 
       {items !== null && items.length > 0 && (
-        <table>
+        <table aria-rowcount={auditRowCount}>
           <caption className="visually-hidden">
             Workspace audit log, most recent entry first
           </caption>
@@ -113,10 +134,18 @@ export function AuditPage() {
               <th scope="col">What happened</th>
             </tr>
           </thead>
-          <tbody>
-            {items.map((row) => (
-              <AuditRow key={row.id} row={row} />
-            ))}
+          <tbody ref={auditAttachBody}>
+            <VirtualPad height={auditPadTop} columns={AUDIT_COLUMNS} />
+            {gappedRows(
+              auditIndexes,
+              auditGapBefore,
+              AUDIT_COLUMNS,
+              (i) => items[i]!.id,
+              (i) => (
+                <AuditRow row={items[i]!} rowProps={auditRowProps(i)} />
+              ),
+            )}
+            <VirtualPad height={auditPadBottom} columns={AUDIT_COLUMNS} />
           </tbody>
         </table>
       )}
@@ -140,11 +169,17 @@ export function AuditPage() {
   );
 }
 
-function AuditRow({ row }: { row: WorkspaceEventRow }) {
+function AuditRow({
+  row,
+  rowProps,
+}: {
+  row: WorkspaceEventRow;
+  rowProps: ReturnType<VirtualRows['rowProps']>;
+}) {
   const { summary, detail } = describeWorkspaceEvent(row.payload);
   const hasDetail = detail !== null && detail !== '';
   return (
-    <tr>
+    <tr {...rowProps}>
       <td>
         <When ms={row.createdAt} />
       </td>

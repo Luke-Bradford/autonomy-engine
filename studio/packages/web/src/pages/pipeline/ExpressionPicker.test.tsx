@@ -11,7 +11,7 @@ import {
   type GlobalRead,
   type VariableDef,
 } from '@autonomy-studio/shared';
-import { NodePanel } from './PipelineCanvas';
+import { NodePanel } from './NodePanel';
 import { ExpressionPicker } from './ExpressionPicker';
 import { createCanvasStore } from './canvasStore';
 import { validateCanvas } from './canvasDoc';

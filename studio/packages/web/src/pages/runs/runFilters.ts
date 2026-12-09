@@ -329,11 +329,14 @@ export function dayRangeBounds(
 }
 
 /**
- * What an empty run list says. One string, because the Runs page and Home both
+ * What an empty run list says. One copy, because the Runs page and Home both
  * show it, and it names every way a run starts (#1395 added the editor's Run).
+ * #1398 OR7 — a title and a body, for the empty state (`NoRunsYet`).
  */
-export const NO_RUNS_YET =
-  "No runs yet. Press Run in a pipeline's editor, or fire a trigger, to start one.";
+export const NO_RUNS_YET = {
+  title: 'No runs yet',
+  body: "Press Run in a pipeline's editor, or fire a trigger, to start one.",
+} as const;
 
 /** Whether ANY axis is narrowing — the empty state needs to tell the operator
  * "nothing matches these filters" apart from "you have no runs". */
@@ -392,6 +395,14 @@ export function pipelineRunsPath(pipelineId: string): string {
  * list's own `?trigger=` param. */
 export function triggerRunsPath(triggerId: string): string {
   return runsListPath(RUN_FILTER_PARAMS.triggerId, triggerId);
+}
+
+/** #1399 OR8 — the runs list over a window, optionally of one status (Home's
+ * runs tile), under the list's own `?since=` and `?status=` params. */
+export function runsInWindowPath(since: RunSince, status?: RunStatus): string {
+  const query = new URLSearchParams({ [RUN_FILTER_PARAMS.since]: since });
+  if (status !== undefined) query.set(RUN_FILTER_PARAMS.status, status);
+  return `/monitor/runs?${query.toString()}`;
 }
 
 /** The runs list under one of its own filter params. */

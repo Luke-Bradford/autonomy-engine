@@ -802,3 +802,55 @@ describe('#1600 OR41 C11c-2 — a Web with no Request URL', () => {
     ]);
   });
 });
+
+// #1408 OR17 — a storage event trigger depends on the connection it watches.
+describe('a storage event trigger depends on its watched connection', () => {
+  function watcherOn(db: Db, connectionId: string): string {
+    return createTrigger(db, {
+      ownerId: 'local',
+      name: 'On arrival',
+      pipelineVersionId: versionWithNodes(db, 'local', []),
+      params: {},
+      mode: 'storage_event',
+      schedule: null,
+      webhook: null,
+      storageEvent: { connectionId, folderPath: 'inbox' },
+      concurrency: { policy: 'queue' },
+      runWindows: null,
+      enabled: true,
+    }).id;
+  }
+
+  function fsConnection(db: Db): string {
+    return createConnection(db, {
+      ownerId: 'local',
+      name: 'Drop folder',
+      kind: 'fs',
+      config: { roots: ['/tmp'] },
+      secretRef: null,
+    }).id;
+  }
+
+  it('the preview names it, and deleting the connection disables it', () => {
+    const { db } = freshDb();
+    const connId = fsConnection(db);
+    const tId = watcherOn(db, connId);
+    const other = watcherOn(db, fsConnection(db));
+
+    expect(connectionDependents(db, 'local', connId).triggers).toEqual([
+      { id: tId, name: 'On arrival' },
+    ]);
+    deleteConnection(db, connId);
+    expect(regateTriggersForConnection(db, connId)).toEqual([tId]);
+    expect(getTrigger(db, tId)!.enabled).toBe(false);
+    expect(getTrigger(db, other)!.enabled).toBe(true);
+  });
+
+  it('is left alone while the watched connection is still ready', () => {
+    const { db } = freshDb();
+    const connId = fsConnection(db);
+    const tId = watcherOn(db, connId);
+    expect(regateTriggersForConnection(db, connId)).toEqual([]);
+    expect(getTrigger(db, tId)!.enabled).toBe(true);
+  });
+});

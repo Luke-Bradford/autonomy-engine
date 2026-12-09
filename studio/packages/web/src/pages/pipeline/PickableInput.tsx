@@ -1,8 +1,8 @@
 import { useId, type ReactNode } from 'react';
 import { AboutHelp } from '../../lib/HelpDisclosure';
 import type { FieldPicker, PickerTarget } from './ConfigFieldControl';
-import { ExpressionPicker } from './ExpressionPicker';
-import { fieldPickerProps, useCaretInsert } from './useCaretInsert';
+import { FieldFlyout } from './FieldFlyout';
+import { useCaretInsert } from './useCaretInsert';
 
 /**
  * One text input that can take the U8a flyout. A component rather than inline
@@ -25,6 +25,8 @@ export function PickableInput({
   after,
   about,
   required = false,
+  invalid = false,
+  describedBy,
   children,
 }: {
   value: string;
@@ -45,6 +47,10 @@ export function PickableInput({
   about?: { name: string; note: ReactNode };
   /** The value must be given: `aria-required`, beside the label's `RequiredMark`. */
   required?: boolean;
+  /** #1415 OR24 — the value is wrong now: `aria-invalid`, beside `describedBy`'s error. */
+  invalid?: boolean;
+  /** #1415 OR24 — the id of the row note about this value; read before the `?` note. */
+  describedBy?: string | undefined;
   children: ReactNode;
 }) {
   const { ref, onSelect, insert, functionOptions } = useCaretInsert<HTMLInputElement>();
@@ -60,7 +66,12 @@ export function PickableInput({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           aria-required={required || undefined}
-          aria-describedby={about === undefined ? undefined : aboutId}
+          aria-invalid={invalid || undefined}
+          aria-describedby={
+            [describedBy, about === undefined ? undefined : aboutId]
+              .filter((id) => id !== undefined)
+              .join(' ') || undefined
+          }
         />
         {after}
       </label>
@@ -69,12 +80,14 @@ export function PickableInput({
           {about.note}
         </AboutHelp>
       )}
-      {picker && target && (
-        <ExpressionPicker
-          fieldName={pickerName}
-          {...fieldPickerProps({ insert, functionOptions }, picker, target, value, onChange)}
-        />
-      )}
+      <FieldFlyout
+        caret={{ insert, functionOptions }}
+        picker={picker}
+        target={target}
+        text={value}
+        onChange={onChange}
+        fieldName={pickerName}
+      />
     </div>
   );
 }

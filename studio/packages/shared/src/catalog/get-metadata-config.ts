@@ -69,6 +69,13 @@ export const GET_METADATA_FIELDS_BY_CONNECTION_KIND = {
   fs: [...GET_METADATA_FS_FIELDS, 'structure', 'columnCount'],
   sqlite: GET_METADATA_TABLE_FIELDS,
   postgres: GET_METADATA_TABLE_FIELDS,
+  // #1406 OR15 S4b — a mysql table, as a postgres one.
+  mysql: GET_METADATA_TABLE_FIELDS,
+  // #1404 OR13 S3c — an object or folder on S3 answers what a file system path
+  // does, and a delimited dataset there its columns.
+  s3: [...GET_METADATA_FS_FIELDS, 'structure', 'columnCount'],
+  // #1404 OR13 S4d — and a blob or folder on Azure Blob storage.
+  azure_blob: [...GET_METADATA_FS_FIELDS, 'structure', 'columnCount'],
 } as const satisfies Record<string, readonly GetMetadataField[]>;
 type GetMetadataConnectionKind = keyof typeof GET_METADATA_FIELDS_BY_CONNECTION_KIND;
 
@@ -136,6 +143,9 @@ export const GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND = {
   fs: GET_METADATA_WAIT_UNTIL,
   sqlite: TABLE_WAIT_UNTIL,
   postgres: TABLE_WAIT_UNTIL,
+  mysql: TABLE_WAIT_UNTIL,
+  s3: GET_METADATA_WAIT_UNTIL,
+  azure_blob: GET_METADATA_WAIT_UNTIL,
 } as const satisfies Record<GetMetadataConnectionKind, readonly GetMetadataWaitUntil[]>;
 
 export const getMetadataConfigSchema = z
@@ -303,19 +313,24 @@ export function untickedGetMetadataFields(
  *
  * C8d-2b — a table waits until it exists or holds a row; It is at least N
  * bytes is a file's, refused on a database.
+ *
+ * #1404 OR13 S3c — an s3 connection is a file store too: a path or a file
+ * dataset, as on a file system. So is an azure_blob one (S4d).
  */
 export function getMetadataKindIssue(
   config: GetMetadataConfig,
   connectionKind: GetMetadataConnectionKind,
   bindsDataset: boolean,
 ): string | undefined {
-  if (connectionKind === 'fs') {
+  if (connectionKind === 'fs' || connectionKind === 's3' || connectionKind === 'azure_blob') {
     if (bindsDataset) {
       if (config.path !== undefined) return BOTH_PATH_AND_DATASET;
       return fileDatasetFieldIssue(config.fieldList);
     }
     if (config.path === undefined) {
-      return 'File or folder path, or a delimited or Excel dataset chosen on Source, is required on a file system connection';
+      return connectionKind === 'fs'
+        ? 'File or folder path, or a delimited or Excel dataset chosen on Source, is required on a file system connection'
+        : `File or folder path, or a delimited dataset chosen on Source, is required on ${connectionKind === 's3' ? 'an s3' : 'an azure_blob'} connection`;
     }
     return pathFieldIssue(config.fieldList);
   }

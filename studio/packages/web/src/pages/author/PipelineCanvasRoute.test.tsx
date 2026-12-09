@@ -8,11 +8,18 @@ import { PipelineCanvasRoute } from './PipelineCanvasRoute';
 import { ApiError } from '../../api/client';
 import { renderWithRouter } from '../../testing/renderWithRouter';
 import * as pipelinesApi from '../../api/pipelines';
+import * as connectionsApi from '../../api/connections';
 import { createPipelinesStore, type PipelinesStore } from '../../stores/pipelinesStore';
 
 vi.mock('../../api/pipelines', async (importActual) => ({
   ...(await importActual<typeof import('../../api/pipelines')>()),
   getPipeline: vi.fn(),
+  listPipelineVersions: vi.fn(() => new Promise(() => {})),
+}));
+
+vi.mock('../../api/connections', async (importActual) => ({
+  ...(await importActual<typeof import('../../api/connections')>()),
+  listConnections: vi.fn(() => new Promise(() => {})),
 }));
 
 // The canvas is React-Flow-heavy and has its own coverage; this file is about
@@ -57,6 +64,8 @@ vi.mock('../pipeline/PipelineCanvas', () => ({
 }));
 
 const getMock = vi.mocked(pipelinesApi.getPipeline);
+const versionsMock = vi.mocked(pipelinesApi.listPipelineVersions);
+const connectionsMock = vi.mocked(connectionsApi.listConnections);
 
 /** An archived row, as `archivePipeline` returns one. */
 const ARCHIVED_ROW_BASE: Pipeline = {
@@ -118,6 +127,21 @@ afterEach(() => {
 });
 
 describe('PipelineCanvasRoute', () => {
+  it('starts the canvas reads in parallel with getPipeline, and still gates the heading on the name (#720)', async () => {
+    let resolvePipeline: (p: Pipeline) => void = () => {};
+    getMock.mockReturnValue(new Promise<Pipeline>((r) => (resolvePipeline = r)));
+    renderRoute('/author/pipelines/pl_1');
+    // getPipeline is still pending, yet versions + connections are already in flight.
+    expect(getMock).toHaveBeenCalledTimes(1);
+    expect(versionsMock).toHaveBeenCalledWith('pl_1');
+    expect(connectionsMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/^canvas:/)).not.toBeInTheDocument();
+    await act(async () => {
+      resolvePipeline({ ...ARCHIVED_ROW_BASE, archived: false });
+    });
+    expect(await screen.findByText('canvas:pl_1:Nightly digest')).toBeInTheDocument();
+  });
+
   it('resolves the pipeline by id and hands its NAME to the canvas', async () => {
     renderRoute('/author/pipelines/pl_1');
     expect(await screen.findByText('canvas:pl_1:Nightly digest')).toBeInTheDocument();
@@ -175,6 +199,11 @@ describe('PipelineCanvasRoute', () => {
     // A heading that later swaps to the real name reads as a flicker of the
     // WRONG pipeline, which is worse than a moment of "Loading".
     expect(await screen.findByText(/Loading pipeline/i)).toBeInTheDocument();
+    // #1398 OR7 — said by a canvas skeleton, not a line of text on a blank page.
+    expect(screen.getByRole('status', { name: 'Loading pipeline…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   });
 
   it('calls a 404 what it is, rather than reporting a fault', async () => {

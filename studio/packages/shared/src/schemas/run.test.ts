@@ -314,6 +314,7 @@ describe('#1484 — the runs grid sort ranks', () => {
       'Rerun from activity',
       'Rerun from failed',
       'Schedule',
+      'Storage event',
       'Tumbling window',
       'Webhook',
     ]);

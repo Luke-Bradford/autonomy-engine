@@ -46,6 +46,27 @@ export const PaginationQuerySchema = z.object({
 });
 export type PaginationQuery = z.infer<typeof PaginationQuerySchema>;
 
+/** #1410 OR19 — the longest `?q=` a name search accepts. Longer is a 400:
+ * no resource name a picker searches for runs past it. SSOT. */
+export const MAX_NAME_SEARCH_LENGTH = 100;
+
+/**
+ * #1410 OR19 — `?q=` on the lists a picker chooses from (pipelines,
+ * connections, datasets, secrets, global parameters): keep the rows whose name
+ * contains it, ignoring case. Parsed beside `PaginationQuerySchema`, so the
+ * filtered list pages the same way. A blank `q` (a cleared search box) is no
+ * filter, not a 400.
+ */
+export const NameSearchQuerySchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(MAX_NAME_SEARCH_LENGTH)
+    .optional()
+    .transform((q) => (q === undefined || q === '' ? undefined : q)),
+});
+export type NameSearchQuery = z.infer<typeof NameSearchQuerySchema>;
+
 /**
  * The response envelope. `nextCursor` is the handle to fetch the NEXT page, or
  * `null` when this page is the last — the server sets it to `null` precisely

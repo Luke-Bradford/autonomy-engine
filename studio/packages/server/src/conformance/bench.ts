@@ -32,6 +32,9 @@ export interface Bench {
     readonly postgres?: EndpointStore;
     readonly fsDelimited: EndpointStore;
     readonly s3: EndpointStore;
+    readonly azureBlob: EndpointStore;
+    readonly gcs: EndpointStore;
+    readonly mysql: EndpointStore;
   };
   close(): Promise<void>;
 }
@@ -58,7 +61,11 @@ export async function openBench(): Promise<Bench> {
   const sqlite = await ENDPOINT_STORES['sqlite:table']!(h);
   const fsDelimited = await ENDPOINT_STORES['fs:delimited']!(h);
   const s3 = await ENDPOINT_STORES['s3:delimited']!(h);
+  const azureBlob = await ENDPOINT_STORES['azure_blob:delimited']!(h);
+  const gcs = await ENDPOINT_STORES['gcs:delimited']!(h);
   const postgres = postgresAvailable() ? await ENDPOINT_STORES['postgres:table']!(h) : undefined;
+  // #1406 OR15 S4b — a table store on the worker's fake MySQL.
+  const mysql = await ENDPOINT_STORES['mysql:table']!(h);
   const connections: Partial<Record<ConnectionKind, string>> = {
     http: await conn('http', { baseUrl: server.url }),
     anthropic_api: await conn('anthropic_api', { baseUrl: server.url }, FIXTURE_KEY),
@@ -68,6 +75,9 @@ export async function openBench(): Promise<Bench> {
     fs: await conn('fs', { roots: [fsRoot], writable: true }),
     sqlite: sqlite.connectionId,
     s3: s3.connectionId,
+    azure_blob: azureBlob.connectionId,
+    gcs: gcs.connectionId,
+    mysql: mysql.connectionId,
     ...(postgres === undefined ? {} : { postgres: postgres.connectionId }),
   };
   return {
@@ -75,7 +85,15 @@ export async function openBench(): Promise<Bench> {
     server,
     connections,
     fsRoot,
-    stores: { sqlite, fsDelimited, s3, ...(postgres === undefined ? {} : { postgres }) },
+    stores: {
+      sqlite,
+      fsDelimited,
+      s3,
+      azureBlob,
+      gcs,
+      mysql,
+      ...(postgres === undefined ? {} : { postgres }),
+    },
     async close() {
       await h.close();
       await server.close();
@@ -96,6 +114,9 @@ function storeOf(bench: Bench, kind: ConnectionKind): EndpointStore {
   if (kind === 'postgres' && bench.stores.postgres !== undefined) return bench.stores.postgres;
   if (kind === 'fs') return bench.stores.fsDelimited;
   if (kind === 's3') return bench.stores.s3;
+  if (kind === 'azure_blob') return bench.stores.azureBlob;
+  if (kind === 'gcs') return bench.stores.gcs;
+  if (kind === 'mysql') return bench.stores.mysql;
   throw new Error(`no dataset store for ${kind}`);
 }
 
@@ -233,13 +254,20 @@ export const BASE_NODES: Record<
       config: { fieldList: ['exists'] },
     };
   },
-  delete: async (b, kind) => ({
-    id: 'n',
-    type: 'delete',
-    position: at,
-    connectionId: connectionOf(b, kind),
-    config: { pathType: 'file', path: benchFile(b) },
-  }),
+  delete: async (b, kind) => {
+    // #1404 S3b, S4c — on s3 and azure_blob, the object a planted dataset holds.
+    const store =
+      kind === 's3' ? b.stores.s3 : kind === 'azure_blob' ? b.stores.azureBlob : undefined;
+    const path =
+      store === undefined ? benchFile(b) : String((await store.plant('canonical')).config['path']);
+    return {
+      id: 'n',
+      type: 'delete',
+      position: at,
+      connectionId: connectionOf(b, kind),
+      config: { pathType: 'file', path },
+    };
+  },
   copy: async (b, kind) => {
     const source = await canonicalDataset(b, kind);
     const sink = b.stores.sqlite;
@@ -262,12 +290,17 @@ export const BASE_NODES: Record<
   copy_files: async (b, kind) => {
     const sinkFolder = join(b.fsRoot, `out${++fileSeq}`);
     mkdirSync(sinkFolder);
+    // #1404 S3d, S4e — on s3 and azure_blob, the object a planted dataset holds.
+    const store =
+      kind === 's3' ? b.stores.s3 : kind === 'azure_blob' ? b.stores.azureBlob : undefined;
+    const sourcePath =
+      store === undefined ? benchFile(b) : String((await store.plant('canonical')).config['path']);
     return {
       id: 'n',
       type: 'copy_files',
       position: at,
       connectionIds: { source: connectionOf(b, kind), sink: connectionOf(b, 'fs') },
-      config: { pathType: 'file', sourcePath: benchFile(b), sinkFolder },
+      config: { pathType: 'file', sourcePath, sinkFolder },
     };
   },
   lookup: async (b, kind) => {

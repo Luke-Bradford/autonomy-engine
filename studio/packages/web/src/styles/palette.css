@@ -1,0 +1,158 @@
+/*
+ * The MVP shell's palette. It predates Fluent and is NOT Fluent-ized yet (that
+ * is U4+), so it cannot read Fluent's `--colorXxx` design tokens: Fluent scopes
+ * those to the FluentProvider ROOT ELEMENT, and `:root`/`body` are ANCESTORS of
+ * it — custom properties inherit downwards only. Hence its own two-block
+ * palette, switched by the `data-theme` attribute `syncColorScheme` writes from
+ * `uiStore.themeMode` (U1). Every colour in the sheets `index.css` lists must
+ * be a var declared here, in BOTH blocks — `palette.test.ts` enforces that, because a stray
+ * literal or a missing light override is invisible until someone eyeballs light
+ * mode.
+ */
+:root {
+  --bg: #0f1115;
+  --panel: #171a21;
+  --panel-2: #1e222b;
+  --border: #2a2f3a;
+  --text: #e6e8ee;
+  --muted: #9aa3b2;
+  --accent: #6ea8fe;
+  --error: #ff6b6b;
+  --success: #58d68d;
+  --warning: #f0b429;
+  /* U8a — the drop shadow that lifts a field-anchored flyout off the panel
+     behind it. A colour, so it belongs in the palette rather than inline in the
+     rule: dark mode casts a BLACK shadow, which is invisible against a light
+     surface, so light mode needs its own. */
+  --shadow: rgba(0, 0, 0, 0.25);
+  /* U6a — business BRANCH edges. A neutral hue, deliberately not green/red:
+     those are taken by success/failure, and a branch is a routing decision, not
+     an outcome. Graphical (a ~1.5px stroke), so the bar is WCAG 1.4.11's 3:1
+     against the CANVAS surface — which is Fluent's --colorNeutralBackground1
+     (#292929 dark / #ffffff light), NOT --bg. Both measured in the browser and
+     pinned in e2e/edge-typing.spec.ts. */
+  --branch: #b98cf5;
+  /* U6c — the container group box. TRANSLUCENT on purpose: it is drawn behind
+     its children over React Flow's own canvas surface (Fluent's
+     --colorNeutralBackground1, not --bg), so an opaque panel colour would either
+     punch a hole in the canvas or wash the dot grid out entirely. Alpha lets the
+     grid read through and keeps the box a region rather than a large node.
+
+     The HUE is --muted's grey (#9aa3b2), and deliberately NOT --accent: that is
+     the `completion` edge hue (see .edge-variant-completion below) as well as the
+     selection colour, so an accent wash would paint every container in the
+     language of an edge outcome. A container is a grouping, not an outcome — the
+     same reasoning that gave `branch` its own neutral hue above. It cannot be
+     `var(--muted)` itself: this palette is one colour literal per variable, which
+     is what makes palette.test.ts's non-vacuity check work. */
+  --container-fill: rgba(154, 163, 178, 0.1);
+  /* #967 — the token-flow chart's two series, and the repo's FIRST chart hues.
+     A CATEGORICAL pair (input vs output are identities, not magnitudes), so they
+     are two distinct hues rather than two steps of one ramp. Blue/amber and not
+     blue/green: the pair has to survive colour-vision deficiency, and blue-green
+     is the classic pair that does not.
+
+     Validated, not eyeballed — both modes clear the six checks (OKLCH lightness
+     band, chroma floor, adjacent CVD separation, normal-vision separation, and
+     3:1 against the surface, which is what WCAG 1.4.11 asks of a graphical
+     object). Worst adjacent CVD separation is dE 22.4 dark / 20.6 light on the
+     palette validator's own scale, well above its floor of 8.
+
+     THAT FIGURE IS AUTHORING-TIME PROVENANCE, NOT A CI-ENFORCED BOUND — it comes
+     from an external validator, on a perceptual scale this repo has no
+     implementation of, so nothing here can recompute it and no test asserts it.
+     Recorded with its source so a later reader knows which, rather than as a
+     bare number inviting the confidence of a measurement. The independently
+     reproducible half, checked with a stdlib CIE76 dE over Vienot-1999
+     protan/deutan/tritan simulations: the pair separates by dE 96+ under ALL
+     THREE, against 100 under normal vision — i.e. CVD barely degrades it. The
+     e2e (`token-flow-chart.spec.ts`) pins what a test honestly can: that each
+     series resolves its OWN token, in both themes.
+
+     They are also never the ONLY encoding: the legend and each bar's own text
+     name the series.
+
+     Deliberately NOT --accent or the outcome hues. Those already mean selection
+     and success/failure/completion, and a chart series is neither — the same
+     reasoning that gave --branch and --container-fill their own hues. */
+  --chart-tokens-in: #4a90e2;
+  --chart-tokens-out: #bd8330;
+  color-scheme: dark;
+}
+
+/*
+ * `:root[data-theme='light']` (specificity 0,2,0 — a pseudo-class and an
+ * attribute selector, both class-column) outranks the base `:root` (0,1,0)
+ * regardless of source order — a bare `[data-theme='light']` is also (0,1,0),
+ * so it would tie and silently depend on ordering. Foreground hues are darkened well past their
+ * dark-mode counterparts to hold contrast on a light surface.
+ */
+:root[data-theme='light'] {
+  --bg: #f3f4f7;
+  --panel: #ffffff;
+  --panel-2: #e9ebf0;
+  --border: #d0d4dd;
+  --text: #1b1d23;
+  --muted: #5b6270;
+  --accent: #2a5db0;
+  --error: #c02828;
+  /* #15703f, not a lighter green: on `--bg` the status pills are 0.72rem, i.e.
+     small text, so WCAG AA wants 4.5:1 — a lighter green lands on the margin. */
+  --success: #15703f;
+  /* Same reasoning as `--success`: the dark-mode amber (#f0b429) measures 1.69:1
+     on `--bg` (1.86:1 on `--panel`), so light mode takes a dark amber — measured
+     5.75:1 on `--bg` — rather than a brighter one that reads as amber but fails
+     the pills' small text. Both numbers are asserted in `e2e/bug-sweep.spec.ts`. */
+  --warning: #8a5300;
+  /* A softer black on a light surface: the same 25% alpha reads as a smudge
+     against white, where the panel edge is already doing most of the lifting. */
+  --shadow: rgba(0, 0, 0, 0.15);
+  /* Darkened for a WHITE canvas surface (#ffffff), the same reason every hue
+     above is darkened for `--bg`. */
+  --branch: #6b3fa0;
+  /* Light mode's canvas surface is WHITE, where the light grey above is nearly
+     invisible, so this is light mode's --muted (#5b6270) — a DARKER grey, which
+     needs slightly LESS alpha to read as the same recessed region against white
+     than the light grey needs against the dark canvas. */
+  --container-fill: rgba(91, 98, 112, 0.08);
+  /* Light mode's own steps, chosen against the WHITE panel rather than derived
+     from the dark pair — the dark hues clear 3:1 against a dark surface and
+     would not against this one. Re-validated in light mode; see the dark block. */
+  --chart-tokens-in: #2b6fbf;
+  --chart-tokens-out: #9c6412;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app-shell {
+  display: grid;
+  /* The spec's shell diagram: hub rail, secondary pane, its splitter, then the
+     workspace. The rail is a FIXED 48px (not `max-content`) so its width cannot
+     drift with its contents — the theme switch at its foot is wider than an
+     icon, and an intrinsic track would let it push the rail out.
+
+     The pane and splitter tracks are `auto`, i.e. sized BY THEIR ELEMENT — the
+     pane carries the `--pane-width` (below), this template does not. That is
+     what makes the two "no pane" states free: a hub with no pane renders no
+     pane element, and a COLLAPSED pane is `hidden` (`display: none`) and so is
+     not a grid item at all, and in both cases an `auto` track with nothing in
+     it resolves to 0 on its own. An earlier cut put `var(--pane-width)` in this
+     template instead, which meant a FIXED track that does not self-collapse,
+     so every one of those states had to be mirrored back into an inline `0px` —
+     and an undefined custom property would have made the whole declaration
+     invalid at computed-value time and dropped the template to `none`. */
+  grid-template-columns: 48px auto auto 1fr;
+  /* `height`, not `min-height`: the command bar and the pane must stay put
+     while a long page scrolls, so the SHELL is viewport-sized and `.content`
+     is what scrolls. */
+  height: 100vh;
+}

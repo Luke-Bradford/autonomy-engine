@@ -1,0 +1,16 @@
+#!/bin/bash
+# First install ONLY (docs/2026-07-30-packaging-and-updates.md, "First install").
+#
+# Every later update goes through the in-app path: one update mechanism, not
+# two. This refuses rather than overwriting, because running a .pkg over an
+# existing install would replace app/ with no health check, no rollback and no
+# record of who did it — everything the update path exists to provide.
+set -eu
+
+STUDIO_HOME="${STUDIO_HOME:-$HOME/Library/Application Support/autonomy-studio}"
+
+if [ -e "$STUDIO_HOME/app" ]; then
+  echo "Studio is already installed at: $STUDIO_HOME" >&2
+  echo "To update it, open Studio and use the update banner (or Roll back there if an update went wrong). This installer is for a first install only." >&2
+  exit 1
+fi

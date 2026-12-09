@@ -1,4 +1,5 @@
 import { open, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import {
@@ -10,10 +11,16 @@ import {
   type DatasetAddress,
   type DatasetKind,
   type FileCompression,
+  type StoreIdentityUnavailable,
+  DEFAULT_MAX_LIST_ENTRIES,
 } from '@autonomy-studio/shared';
+import { storeIdentityUnavailableReason } from './store-identity.js';
 import { CONFINED_READ_FLAGS, resolveWithinRoots, resolveWithinRootsOrMissing } from './confine.js';
 import { DatasetIoError } from './dataset-io-error.js';
+import { byName, noWildcardMatch, wildcardPathOf, type WildcardPath } from './file-wildcard.js';
 import { classifyFsError, fsConnectionConfigSchema } from './fs-connection.js';
+import { wildcardMatcher } from './fs-select.js';
+import { walkFolder } from './fs-walk.js';
 import { yieldToEventLoop } from './scheduling.js';
 import { headerNames, noRowsError, positionalNames, trimTrailingEmpty } from './source-columns.js';
 import {
@@ -199,8 +206,14 @@ async function prepareRead(
 ): Promise<{
   readonly path: string;
   readonly config: DelimitedConfig;
+  /** #1404 S2 — set when the path's file name is a wildcard; `path` then ends in the pattern. */
+  readonly wildcard: WildcardPath | null;
+  readonly maxEntries: number;
 }> {
   const delimited = delimitedConfigFor(read.datasetKind, read.datasetConfig);
+  // Before the path is resolved: a wildcard folder would otherwise be refused as
+  // a folder that does not exist.
+  const wildcard = wildcardPathOf(delimited.path);
   const cfg = fsConnectionConfigSchema.safeParse(read.connectionConfig);
   if (!cfg.success) {
     throw new DatasetIoError(
@@ -224,7 +237,67 @@ async function prepareRead(
     throw readFailure(err, read.signal, `cannot resolve the delimited file '${delimited.path}'`);
   }
   if (!confined.ok) throw new DatasetIoError('permanent', confined.error);
-  return { path: confined.path, config: delimited };
+  return {
+    path: confined.path,
+    config: delimited,
+    wildcard,
+    maxEntries: cfg.data.maxEntries ?? DEFAULT_MAX_LIST_ENTRIES,
+  };
+}
+
+/**
+ * #1404 OR13 S2 — one file of a read: its label for every refusal, and its text,
+ * opened only when the read reaches it.
+ */
+export interface DelimitedFile {
+  readonly label: string;
+  readonly text: () => AsyncIterable<string>;
+}
+
+/**
+ * The files an `fs` read covers: the one file its path names, or every regular
+ * file in the path's folder whose name the wildcard matches, in name order. A
+ * link is never followed and a subfolder never read; the folder's entries are
+ * capped by the connection's `maxEntries`, as `file_list`'s are.
+ */
+async function delimitedFilesOf(
+  read: DelimitedDatasetRead,
+): Promise<{ readonly config: DelimitedConfig; readonly files: readonly DelimitedFile[] }> {
+  const { path, config, wildcard, maxEntries } = await prepareRead(read);
+  const chunkBytes = chunkBytesFor(read);
+  const fileAt = (at: string): DelimitedFile => ({
+    label: at,
+    text: () => decodedChunks(at, config.encoding, config.compression, chunkBytes, read.signal),
+  });
+  if (wildcard === null) return { config, files: [fileAt(path)] };
+
+  // The confined path is the canonical folder plus the pattern.
+  const folder = dirname(path);
+  let walked: Awaited<ReturnType<typeof walkFolder>>;
+  try {
+    walked = await walkFolder(folder, {
+      recursive: false,
+      maxEntries,
+      matches: wildcardMatcher(wildcard.pattern),
+      signal: read.signal ?? new AbortController().signal,
+      aborted: 'dataset read aborted',
+    });
+  } catch (err) {
+    throw readFailure(err, read.signal, `cannot list the folder '${folder}'`);
+  }
+  if (!walked.ok) {
+    // The walk fails only with a `failed` event: the entry cap or the abort.
+    const { event } = walked;
+    throw event.type === 'failed'
+      ? new DatasetIoError(event.kind, event.error)
+      : new DatasetIoError('permanent', `cannot list the folder '${folder}'`);
+  }
+  const names = walked.entries
+    .filter((entry) => entry.type === 'file')
+    .map((entry) => entry.base)
+    .sort(byName);
+  if (names.length === 0) throw noWildcardMatch(folder, wildcard.pattern);
+  return { config, files: names.map((name) => fileAt(join(folder, name))) };
 }
 
 /**
@@ -482,19 +555,43 @@ function chunkBytesFor(read: DelimitedDatasetRead): number {
 export async function* readDelimitedDatasetBatches(
   read: DelimitedDatasetRead,
 ): AsyncGenerator<Record<string, unknown>[], void, undefined> {
-  const { path, config } = await prepareRead(read);
-  const chunkBytes = chunkBytesFor(read);
+  const { config, files } = await delimitedFilesOf(read);
   // Before the handle, matching `readSqliteDatasetBatches`, which checks after
   // confinement and before it opens the store. An already-cancelled read should
   // not pay for an `open` + `stat` — cheap locally, not cheap on a wedged mount.
   if (read.signal?.aborted) throw new DatasetIoError('cancelled', 'dataset read aborted');
-  yield* readDelimitedRowsFrom(
-    decodedChunks(path, config.encoding, config.compression, chunkBytes, read.signal),
-    path,
-    config,
-    read.batchRows ?? COPY_BATCH_ROWS,
-    read.signal,
-  );
+  yield* readDelimitedFilesFrom(files, config, read.batchRows ?? COPY_BATCH_ROWS, read.signal);
+}
+
+/**
+ * #1404 OR13 S2 — {@link readDelimitedRowsFrom} over each file in turn, as one
+ * source. Each file is parsed on its own (its own header, its own gzip stream),
+ * and every file after the first must name the same columns in the same order:
+ * rows bound to other names would land in the wrong sink columns.
+ */
+export async function* readDelimitedFilesFrom(
+  files: readonly DelimitedFile[],
+  config: DelimitedConfig,
+  batchRows: number,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<Record<string, unknown>[], void, undefined> {
+  let first: { readonly label: string; readonly names: readonly string[] } | undefined;
+  for (const file of files) {
+    yield* readDelimitedRowsFrom(file.text(), file.label, config, batchRows, signal, (names) => {
+      if (first === undefined) {
+        first = { label: file.label, names };
+        return;
+      }
+      if (names.length === first.names.length && names.every((n, i) => n === first!.names[i])) {
+        return;
+      }
+      throw new DatasetIoError(
+        'permanent',
+        `'${file.label}' has the columns (${names.join(', ')}), but '${first.label}' has ` +
+          `(${first.names.join(', ')}) — every file a wildcard matches must have the same columns`,
+      );
+    });
+  }
 }
 
 /**
@@ -508,6 +605,8 @@ export async function* readDelimitedRowsFrom(
   config: DelimitedConfig,
   batchRows: number,
   signal: AbortSignal | undefined,
+  /** #1404 S2 — called once with the file's column names, before any row; may throw. */
+  onNames?: (names: readonly string[]) => void,
 ): AsyncGenerator<Record<string, unknown>[], void, undefined> {
   const path = label;
   let names: readonly string[] | undefined;
@@ -519,6 +618,7 @@ export async function* readDelimitedRowsFrom(
       let cellRows: readonly string[][] = rawBatch;
       if (names === undefined) {
         names = namesFrom(config.header, rawBatch[0]!, path);
+        onNames?.(names);
         if (config.header) cellRows = rawBatch.slice(1);
       }
       if (cellRows.length === 0) continue;
@@ -563,15 +663,12 @@ export async function* readDelimitedRowsFrom(
 export async function describeDelimitedDatasetColumns(
   read: DelimitedDatasetRead,
 ): Promise<readonly string[]> {
-  const { path, config } = await prepareRead(read);
-  const chunkBytes = chunkBytesFor(read);
+  // A wildcard's columns are its first file's; the read refuses a later file
+  // that differs.
+  const { config, files } = await delimitedFilesOf(read);
+  const first = files[0]!;
   if (read.signal?.aborted) throw new DatasetIoError('cancelled', 'dataset describe aborted');
-  return describeDelimitedColumnsFrom(
-    decodedChunks(path, config.encoding, config.compression, chunkBytes, read.signal),
-    path,
-    config,
-    read.signal,
-  );
+  return describeDelimitedColumnsFrom(first.text(), first.label, config, read.signal);
 }
 
 /** #1404 OR13 — {@link describeDelimitedDatasetColumns} over decoded text from any store. */
@@ -660,15 +757,24 @@ export async function resolveDelimitedDatasetAddress(args: {
   );
 
   let storeIdentity: string | null = null;
+  let storeIdentityUnavailable: StoreIdentityUnavailable | undefined;
   try {
     const stats = await stat(path);
     storeIdentity = `${stats.dev}:${stats.ino}`;
-  } catch {
+  } catch (err) {
+    // #1202 — the null is explained by a fixed code, never by the errno text.
+    storeIdentityUnavailable = storeIdentityUnavailableReason(err);
     // Unidentifiable — recorded as such, never a refusal and never a FALSE
     // identity. See the docblock's uniform-across-errno argument.
   }
 
-  return { kind: 'fs', store: path, storeIdentity, object: path };
+  return {
+    kind: 'fs',
+    store: path,
+    storeIdentity,
+    ...(storeIdentityUnavailable === undefined ? {} : { storeIdentityUnavailable }),
+    object: path,
+  };
 }
 
 /**

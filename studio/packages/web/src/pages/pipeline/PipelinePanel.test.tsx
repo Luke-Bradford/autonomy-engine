@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PipelineVersionSchema, type PipelineVersion } from '@autonomy-studio/shared';
-import { PipelinePanel } from './PipelineCanvas';
+import { PipelinePanel } from './PipelinePanel';
 import { createCanvasStore } from './canvasStore';
 import { FORM_SECTION_HINTS } from '../../lib/form/sectionHints';
 import { labelProblem } from '../../testing/sentenceCase';
@@ -488,12 +488,14 @@ describe('PipelinePanel (#844 V3) — variables', () => {
     const store = mountVariables(
       version({ variables: [{ name: 'n', type: 'number', default: '5' }] }),
     );
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      "variable 'n' default must be a number, got string",
-    );
-    fireEvent.blur(screen.getByLabelText('Variable 1 default'));
+    // #1415 OR24 — the save gate's sentence is the box's description, not an
+    // alert: the dock header's status is the page's one announcer (#1249).
+    const field = screen.getByLabelText('Variable 1 default');
+    expect(field).toHaveAccessibleDescription("variable 'n' default must be a number, got string");
+    fireEvent.blur(field);
     expect(store.getState().variables[0]!.default).toBe(5);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/default must be a number/)).toBeNull();
+    expect(field).not.toHaveAttribute('aria-invalid');
   });
 
   it('an untouched blur of a LEGAL default writes nothing', () => {
@@ -506,8 +508,8 @@ describe('PipelinePanel (#844 V3) — variables', () => {
 
   it('names an unaddressable name on the row, in the save gate’s words', () => {
     mountVariables(version({ variables: [{ name: 'a-b', type: 'string', default: '' }] }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      "variable 'a-b' cannot be referenced as ${vars.<name>}",
+    expect(screen.getByLabelText('Variable 1 name')).toHaveAccessibleDescription(
+      /^variable 'a-b' cannot be referenced as \$\{vars\.<name>\}/,
     );
   });
 
@@ -710,5 +712,73 @@ describe('PipelinePanel (#1594 OR40 S4b) — control names', () => {
       expect(names).toContain(name);
     }
     expect(names.map((n) => [n, labelProblem(n)]).filter(([, p]) => p !== null)).toEqual([]);
+  });
+});
+
+/**
+ * #1415 OR24 — a row's error is its control's description and marks the
+ * control invalid, so a screen reader landing on the box hears what is wrong
+ * with it. A SAVE-GATE error (a stored default or name the doc refuses) is no
+ * alert: the dock header's `role="status"` is the editor's one announcer of a
+ * blocked save (#1249), and an alert beside it said the same sentence twice. A
+ * PARSE error answers a blur that stored nothing and nothing else announces it,
+ * so it stays the alert, as `DraftNumberField`'s does.
+ */
+describe('PipelinePanel (#1415 OR24) — row errors are wired to their fields', () => {
+  it('a parameter default that does not parse describes its box, which is invalid', () => {
+    mount(version({ params: [{ name: 'a', type: 'json', required: false }] }));
+    const field = screen.getByLabelText('Parameter 1 default');
+    expect(field).not.toHaveAttribute('aria-invalid');
+    fireEvent.change(field, { target: { value: '{' } });
+    fireEvent.blur(field);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(/not valid JSON \(line 1/);
+    expect(screen.getByRole('alert')).toHaveTextContent('not valid JSON (line 1');
+  });
+
+  it('a stored parameter default the save gate refuses describes its box, with no alert', () => {
+    mount(version({ params: [{ name: 'x', type: 'number', required: false, default: 'abc' }] }));
+    const field = screen.getByLabelText('Parameter 1 default');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription("param 'x': expected a finite number");
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a parameter name note describes the name box, which stays valid', () => {
+    mount(version({ params: [{ name: 'a.b', type: 'string', required: false }] }));
+    const name = screen.getByLabelText('Parameter 1 name');
+    expect(name).toHaveAccessibleDescription(/'a\.b' is not a plain identifier/);
+    expect(name).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('a variable default the save gate refuses describes its box, with no alert', () => {
+    mount(version({ variables: [{ name: 'n', type: 'number', default: '5' }] }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Variables' }));
+    const field = screen.getByLabelText('Variable 1 default');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription("variable 'n' default must be a number, got string");
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Variable 1 name')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('a variable name the save gate refuses describes the name box, with no alert', () => {
+    mount(version({ variables: [{ name: 'a-b', type: 'string', default: '' }] }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Variables' }));
+    const name = screen.getByLabelText('Variable 1 name');
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAccessibleDescription(/cannot be referenced as \$\{vars\.<name>\}/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Variable 1 default')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('a variable default that does not parse describes its box and stays the alert', () => {
+    mount(version({ variables: [{ name: 'n', type: 'number', default: 3 }] }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Variables' }));
+    const field = screen.getByLabelText('Variable 1 default');
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.blur(field);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(/a number variable needs a starting value/);
+    expect(screen.getByRole('alert')).toHaveTextContent('a number variable needs a starting value');
   });
 });

@@ -244,6 +244,10 @@ export function themeSwitch(page: Page): Locator {
  * committed, so an unguarded read races the mount — and `customProperty`
  * answers `''` for a missing element, which makes "the value CHANGED" and "no
  * override is empty" style assertions pass for the wrong reason.
+ *
+ * #1411 OR20 — and the routed page has loaded: every page's code loads on
+ * demand, and until it arrives `<main>` holds the shell's "Loading page…"
+ * skeleton, so a raw `page.evaluate` or `allTextContents` would read that.
  */
 export async function fluentRootReady(page: Page): Promise<void> {
   await expect(page.locator(FLUENT_ROOT)).toBeAttached();
@@ -252,7 +256,19 @@ export async function fluentRootReady(page: Page): Promise<void> {
       message: `Fluent never emitted ${CANVAS_TOKEN} on ${FLUENT_ROOT}`,
     })
     .not.toBe('');
+  await expect(
+    page.locator('[data-status][aria-busy="true"]').filter({ hasText: 'Loading page…' }),
+  ).toHaveCount(0, {
+    timeout: PAGE_LOADS.timeout,
+  });
 }
+
+/**
+ * How long a page's code may take to arrive. The server that sends it is the
+ * API server too, and on the CI runner a page reached while it is busy (git
+ * work, in `workspace-git.spec.ts`) took over the default 5 s.
+ */
+const PAGE_LOADS = { timeout: 20_000 };
 
 /**
  * sRGB relative luminance of a computed colour.

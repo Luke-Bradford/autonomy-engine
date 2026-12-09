@@ -7,6 +7,7 @@ import { canvasNodes } from './support/canvasGraph';
 import { fireAndSettle, seedVersion } from './support/seedDoc';
 import { properties } from './support/panels';
 import { seedConnection } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C2a — Copy · Files as-is · Inline content (activity catalogue
@@ -102,7 +103,7 @@ test.describe('#1600 C2a — Inline content', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as {
         id: string;
         version: number;
@@ -110,7 +111,7 @@ test.describe('#1600 C2a — Inline content', () => {
         nodes: { type: string; connectionIds?: object; config: object }[];
       }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-      expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
+      expect(latest.catalogVersion).toBe(97); // #1753 — Delete Log mode
       expect(latest.nodes[0]).toMatchObject({
         type: 'copy_files',
         connectionIds: { source: store, sink: store },

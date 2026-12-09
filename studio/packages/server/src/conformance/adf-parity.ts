@@ -158,7 +158,8 @@ export const ADF_PARITY: readonly ParityActivity[] = [
       {
         property: 'parallelCopies, source partitionOption',
         status: 'supported',
-        studio: 'Degree of copy parallelism, Partition option: Dynamic range',
+        studio:
+          'Degree of copy parallelism, Partition option: Dynamic range (integer, date and time columns, the primary key by default, a Query hook) and Physical partitions of table',
         tests: [`${SERVER}/connectors/__tests__/postgres-partitions.test.ts`],
       },
       {
@@ -192,7 +193,15 @@ export const ADF_PARITY: readonly ParityActivity[] = [
         property: 'source and sink file paths, wildcard, recursive',
         status: 'supported',
         studio: 'Source path, Wildcard, Recursive, Sink folder',
-        cells: ['fs/activity:copy_files', 'fs/sink:copy_files', 'dynamic/copy_files.wildcard'],
+        cells: [
+          'fs/activity:copy_files',
+          'fs/sink:copy_files',
+          's3/activity:copy_files',
+          's3/sink:copy_files',
+          'azure_blob/activity:copy_files',
+          'azure_blob/sink:copy_files',
+          'dynamic/copy_files.wildcard',
+        ],
       },
       {
         property: 'deleteFilesAfterCompletion',
@@ -237,6 +246,8 @@ export const ADF_PARITY: readonly ParityActivity[] = [
           'fs/activity:get_metadata',
           'sqlite/activity:get_metadata',
           'postgres/activity:get_metadata',
+          's3/activity:get_metadata',
+          'azure_blob/activity:get_metadata',
         ],
       },
       {
@@ -275,6 +286,12 @@ export const ADF_PARITY: readonly ParityActivity[] = [
         status: 'supported',
         studio: 'Logging, to the run or to a folder',
         cells: ['dynamic/delete.logTo', 'dynamic/delete.logFolder'],
+      },
+      {
+        property: 'enableReliableLogging',
+        status: 'supported',
+        studio: 'Log mode: Best effort or Reliable',
+        cells: ['dynamic/delete.logMode'],
       },
       {
         property: 'maxConcurrentConnections',

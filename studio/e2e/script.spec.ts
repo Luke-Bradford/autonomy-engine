@@ -7,6 +7,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fireAndSettle, nodeById, openSeededCanvas } from './support/seedDoc';
 import { pickConnection, problemsToggle, properties } from './support/panels';
 import { seedConnection } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C10a — the Script activity on SQLite (activity catalogue §4.5).
@@ -106,7 +107,7 @@ test.describe('#1600 C10a — Script on SQLite', () => {
         pane.getByRole('textbox', { name: 'Script blocks row 1 parameter 1 name', exact: true }),
       ).toHaveValue('inc');
       await expect(
-        pane.getByRole('status').filter({ hasText: 'Every :name is bound' }),
+        pane.locator('[data-status]:visible').filter({ hasText: 'Every :name is bound' }),
       ).toHaveCount(1);
       // Authored, not only seeded: the bind value becomes an expression.
       await pane
@@ -122,7 +123,7 @@ test.describe('#1600 C10a — Script on SQLite', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const saved = latest.nodes.find((n) => n['id'] === 'script1')!;
@@ -221,7 +222,9 @@ test.describe('#1600 C10b-1 — Script on PostgreSQL', () => {
     // C10b-2a, C10c — Out is authored in the block's parameter table: Import
     // adds the CALL's unbound :total, and its Direction is set to Out.
     await pane.getByRole('tab', { name: 'Script', exact: true }).click();
-    await expect(pane.getByRole('status').filter({ hasText: 'Not bound: :total' })).toHaveCount(1);
+    await expect(
+      pane.locator('[data-status]:visible').filter({ hasText: 'Not bound: :total' }),
+    ).toHaveCount(1);
     await pane.getByRole('button', { name: 'Import from statement' }).click();
     await expect(
       pane.getByRole('textbox', { name: 'Script blocks row 1 parameter 2 name', exact: true }),
@@ -244,10 +247,10 @@ test.describe('#1600 C10b-1 — Script on PostgreSQL', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as { version: number; catalogVersion: number; nodes: Record<string, unknown>[] }[];
     const latest = versions.sort((a, b) => b.version - a.version)[0]!;
-    expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
+    expect(latest.catalogVersion).toBe(97); // #1753 — Delete Log mode
     expect(latest.nodes.find((n) => n['id'] === 'script1')).toMatchObject({
       type: 'script',
       connectionId: pg,

@@ -4,6 +4,7 @@ import { fireAndSettle, seedRefusedStartRun, seedVersion } from './support/seedD
 import { seedConnection, seedDataset } from './support/seedResources';
 import { fluentRootReady } from './support/theme';
 import { BODY_SIZE as BODY, ROW_H } from './support/appearance';
+import { revealRow } from './support/windowedRows';
 
 /**
  * #1594 OR40 S3d — the one table style, measured in the browser on every page
@@ -57,11 +58,16 @@ function measure(page: Page) {
             filler: th.classList.contains('runs-grid__filler'),
           };
         });
-        const rows = [...t.querySelectorAll<HTMLTableRowElement>('tbody tr')].map((tr) => ({
+        const rows = [
+          ...t.querySelectorAll<HTMLTableRowElement>(
+            // #1411 OR20 — a windowed list's spacer rows stand in for rows not drawn.
+            'tbody tr:not(.virtual-pad)',
+          ),
+        ].map((tr) => ({
           text: tr.textContent?.trim().slice(0, 60) ?? '',
           height: tr.getBoundingClientRect().height,
         }));
-        const cells = [...t.querySelectorAll<HTMLTableCellElement>('tbody td')]
+        const cells = [...t.querySelectorAll<HTMLTableCellElement>('tbody tr:not(.virtual-pad) td')]
           // The deliberate exceptions: the runs grid's trailing filler has no
           // padding, and an activity run under a container is indented.
           .filter((td) => !td.classList.contains('runs-grid__filler'))
@@ -262,6 +268,11 @@ for (const density of ['compact', 'comfortable'] as const) {
           page.locator('.content table tbody tr').first(),
           `${p.route}: a table row`,
         ).toBeVisible();
+      }
+      // #1411 OR20 — past a hundred rows a list draws only those in view, and
+      // the long-named row seeded above may be past them.
+      if (p.cut && (await page.locator('main table[aria-rowcount]').count()) > 0) {
+        await revealRow(page.locator('.content table tbody tr', { hasText: LONG }));
       }
       const m = await measure(page);
       expectTableStyle(`${p.route} (${density})`, m, density);

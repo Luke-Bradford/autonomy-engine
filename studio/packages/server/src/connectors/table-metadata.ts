@@ -56,7 +56,7 @@ export interface TableReads {
 }
 
 export interface TableMetadataIo {
-  readonly kind: 'sqlite' | 'postgres';
+  readonly kind: 'sqlite' | 'postgres' | 'mysql';
   /**
    * The table's facts from ONE session, so the columns and the count describe
    * the same table, or `null` when there is no such table or view. Each store

@@ -7,6 +7,7 @@ import * as datasetsApi from '../api/datasets';
 import * as connectionsApi from '../api/connections';
 import * as downloadApi from '../api/download';
 import * as portabilityApi from '../api/portability';
+import * as integrationsApi from '../api/integrations';
 import { renderWithDataRouter } from '../testing/renderWithRouter';
 import { ROW_EDIT, chooseRowAction } from '../testing/rowActions';
 import { answerConfirm } from '../testing/confirmDialog';
@@ -28,6 +29,9 @@ vi.mock('../api/connections', async (importActual) => ({
   ...(await importActual<typeof import('../api/connections')>()),
   listConnections: vi.fn(),
 }));
+vi.mock('../api/integrations', async () =>
+  (await import('../testing/apiModuleMocks')).integrationsModuleMock(),
+);
 // #1143 — as in `ConnectionsPage.test.tsx`: the real `downloadTextFile` clicks
 // an anchor jsdom cannot follow, and only the network half of portability is
 // mocked so the panel's sentences stay real.
@@ -139,6 +143,10 @@ beforeEach(() => {
   exportMock.mockReset();
   listMock.mockResolvedValue([]);
   listConnectionsMock.mockResolvedValue([store()]);
+  vi.mocked(integrationsApi.getIntegrationChoices).mockResolvedValue({
+    overrides: {},
+    disabled: {},
+  });
   createMock.mockResolvedValue(dataset());
   updateMock.mockResolvedValue(dataset());
   deleteMock.mockResolvedValue(undefined);
@@ -676,6 +684,37 @@ describe('DatasetsPage', () => {
     expect(within(form()).queryByText(/Kind and store disagree/)).not.toBeInTheDocument();
   });
 
+  it('opens a NEW dataset on the workspace’s Dataset formats default when it fits the store (#1418)', async () => {
+    vi.mocked(integrationsApi.getIntegrationChoices).mockResolvedValue({
+      overrides: { dataset_formats: 'json' },
+      disabled: {},
+    });
+    const user = userEvent.setup();
+    listConnectionsMock.mockResolvedValue([store({ id: 'conn_files', kind: 'fs' })]);
+    renderWithDataRouter(<DatasetsPage />);
+    await screen.findByText(/No datasets yet/i);
+    await waitFor(() => expect(integrationsApi.getIntegrationChoices).toHaveBeenCalled());
+    // Let the choices' answer land before the form opens.
+    await act(async () => {});
+
+    await user.click(screen.getByRole('button', { name: 'New dataset' }));
+    expect(within(form()).getByLabelText('Kind')).toHaveValue('json');
+  });
+
+  it('keeps the store’s own kind when the Dataset formats default does not fit it (#1418)', async () => {
+    vi.mocked(integrationsApi.getIntegrationChoices).mockResolvedValue({
+      overrides: { dataset_formats: 'json' },
+      disabled: {},
+    });
+    const user = userEvent.setup();
+    listConnectionsMock.mockResolvedValue([store({ id: 'conn_db', kind: 'sqlite' })]);
+    renderWithDataRouter(<DatasetsPage />);
+    await screen.findByText(/No datasets yet/i);
+
+    await user.click(screen.getByRole('button', { name: 'New dataset' }));
+    expect(within(form()).getByLabelText('Kind')).toHaveValue('table');
+  });
+
   it('flags a stranded row on the LIST, without anyone opening it (#1158)', async () => {
     // A connection's `kind` is MUTABLE (`routes/connections.ts` documents the
     // transition), and nothing re-checks the datasets that named it. Before
@@ -697,7 +736,7 @@ describe('DatasetsPage', () => {
         // 'sqlite' or 'postgres' since #1190 opened `table` to postgres — the
         // advisory ENUMERATES the map rather than naming one store, so it stays
         // true as the map grows.
-        /dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL”, but this one names a connection of kind “HTTP”/,
+        /dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL” or “MySQL”, but this one names a connection of kind “HTTP”/,
       ),
     ).toBeInTheDocument();
   });
@@ -754,7 +793,7 @@ describe('DatasetsPage', () => {
     await user.selectOptions(within(form()).getByLabelText('Kind'), 'table');
 
     expect(within(form()).getByText(/Kind and store disagree/)).toHaveTextContent(
-      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL”, but this one names a connection of kind “Anthropic API”',
+      'dataset kind “Database table” lives in a store of kind “SQLite” or “PostgreSQL” or “MySQL”, but this one names a connection of kind “Anthropic API”',
     );
     // ADVISORY, never a gate: the server accepts this row, so the form must not
     // refuse it. This is the assertion that keeps it from being hardened into a

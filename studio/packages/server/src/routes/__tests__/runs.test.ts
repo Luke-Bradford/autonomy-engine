@@ -980,6 +980,57 @@ describe('runs routes (read-only)', () => {
       });
     });
 
+    it('#1540 — a run within the row cap answers truncated: null', async () => {
+      const pipeline = createPipeline(app.db, { ownerId: 'local', name: 'Small' });
+      const version = createPipelineVersion(app.db, {
+        pipelineId: pipeline.id,
+        params: [],
+        outputs: [],
+        nodes: [],
+        edges: [],
+        catalogVersion: CATALOG_VERSION,
+      });
+      const run = createRun(app.db, {
+        ownerId: 'local',
+        pipelineVersionId: version.id,
+        triggerId: null,
+        parentRunId: null,
+        params: {},
+      });
+      const res = await app.inject({ method: 'GET', url: `/api/runs/${run.id}/activity-runs` });
+      expect(ActivityRunsResponseSchema.parse(res.json()).truncated ?? null).toBeNull();
+    });
+
+    it('#1540 — a malformed iteration is a 400, a well-formed one is accepted', async () => {
+      const pipeline = createPipeline(app.db, { ownerId: 'local', name: 'Small2' });
+      const version = createPipelineVersion(app.db, {
+        pipelineId: pipeline.id,
+        params: [],
+        outputs: [],
+        nodes: [],
+        edges: [],
+        catalogVersion: CATALOG_VERSION,
+      });
+      const run = createRun(app.db, {
+        ownerId: 'local',
+        pipelineVersionId: version.id,
+        triggerId: null,
+        parentRunId: null,
+        params: {},
+      });
+      const url = `/api/runs/${run.id}/activity-runs`;
+      expect((await app.inject({ method: 'GET', url: `${url}?iteration=nope` })).statusCode).toBe(
+        400,
+      );
+      expect((await app.inject({ method: 'GET', url: `${url}?iteration=fe:-1` })).statusCode).toBe(
+        400,
+      );
+      expect(
+        (await app.inject({ method: 'GET', url: `${url}?iteration=fe:3&iteration=fe:4` }))
+          .statusCode,
+      ).toBe(200);
+    });
+
     it('carries the containers the rows sit in, as groups', async () => {
       const pipeline = createPipeline(app.db, { ownerId: 'local', name: 'Staged' });
       const version = createPipelineVersion(app.db, {

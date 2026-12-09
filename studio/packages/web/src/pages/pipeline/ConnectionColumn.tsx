@@ -15,6 +15,7 @@ import {
 } from '../connections/connectionFormState';
 import { useConnectionAdvisories } from '../connections/useConnectionAdvisories';
 import type { ConnectionColumnRequest } from './connectionColumnRequest';
+import { Status } from '../../shell/announcer';
 
 /**
  * #1477 OR29 slice 5 — an activity's ＋ New connection (5b) or Edit (5c), in a
@@ -165,7 +166,7 @@ export function ConnectionColumn({
         >
           <div className="form-drawer-body">
             {loadError === null ? (
-              <p role="status">Loading the connection…</p>
+              <Status>Loading the connection…</Status>
             ) : (
               <p role="alert">Could not load the connection: {loadError}</p>
             )}

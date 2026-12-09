@@ -7,6 +7,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fireAndSettle, nodeById, openSeededCanvas } from './support/seedDoc';
 import { problemsToggle, properties } from './support/panels';
 import { seedConnection, seedDataset } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C1q — a Copy or Lookup whose SOURCE is an inline Table or Query
@@ -83,9 +84,9 @@ test.describe('#1600 C1q — an inline database source', () => {
     await editor.getByRole('button', { name: 'Cancel' }).click();
     await expect(editor).toHaveCount(0);
 
-    // C1q-c — Query timeout: a query stored without one has none (nothing is
+    // C1q-c — Query time limit: a query stored without one has none (nothing is
     // applied on upgrade), and the box is number-sized at 1440x900.
-    const timeout = pane.getByRole('textbox', { name: 'Query timeout (seconds)', exact: true });
+    const timeout = pane.getByRole('textbox', { name: 'Query time limit (duration)', exact: true });
     await expect(timeout).toHaveValue('');
     await expect(timeout).toHaveAttribute('placeholder', 'none');
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -95,14 +96,10 @@ test.describe('#1600 C1q — an inline database source', () => {
     // A value the save would refuse is refused at the field, on blur, and kept on screen.
     await timeout.fill('0');
     await timeout.blur();
-    await expect(
-      pane.getByText('Enter a whole number of seconds above 0, or leave it blank'),
-    ).toBeVisible();
+    await expect(pane.getByText('Enter a timeout above 0, or leave it blank')).toBeVisible();
     await timeout.fill('90');
     await timeout.blur();
-    await expect(
-      pane.getByText('Enter a whole number of seconds above 0, or leave it blank'),
-    ).toHaveCount(0);
+    await expect(pane.getByText('Enter a timeout above 0, or leave it blank')).toHaveCount(0);
 
     // The canvas validates with the same `validateDoc` the server ran: nothing to report.
     await expect(problemsToggle(page)).not.toHaveText(/[1-9]/);
@@ -111,7 +108,7 @@ test.describe('#1600 C1q — an inline database source', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as { version: number; nodes: Record<string, unknown>[] }[];
     const latest = versions.sort((a, b) => b.version - a.version)[0]!;
     const copy = latest.nodes.find((n) => n['id'] === 'copy1')!;
@@ -222,8 +219,8 @@ test.describe('#1600 C1q — an inline database source', () => {
       await expect(previewRows).toHaveCount(0);
       // C1q-c — a new Query starts at ADF's two-hour query timeout.
       await expect(
-        pane.getByRole('textbox', { name: 'Query timeout (seconds)', exact: true }),
-      ).toHaveValue('7200');
+        pane.getByRole('textbox', { name: 'Query time limit (duration)', exact: true }),
+      ).toHaveValue('02:00:00');
       await pane
         .getByRole('textbox', { name: 'SQL statement' })
         .fill('SELECT id FROM orders WHERE modified_at > :wm');
@@ -253,7 +250,7 @@ test.describe('#1600 C1q — an inline database source', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const copy = latest.nodes.find((n) => n['id'] === 'copy1')!;
@@ -382,7 +379,7 @@ test.describe('#1600 C1q — an inline database source', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as { version: number; nodes: Record<string, unknown>[] }[];
     const latest = versions.sort((a, b) => b.version - a.version)[0]!;
     const copy = latest.nodes.find((n) => n['id'] === 'copy1')!;

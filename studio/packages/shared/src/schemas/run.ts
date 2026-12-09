@@ -167,7 +167,7 @@ export function runStartIsReal(run: Pick<Run, 'status'>): boolean {
  * #1484 OR35 M1 — what STARTED a run, as the Monitor's "Triggered by" column
  * says it. One server-side authority (`RUN_TRIGGERED_BY_SQL`) computes it from
  * the row, so the list's column and its `?kind=` filter cannot disagree about
- * a run. The five fire kinds come first (a trigger fired it);
+ * a run. The six fire kinds come first (a trigger fired it);
  * then:
  * - `editor`: the editor's Run, a saved version with no trigger;
  * - `debug`: the editor's Debug, a draft version;
@@ -196,6 +196,7 @@ export const RUN_TRIGGERED_BY_LABELS: Record<RunTriggeredByKind, string> = {
   tumbling: 'Tumbling window',
   webhook: 'Webhook',
   event: 'Event',
+  storage_event: 'Storage event',
   editor: 'Editor run',
   debug: 'Debug',
   rerun: 'Rerun from failed',

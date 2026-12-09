@@ -17,7 +17,12 @@ const BASE: ActivityRun = activityRun({
   durationMs: 1234,
 });
 
-function show(rows: ActivityRun[] | null, error: string | null = null, url = '/') {
+function show(
+  rows: ActivityRun[] | null,
+  error: string | null = null,
+  url = '/',
+  warningCounts: ReadonlyMap<string, number> = new Map(),
+) {
   render(
     <MemoryRouter initialEntries={[url]}>
       <ActivityRunsTable
@@ -28,6 +33,7 @@ function show(rows: ActivityRun[] | null, error: string | null = null, url = '/'
         nameOf={(id) => ({ a: 'Copy 1', w: 'HTTP request 1' })[id] ?? null}
         typeOf={(id) => ({ a: 'Copy', w: 'HTTP request' })[id] ?? null}
         containerNameOf={() => null}
+        warningCounts={warningCounts}
       />
     </MemoryRouter>,
   );
@@ -40,6 +46,20 @@ function cellsOf(row: HTMLElement): Record<string, string> {
 }
 
 describe('#1484 M2 ActivityRunsTable', () => {
+  it('#1746 — a parked Wait until row shows its not-ready reason in the error column', () => {
+    show([
+      {
+        ...BASE,
+        status: 'wait_pending',
+        finishedAt: null,
+        durationMs: null,
+        waiting: { reason: "'in/a.csv' is 2 bytes, waiting for 4", nextCheckAt: 1, giveUpAt: 2 },
+      },
+    ]);
+    const cells = cellsOf(screen.getAllByRole('row')[1]!);
+    expect(cells['Error']).toBe("'in/a.csv' is 2 bytes, waiting for 4");
+  });
+
   it('lists every column, in order', () => {
     show([BASE]);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
@@ -61,6 +81,26 @@ describe('#1484 M2 ActivityRunsTable', () => {
     });
     expect(cells.Start).toMatch(/^\d\d:\d\d:07\.123$/);
     expect(cells.End).toMatch(/^\d\d:\d\d:08\.357$/);
+  });
+
+  it('marks warned activities in the status cell without marking other activities', () => {
+    show(
+      [
+        BASE,
+        { ...BASE, key: 'w#0', nodeId: 'w', activityId: 'w', attemptId: 'w#0' },
+        { ...BASE, key: 'b#0', nodeId: 'b', activityId: 'b', attemptId: 'b#0' },
+      ],
+      null,
+      '/',
+      new Map([
+        ['a', 2],
+        ['w', 1],
+      ]),
+    );
+    const [copy, request, plain] = screen.getAllByRole('row').slice(1);
+    expect(cellsOf(copy!).Status).toBe('success · 2 warnings');
+    expect(cellsOf(request!).Status).toBe('success · 1 warning');
+    expect(cellsOf(plain!).Status).toBe('success');
   });
 
   it("states an item's place in its ForEach, the branch taken, and a failure with its class", () => {
@@ -932,5 +972,69 @@ describe('#1600 C0d ActivityRunsTable — user properties as columns', () => {
   it('adds no column when no row has a user property', () => {
     show([BASE]);
     expect(screen.getAllByRole('columnheader')).toHaveLength(ACTIVITY_RUN_COLUMNS.length);
+  });
+});
+
+describe('#1540 ActivityRunsTable — a run too big to send whole', () => {
+  const group: ActivityRunGroup = {
+    containerId: 'fe',
+    kind: 'foreach',
+    status: 'success',
+    reason: null,
+    skipReason: null,
+    reused: false,
+    inactive: false,
+    startedAt: null,
+    finishedAt: null,
+    durationMs: null,
+    itemCount: 2,
+    iterations: [0, 1].map((index) => ({
+      index,
+      count: 2,
+      item: null,
+      status: 'success' as const,
+      startedAt: null,
+      finishedAt: null,
+      durationMs: null,
+    })),
+    userProperties: null,
+    position: 0,
+  };
+  const show = (onLoadIteration = vi.fn()) => {
+    render(
+      <MemoryRouter>
+        <ActivityRunsTable
+          rows={[]}
+          groups={[group]}
+          truncated={{
+            total: 10_000,
+            shown: 2_000,
+            omitted: [{ containerId: 'fe', indexes: [1] }],
+          }}
+          onLoadIteration={onLoadIteration}
+          error={null}
+          runStatus="success"
+          nameOf={() => null}
+          typeOf={() => null}
+          containerNameOf={() => null}
+        />
+      </MemoryRouter>,
+    );
+    return onLoadIteration;
+  };
+
+  it('says how many rows are shown and how many iterations are not loaded', () => {
+    show();
+    expect(screen.getByText(/Showing 2,000 of 10,000/)).toHaveTextContent(
+      /Showing 2,000 of 10,000 activity runs.*1 iterations not loaded/,
+    );
+  });
+
+  it('offers Load rows on an omitted iteration only, and asks for exactly it', () => {
+    const load = show();
+    const buttons = screen.getAllByRole('button', { name: 'Load rows' });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(load).toHaveBeenCalledWith('fe', 1);
   });
 });

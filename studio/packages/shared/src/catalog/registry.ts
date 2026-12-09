@@ -949,7 +949,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
       },
     ],
     appliesWhen: {
-      path: [{ connectionKind: ['fs'] }],
+      path: [{ connectionKind: ['fs', 's3', 'azure_blob'] }],
       minimumSize: [{ field: 'waitUntil', in: ['minimumSize'] }],
       checkEverySeconds: [{ field: 'waitUntil', in: ['exists', 'nonEmpty', 'minimumSize'] }],
       giveUpAfterSeconds: [{ field: 'waitUntil', in: ['exists', 'nonEmpty', 'minimumSize'] }],
@@ -965,10 +965,14 @@ const ENTRIES: ActivityCatalogEntry[] = [
       waitUntil: GET_METADATA_WAIT_UNTIL_BY_CONNECTION_KIND,
     },
     idempotent: true,
-    connectionKinds: ['fs', 'sqlite', 'postgres'],
+    // #1404 OR13 S3c — an s3 object or folder by path, or a delimited dataset
+    // there, as on a file system; #1404 OR13 S4d — and an azure_blob blob or
+    // folder.
+    // #1406 OR15 S4b — and a mysql table.
+    connectionKinds: ['fs', 'sqlite', 'postgres', 's3', 'azure_blob', 'mysql'],
     datasetKinds: {
       source: ['table', 'delimited', 'excel', 'json', 'jsonl', 'parquet'],
-      optionalOn: ['fs'],
+      optionalOn: ['fs', 's3', 'azure_blob'],
     },
     outputs: [
       out('path', 'string'),
@@ -1018,11 +1022,16 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // The walk is Get metadata's (`fs-walk.ts`). `idempotent:false`: a delete
     // is a side effect, as Copy · Files as-is's is. Needs Allow writes on the
     // connection. `file_delete` is lowered to it (C9b).
+    //
+    // #1404 OR13 S3b — on an `s3` connection too (`connectors/s3-delete.ts`),
+    // where Delete empty folders and a log folder are refused. 81 -> 82.
+    // #1404 OR13 S4c — and on `azure_blob` (`connectors/azure-blob-delete.ts`),
+    // by the same rules. 86 -> 87.
     type: DELETE_ACTIVITY_TYPE,
     title: 'Delete',
     docsUrl: adfDocsUrl('delete-activity'),
     description:
-      'Delete a file, or the files in a folder that match a wildcard, on a file system connection.',
+      'Delete a file, or the files in a folder that match a wildcard, on a file system, S3 or Azure Blob connection.',
     kind: 'execution',
     category: 'general',
     tabs: [
@@ -1040,6 +1049,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
           'logLevel',
           'logTo',
           'logFolder',
+          'logMode',
         ],
       },
     ],
@@ -1050,9 +1060,11 @@ const ENTRIES: ActivityCatalogEntry[] = [
       deleteEmptyFolders: [{ field: 'recursive', in: ['true'] }],
       logTo: [{ field: 'logLevel', in: ['warning', 'info'] }],
       logFolder: [{ field: 'logTo', in: ['folder'] }],
+      // #1753 — the Log mode, for Folder.
+      logMode: [{ field: 'logTo', in: ['folder'] }],
     },
     idempotent: false,
-    connectionKinds: ['fs'],
+    connectionKinds: ['fs', 's3', 'azure_blob'],
     outputs: [
       out('path', 'string'),
       out('filesDeleted', 'number'),
@@ -1140,6 +1152,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
           'watermarkFrom',
           'watermarkOld',
           'partitionOption',
+          'partitionNames',
           'partitionColumnName',
           'partitionLowerBound',
           'partitionUpperBound',
@@ -1200,6 +1213,7 @@ const ENTRIES: ActivityCatalogEntry[] = [
       logMode: [{ field: 'logTo', in: ['folder'] }],
       // C6f-3 — the range and the degree mean something only under Dynamic
       // range, and save refuses them under None (`copyPartitionIssues`).
+      partitionNames: [{ field: 'partitionOption', in: ['physicalPartitions'] }],
       partitionColumnName: [{ field: 'partitionOption', in: ['dynamicRange'] }],
       partitionLowerBound: [{ field: 'partitionOption', in: ['dynamicRange'] }],
       partitionUpperBound: [{ field: 'partitionOption', in: ['dynamicRange'] }],
@@ -1218,7 +1232,11 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // list `['sqlite'] -> ['sqlite','fs']` was itself that bump).
     //
     // #1404 (OR13 S1) — `s3` joins it with its delimited reader. 79 -> 80.
-    connectionKinds: ['sqlite', 'fs', 'postgres', 's3'],
+    // #1404 (OR13 S4a) — `azure_blob` joins it the same way. 84 -> 85.
+    // #1404 (OR13 S5a) — `gcs` likewise. 90 -> 91.
+    // #1406 (OR15 S4b) — `mysql` joins it with its reader (`connectors/mysql.ts`),
+    // a source only until S4c added its writer (`sinkConnectionKinds` below). 92 -> 93.
+    connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob', 'gcs', 'mysql'],
     // #1196 (M10 slice 3a) — `postgres` joins the SINK allowlist, in the same
     // commit as `postgres-sink.ts`'s writer, exactly as slice 2 opened the
     // SOURCE half alongside its reader. `copy` is the first activity whose sink
@@ -1264,7 +1282,17 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // #1405 (OR14) — `fs` joins the SINK allowlist, in the same commit as
     // `connectors/file-sink.ts`'s writer and `delimited` joining
     // `datasetKinds.sink` below. `CATALOG_VERSION` 75 -> 76.
-    sinkConnectionKinds: ['sqlite', 'postgres', 'fs'],
+    //
+    // #1404 (OR13 S3a) — `s3` joins it, with its writer (`connectors/s3-sink.ts`):
+    // a delimited object, like the reader. `CATALOG_VERSION` 80 -> 81.
+    //
+    // #1404 (OR13 S4b) — `azure_blob` joins it, with its writer
+    // (`connectors/azure-blob-sink.ts`): a delimited blob. `CATALOG_VERSION` 85 -> 86.
+    //
+    // #1406 (OR15 S4c) — `mysql` joins it, with its writer
+    // (`connectors/mysql-sink.ts`): Append and Overwrite into a table.
+    // `CATALOG_VERSION` 93 -> 94.
+    sinkConnectionKinds: ['sqlite', 'postgres', 'fs', 's3', 'azure_blob', 'mysql'],
     // #1215 (M11 slice 2) — `excel` joins the SOURCE list, in the same commit as
     // `connectors/excel-io.ts`, exactly as `delimited` did at #1167 and
     // `postgres` did at #1190. `connectionKinds` needs no matching widening this
@@ -1489,8 +1517,11 @@ const ENTRIES: ActivityCatalogEntry[] = [
       logMode: [{ field: 'logTo', in: ['folder'] }],
     },
     idempotent: false,
-    connectionKinds: ['fs'],
-    sinkConnectionKinds: ['fs'],
+    // #1404 OR13 S3d, S4e — an object store (`s3`, `azure_blob`) at either
+    // end, to or from fs or any store (`remote-files-copy.ts`). fs → fs stays
+    // `fs-files-copy.ts`'s.
+    connectionKinds: ['fs', 's3', 'azure_blob'],
+    sinkConnectionKinds: ['fs', 's3', 'azure_blob'],
     // C6c-1a — the session log's own connection (ADF's `logLocationSettings`).
     logConnectionKinds: ['fs'],
     outputs: [
@@ -1650,8 +1681,9 @@ const ENTRIES: ActivityCatalogEntry[] = [
     // reachable exactly where a reader exists. `sinkConnectionKinds` is ABSENT,
     // not `[]` — absence means "not paired", and `[]` would mean "paired, but no
     // sink kind is ever valid", an entry every dispatch refuses.
-    // #1404 (OR13 S1) — `s3` joins with `copy`, on the same reader.
-    connectionKinds: ['sqlite', 'fs', 'postgres', 's3'],
+    // #1404 (OR13 S1) — `s3` joins with `copy`, on the same reader; S4a's
+    // `azure_blob` likewise, and S5a's `gcs`. #1406 OR15 S4b — and `mysql`.
+    connectionKinds: ['sqlite', 'fs', 'postgres', 's3', 'azure_blob', 'gcs', 'mysql'],
     // Every source kind that has a reader, which is `copy`'s source list
     // exactly. It is written out rather than derived from that entry: the two
     // agreeing today is a fact about which readers exist, not a rule, and a

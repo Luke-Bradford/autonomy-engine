@@ -1,0 +1,730 @@
+/* Form controls, buttons, the focus ring, fieldsets, drawer forms, dialogs, sections and the connection kind gallery. */
+
+/* #1245, then #1594 OR40 S1 — form controls take the app's FONT. A form
+   control does not inherit `font` from its ancestors, so without this every
+   `<button>`, input, select and textarea rendered in the UA's own control font
+   (Arial-ish, 13.333px on Chromium/macOS) while the text around it used the
+   app's.
+
+   #1245 reset the FAMILY only, because the shorthand would also have taken the
+   Fluent root's 14px and grown every control at once. S1 made inherited text
+   the body token (13px compact, 14px comfortable), so the shorthand now gives
+   compact controls the ramp's 13px rather than the UA's 13.333px, and lets
+   comfortable density reach them at all. The line height stays the UA's
+   `normal`: the shorthand would otherwise bring the body's 20px line and make
+   every padded control taller. Control height is S2's (`--control-h`).
+
+   `button` carries it in its own rule below rather than in this list, so the
+   element keeps exactly ONE rule — `ruleBody` (`testing/cssSource.ts`) refuses a
+   selector two rules declare, and `palette.test.ts` reads `button` through it.
+
+   S2a — at zero specificity, like the control layer that follows it, so the
+   layer's body size and a textarea's line height (equal specificity, later)
+   win over this reset rather than being undone by it. */
+:where(input, select, textarea) {
+  font: inherit;
+  line-height: normal;
+}
+
+/* #1594 OR40 S2 — the ONE control layer: every text input, select and textarea
+   gets one look, from the tokens, in both densities. It replaces the per-form
+   skins (connection/dataset/trigger forms, the property panel) and the
+   compact-dock-only heights that came before it.
+
+   `:where()` keeps it at ZERO specificity, so a component's own rule (a search
+   box, the JSON editor, the run filters) still wins until S6 moves that page
+   onto the layer. The explicit body size outranks inheritance: the dock sets
+   its labels to caption size, and a control inside one must not shrink with
+   them.
+
+   The connection picker's Fluent Combobox input is the one control named
+   OUTSIDE the `:where()`: the picker clears Fluent's own chrome so the input
+   takes this style, and Fluent's classes would outrank a zero-specificity
+   rule. Any other Fluent input keeps Fluent's look. */
+:where(
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='color'],
+    [type='file'],
+    .fui-Combobox__input
+  ),
+  select:not([multiple], [size]),
+  textarea
+),
+.connection-picker__combobox > input.fui-Combobox__input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  font-size: var(--type-body-size);
+}
+
+:where(
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='color'],
+    [type='file'],
+    .fui-Combobox__input
+  ),
+  select:not([multiple], [size])
+),
+.connection-picker__combobox > input.fui-Combobox__input {
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+}
+
+/* A textarea (AutoGrowTextarea, JsonEditor) sizes to its text, in whole body
+   lines: AutoGrowTextarea reads the line height to count rows, so it must be a
+   length, not the UA's `normal`. */
+:where(textarea) {
+  padding: var(--space-1) var(--space-2);
+  line-height: var(--type-body-line);
+}
+
+/* States, at zero specificity too (a pseudo-class inside `:where()` adds
+   nothing). Invalid comes after hover, so an invalid field stays red under the
+   pointer. */
+:where(
+  :is(
+      input:not([type='checkbox'], [type='radio'], .fui-Combobox__input),
+      select,
+      textarea
+    ):hover:not(:disabled)
+) {
+  border-color: var(--accent);
+}
+
+:where(:is(input:not(.fui-Combobox__input), select, textarea):disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+:where(:is(input, select, textarea)[aria-invalid='true']) {
+  border-color: var(--error);
+}
+
+/* A checkbox or radio reads ACROSS: box, an 8px gap, then its words. Never
+   stretched, never stacked, whatever column rule its form gives labels. Folds
+   the forms' `label.checkbox` and the panel's `.contract-check` rules, and
+   outranks `.property-panel label`'s column. */
+label:has(> input[type='checkbox']),
+label:has(> input[type='radio']) {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+label > input:is([type='checkbox'], [type='radio']) {
+  width: auto;
+  margin: 0;
+}
+
+/* Buttons: three variants and no more. SECONDARY is this bare rule, PRIMARY is
+   `.primary`, and SUBTLE (toolbar and icon buttons) is `.subtle` for text and
+   `.icon-button` for a glyph (#1594 OR40 S2b). `.danger` is a colour tone of
+   secondary, not a fourth variant.
+
+   The control height is a MIN-height, and only on the buttons the layer owns:
+   an unclassed button and the variants, which also take body type whatever
+   their container's size. An unclassed button styled by its container's rule
+   (`.run-filters button`, `.inline-name-form button`) is owned too, and grows
+   to the control height. A classed one-off button (a canvas chip, a 24px icon
+   button) keeps its own size until S3/S6 moves it, because a `height` cannot
+   win against a `min-height`. Those still take this padding, so in
+   comfortable density they sit a few pixels under `--control-h`. */
+button {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+  /* #1245 / OR40 S1 — see the form-control rule above. */
+  font: inherit;
+  line-height: normal;
+}
+
+button:not([class]),
+button.primary,
+button.danger {
+  min-height: var(--control-h);
+  font-size: var(--type-body-size);
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+/* #1594 OR40 S2b — SUBTLE, the text form (`.icon-button` is the glyph form):
+   no fill and no visible border at rest, a fill on hover. The border stays,
+   transparent, so a subtle button is the same box as a secondary one beside it.
+   Its hover outranks the accent border above (0,3,1 over 0,2,1). An open
+   disclosure is marked by an accent underline, so it never looks merely
+   hovered. */
+button.subtle {
+  min-height: var(--control-h);
+  background: transparent;
+  border-color: transparent;
+  font-size: var(--type-body-size);
+}
+
+button.subtle:hover:not(:disabled) {
+  background: var(--panel-2);
+  border-color: transparent;
+}
+
+button.subtle[aria-expanded='true'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* The ONE focus ring, on every focusable thing, keyboard focus only. A rule
+   for an element that fills a clipping container keeps this ring and only
+   moves it inside (`--focus-ring-inset`). Fluent's own controls draw Fluent's
+   indicator. */
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* React Flow's stylesheet removes the outline from a focused node (0,3,0), so
+   a keyboard user could not see which activity they are on; restated to beat
+   it. The node box draws its OWN ring at the standard offset when it is
+   selected (accent) or names an issue (error), and that ring would hide or
+   mimic this one, so focus sits one ring further out. */
+.react-flow .react-flow__node.selectable:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--focus-ring-outset);
+}
+
+button:disabled,
+button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+td button + button {
+  margin-left: var(--space-2);
+}
+
+/* `.labelled-control` (#1227) is the wrapper `LabelledControl` puts where a
+   wrapping `<label>` used to be, so it takes that label's layout here and below.
+   This is the STACKED row (label over control), in caption type; a form wide
+   enough puts the label left (the form layout, `@container field-form`).
+   A `.config-field` is excluded in every context: it is a `LabelledControl` too,
+   but it had its own rhythm (`.config-field`, below) before the fold, and these
+   rules would otherwise outrank that bare class. */
+.connection-form label,
+.dataset-form label,
+.trigger-form label,
+.connection-form .labelled-control:not(.config-field),
+.dataset-form .labelled-control:not(.config-field),
+.trigger-form .labelled-control:not(.config-field),
+.run-now-panel .labelled-control:not(.config-field) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+/* A row's own label is one line of text and its required mark, not a column
+   of its parts (the rule above would stack the `*` under the word). */
+.connection-form .labelled-control > label,
+.dataset-form .labelled-control > label,
+.trigger-form .labelled-control > label,
+.run-now-panel .labelled-control > label {
+  display: block;
+}
+
+/* The ONE bordered group: a fieldset gathering a few related controls under
+   its legend (a bare <fieldset> would otherwise take the browser's border and
+   collapse its stacked children). The trigger form's builders (#439 U14b,
+   #854, #981), a bound end's parameter overrides and the allowlist they are
+   drawn from (#1304, #1305), and an edge's outcome and a call's target mode
+   (#425) — #1594 OR40 S6l folded their three copies of this skin into one, and
+   S6q a run window's (#1090), so a multi-window restriction reads as a list of
+   windows rather than a wall of time fields. A new group adds itself to these
+   selector lists. */
+.trigger-form :is(.recurrence-editor, .window-editor, .run-windows, .run-window-row, .binding-kind),
+.param-overrides,
+.overridable-keys,
+.edge-outcomes,
+.call-mode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+}
+
+.trigger-form :is(.recurrence-editor, .window-editor, .run-windows, .binding-kind) > legend,
+.param-overrides > legend,
+.overridable-keys > legend,
+.edge-outcomes > legend,
+.call-mode > legend,
+.trigger-form .recurrence-days > legend {
+  padding: 0 var(--space-1);
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+/* #1600 OR41 C8a — a set of choices in a config form (Get metadata's field
+   list): the boxes pack in columns rather than stack eight deep. */
+.config-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: var(--space-1) var(--space-4);
+}
+
+/* The seven day checkboxes wrap as one row rather than stacking seven deep. */
+.trigger-form .recurrence-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.connection-form textarea,
+.dataset-form textarea,
+.trigger-form textarea {
+  font-family: var(--font-mono);
+  resize: vertical;
+}
+
+.form-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* #1396 — the shared form pattern (studio/docs/ui-patterns.md). */
+
+/* A resource list and its create/edit drawer, side by side. The drawer is a
+   COLUMN, not an overlay, so the list's row actions stay reachable. */
+.drawer-layout-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, var(--drawer-width));
+  gap: var(--drawer-gap);
+  align-items: start;
+}
+
+/* Where the list is too wide for its column, it scrolls inside that column
+   rather than running under the drawer. A scroll container clips at its
+   padding edge, so a few pixels of padding (cancelled by the margin) keep the
+   focus ring of a button at the list's edge in view. */
+.drawer-layout-open > :first-child {
+  overflow-x: auto;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
+}
+
+/* Narrow screens stack the drawer under the list. */
+@media (max-width: 960px) {
+  .drawer-layout-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.form-drawer {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+}
+
+/* #1594 OR40 S6q — the page header's row: the title and its Close, 16px in. */
+.form-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--header-h);
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.form-drawer-header h2 {
+  min-width: 0;
+  margin: 0;
+  /* A one-line title is 36px in the 40px row; a long one wraps clear of the
+     borders, and a name with no spaces breaks rather than overflowing. */
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.form-drawer-body {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  /* 8px, and a section takes 8px more above it (`.section`). */
+  gap: var(--space-2);
+}
+
+/* The footer sticks to the bottom of whatever scrolls the page, so Save is in
+   view however long the form is and wherever on the page the drawer starts.
+   (A drawer with its own capped, scrolling body cannot promise that: the cap
+   would have to know how far down the page the drawer begins.) Nothing between
+   it and the scroller may set `overflow`, or the stickiness is lost. */
+.form-drawer-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-surface) var(--radius-surface);
+  background: var(--panel);
+}
+
+.form-drawer-footer .form-actions {
+  justify-content: flex-end;
+}
+
+.unsaved-confirm p {
+  margin: 0 0 var(--space-2);
+}
+
+/* #1397 — the confirmation dialog (lib/confirm/useConfirm). Its message
+   builders put list items on single-newline lines inside one paragraph
+   ("Read by the latest version of:\n  • Nightly (v3)"), so newlines are kept. */
+.confirm-dialog-paragraph {
+  margin: 0 0 var(--space-2);
+  white-space: pre-line;
+}
+
+.confirm-dialog-typed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+/* #1594 OR40 S6q — the dialog's text in body type: Fluent's `DialogContent`
+   sets 14px, off the compact ramp, and these elements would inherit it. */
+.confirm-dialog :is(.confirm-dialog-paragraph, .confirm-dialog-typed) {
+  font: var(--type-body);
+}
+
+/* #1466 — a name that is only whitespace still shows as a gap to type; a
+   long name still wraps. */
+.confirm-dialog-name {
+  white-space: pre-wrap;
+}
+
+/* #1600 C0b — an activity's description keeps the author's line breaks. */
+.node-description {
+  white-space: pre-wrap;
+}
+
+/* #1396 — the pipeline editor's leave prompt. Fixed, so it takes no space in
+   the editor's layout (#1393's no-shift gate), and above React Flow's panes.
+   `top` clears the app bar, so it sits just under the page header it guards. */
+.editor-leave-prompt {
+  position: fixed;
+  /* Under the command bar AND the editor's toolbar row (#1475: 40 + 40px), so
+     the prompt never covers the Save it is asking about. */
+  top: 5.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  max-width: min(28rem, calc(100vw - 2rem));
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--panel);
+  box-shadow: var(--elevation-popup);
+}
+
+/* #1594 OR40 S3 — the ONE section (`lib/Section.tsx`): its heading in the
+   section type, the `?` and any actions on the heading row, then its content
+   8px below; 8px between its fields. Every container that holds sections
+   stacks at 8px too (`.form-drawer-body`, `.property-panel`, `.panel-tab`), so
+   a section after anything takes 8px more: 16px between sections. Zero
+   specificity on the spacing (all inside `:where`), so a page section's own
+   rule (`.monitor-panel`) decides its margin. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+:where(.section:not(:first-child)) {
+  margin-top: var(--space-2);
+}
+
+.section__title {
+  font: var(--type-section);
+  color: var(--text);
+  margin: 0;
+  min-width: 0;
+}
+
+/* The heading row's actions sit at its right end. */
+.section__head > .toolbar {
+  margin-left: auto;
+}
+
+/* A collapsible section's heading is its toggle: the heading's own type, no
+   button chrome, the chevron then the words. */
+.section__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.section__chevron {
+  color: var(--muted);
+}
+
+/* `:not([hidden])` is load-bearing: a bare `display: flex` would outrank the
+   `hidden` attribute and show a collapsed section's body. */
+.section__body:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The gap is the rhythm: a paragraph or list directly in a section brings no
+   margin of its own (a flex column does not collapse them). Zero specificity,
+   so a classed paragraph's own margin still wins. */
+:where(.section__body > :is(p, ul, ol, dl)) {
+  margin: 0;
+}
+
+/* #1594 OR40 S6 — nor a table: the global `table` rule's top margin spaces a
+   table under a page title, and here it would stack on the gap. Specific, not
+   `:where()`, so it outranks that element rule. */
+.section__body > table {
+  margin-top: 0;
+}
+
+/* #1594 OR40 S6 — nor a list of facts (Settings' master key): `.run-meta`'s
+   own margin spaces it in a run page's flow, and here it would stack on the
+   gap too. */
+.section__body > .run-meta {
+  margin: 0;
+}
+
+.section__body input,
+.section__body select,
+.section__body textarea {
+  max-width: 100%;
+}
+
+/* #1396 — a kind shown as its name with an icon: the glyph at the icon size,
+   which a table row's height already allows for. Muted, so the name stays the
+   thing read. */
+.kind-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.kind-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+  font-size: var(--icon-size);
+}
+
+/* #1477 — the New-connection kind gallery (lib/ConnectionKindGallery). Two
+   columns of compact name tiles in a 460px drawer, so every kind is on screen
+   at once; the description is the tile's tooltip, not text on the page. */
+.kind-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.kind-gallery__search input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Paste-to-detect, above the search: one control-height row, the field stretches. */
+.kind-gallery__paste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
+
+.kind-gallery__paste input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.kind-gallery__paste .kind-gallery__reason {
+  flex-basis: 100%;
+}
+
+/* Compact density: the gallery's search, paste field and Use button at the
+   standard control height, like the property dock's. */
+:root[data-density='compact'] .kind-gallery input,
+:root[data-density='compact'] .kind-gallery__paste button {
+  box-sizing: border-box;
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  font-size: var(--type-body-size);
+}
+
+/* Empty, the live region takes no height; it stays rendered so it announces. */
+.kind-gallery__paste .kind-gallery__reason:not(:empty) {
+  margin-top: var(--space-1);
+}
+
+.kind-gallery__group h3 {
+  margin: 0 0 var(--space-1);
+  font: var(--type-caption);
+  font-weight: var(--weight-strong);
+  color: var(--muted);
+}
+
+.kind-gallery__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kind-gallery__tiles li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.kind-gallery__tile {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: var(--space-1) var(--space-2);
+  /* Size and weight only: the button's normal line height keeps a one-line
+     tile at the control height, which the body type's 20px line would not. */
+  font-size: var(--type-body-size);
+  font-weight: var(--weight-regular);
+  text-align: left;
+}
+
+.kind-gallery__reason,
+.kind-gallery__empty {
+  margin: 0;
+  font: var(--type-caption);
+  color: var(--muted);
+}
+
+/* The chosen kind's icon beside the form's Kind/Mode picker. The picker keeps
+   the full width it had as the field's only control. */
+.kind-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.kind-select > select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.required-mark::after {
+  content: '*';
+  color: var(--error);
+  margin-left: var(--space-1);
+}
+
+/* The description under a field, then its stored key in code type: the key
+   is what errors and expressions cite. */
+.field-hint {
+  margin: 0;
+  font-size: var(--type-caption-size);
+  color: var(--muted);
+}
+
+.secret-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.secret-field > input {
+  flex: 1;
+  min-width: 0;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: var(--weight-strong);
+}
+
+button.danger {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+/* `.form-error` is the run panels' and drawers' refusal line (#1594 OR40 S6j:
+   it had no rule at all, so it drew in body colour). */
+.error,
+.form-error {
+  color: var(--error);
+}
+
+.notice {
+  color: var(--muted);
+}
+
+/* #1586 — a bundle import lists every pipeline it created; scrolled, so a
+   large one cannot push the drawer's other sections out of reach. */
+.import-outcomes {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* #904 — a save refused because the pipeline moved underneath the author.
+   Deliberately not `--muted` like the plain `.notice` it sits beside, and NOT
+   carrying that class either: several specs locate `.notice` strictly, and this
+   banner can be on screen at the same time. This one is an outcome the operator
+   must decide about, and it carries the two buttons that resolve it.
+   `--warning` and not an error red — nothing failed and nothing was lost; the
+   save was declined, and both versions are intact. Both are theme tokens
+   (`--text`, which is what every other banner here uses — there is no `--fg`),
+   so the banner tracks light and dark rather than pinning a hex. */
+.notice-conflict {
+  color: var(--text);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-surface);
+  padding: var(--space-3) var(--space-4);
+}
+
+.notice-conflict p {
+  margin: 0 0 var(--space-2);
+}
+
+/* #1666 — the Triggers page's fire outcomes: a column at the scale's gap, so
+   each outcome paragraph carries no browser margin of its own. */
+.fire-outcomes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fire-outcomes > p {
+  margin: 0;
+}

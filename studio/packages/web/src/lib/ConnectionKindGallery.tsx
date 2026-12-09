@@ -8,6 +8,7 @@ import { ConnectionKindName } from './KindName';
 import { detectConnection, type DetectedConnection } from './detectConnection';
 import { DrawerShell } from './form/DrawerShell';
 import { connectionKindGroups, type ConnectionKindDisabledReason } from './connectionKindGroups';
+import { Status } from '../shell/announcer';
 
 /**
  * #1477 — ADF's "New linked service" step for studio: every connection kind,
@@ -170,9 +171,9 @@ function PasteToDetect({
       <button type="button" onClick={use} disabled={text.trim() === ''}>
         Use
       </button>
-      <p id={problemId} role="status" className="kind-gallery__reason">
+      <Status id={problemId} className="kind-gallery__reason">
         {problem}
-      </p>
+      </Status>
     </div>
   );
 }

@@ -75,6 +75,7 @@ function state(fields: {
     runId: 'R1',
     pipelineVersionId: 'pv1',
     startedAt: null,
+    lastEventAt: null,
     params: {},
     status: fields.status ?? 'failure',
     waitingReason: null,

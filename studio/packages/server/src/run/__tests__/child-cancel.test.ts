@@ -550,6 +550,7 @@ describe('CX3 — a child that STARTS after its parent was cancelled or ended', 
       childRunId: expect.any(String) as string,
       childOutcome: 'cancelled',
       outputs: {},
+      at: expect.any(String) as string,
     });
     expect(eventsOf(db, parent.id, 'run.finished')).toMatchObject([{ outcome: 'cancelled' }]);
     expect(status(db, parent.id)).toBe('cancelled');

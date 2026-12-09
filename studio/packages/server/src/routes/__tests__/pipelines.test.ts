@@ -43,6 +43,55 @@ describe('pipelines routes', () => {
     await app.close();
   });
 
+  it('stamps an interactive version with its author and keeps its trimmed change note in history', async () => {
+    const pipeline = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/pipelines',
+        payload: { name: 'Audited' },
+      })
+    ).json();
+    const created = await app.inject({
+      method: 'POST',
+      url: `/api/pipelines/${pipeline.id}/versions`,
+      payload: { ...emptyVersionBody, changeNote: '  Explain the new route  ' },
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({
+      authorId: 'local',
+      changeNote: 'Explain the new route',
+    });
+
+    // A client that copied an already-normalized document sends null rather
+    // than omitting this optional field. That is the same intentional absence.
+    const withoutNote = await app.inject({
+      method: 'POST',
+      url: `/api/pipelines/${pipeline.id}/versions`,
+      payload: { ...versionBodyOn(created.json().id), changeNote: null },
+    });
+    expect(withoutNote.statusCode).toBe(201);
+    expect(withoutNote.json()).toMatchObject({ authorId: 'local', changeNote: null });
+
+    const history = await app.inject({
+      method: 'GET',
+      url: `/api/pipelines/${pipeline.id}/versions`,
+    });
+    expect(history.statusCode).toBe(200);
+    expect(history.json().items).toEqual([
+      expect.objectContaining({
+        id: created.json().id,
+        authorId: 'local',
+        changeNote: 'Explain the new route',
+      }),
+      expect.objectContaining({
+        id: withoutNote.json().id,
+        authorId: 'local',
+        changeNote: null,
+      }),
+    ]);
+  });
+
   it('full CRUD round-trip for Pipeline, owner-scoped', async () => {
     const createRes = await app.inject({
       method: 'POST',
@@ -221,7 +270,7 @@ describe('pipelines routes', () => {
       method: 'GET',
       url: `/api/pipelines/${pipeline.id}/versions`,
     });
-    expect(listRes.json().map((v: { id: string }) => v.id)).toEqual([v1.id, v2.id]);
+    expect(listRes.json().items.map((v: { id: string }) => v.id)).toEqual([v1.id, v2.id]);
 
     const getV1 = await app.inject({
       method: 'GET',
@@ -270,7 +319,10 @@ describe('pipelines routes', () => {
         method: 'GET',
         url: `/api/pipelines/${pipeline.id}/versions${query}`,
       });
-      return { status: res.statusCode, ids: (res.json() as { id: string }[]).map((v) => v.id) };
+      return {
+        status: res.statusCode,
+        ids: (res.json() as { items: { id: string }[] }).items.map((v) => v.id),
+      };
     };
 
     expect(await list('')).toEqual({ status: 200, ids: [v1.id, v2.id, v3.id] });
@@ -613,7 +665,7 @@ describe('pipelines routes', () => {
         method: 'GET',
         url: `/api/pipelines/${pipeline.id}/versions`,
       });
-      expect(versions.json()).toEqual([]);
+      expect(versions.json().items).toEqual([]);
     });
 
     it('accepts the same save once the pipeline is restored', async () => {
@@ -777,7 +829,7 @@ describe('pipelines routes', () => {
         method: 'GET',
         url: `/api/pipelines/${pipeline.id}/versions`,
       });
-      expect(list.json().map((v: { version: number }) => v.version)).toEqual([1, 2]);
+      expect(list.json().items.map((v: { version: number }) => v.version)).toEqual([1, 2]);
     });
 
     it('accepts a save based on the current head', async () => {
@@ -884,7 +936,7 @@ describe('pipelines routes', () => {
         method: 'GET',
         url: `/api/pipelines/${pipeline.id}/versions`,
       });
-      expect(list.json()).toEqual([]);
+      expect(list.json().items).toEqual([]);
     });
 
     // #1480 — the operator demo's cases: a version that saves must be one the
@@ -920,7 +972,7 @@ describe('pipelines routes', () => {
           method: 'GET',
           url: `/api/pipelines/${pipeline.id}/versions`,
         });
-        expect(list.json()).toEqual([]);
+        expect(list.json().items).toEqual([]);
       },
     );
 

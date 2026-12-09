@@ -397,6 +397,33 @@ describe('describeWorkspaceEvent (#1075)', () => {
         ok: true,
         by: 'local',
       },
+      'connection.probed': {
+        type: 'connection.probed',
+        kind: 'postgres',
+        connectionId: null,
+        connectionName: null,
+        destinationKeys: ['host'],
+        ok: true,
+        by: 'local',
+      },
+      'update.requested': {
+        type: 'update.requested',
+        updateId: 'upd_1',
+        action: 'apply',
+        by: 'local',
+        from: '2026.12.01',
+        to: '2026.12.06',
+      },
+      'update.completed': {
+        type: 'update.completed',
+        updateId: 'upd_1',
+        by: 'local',
+        action: 'apply',
+        outcome: 'failed',
+        from: '2026.12.01',
+        to: '2026.12.06',
+        message: 'the new build did not answer /health',
+      },
     };
 
     const variants = WorkspaceEventSchema.options.map((option) => option.shape.type.value);

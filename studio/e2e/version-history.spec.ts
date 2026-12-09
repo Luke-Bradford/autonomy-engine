@@ -5,6 +5,7 @@ import { fluentRootReady } from './support/theme';
 import { answerConfirm } from './support/confirmDialog';
 import { editorMenuItem } from './support/canvas';
 import { mintVersion, nodeById, seedVersion, type SeedDoc } from './support/seedDoc';
+import { versionDocs } from './support/versions';
 
 /**
  * U22 slice 1 (#903) — a pipeline's version history, end to end.
@@ -240,9 +241,7 @@ test.describe('pipeline version history', () => {
     expect(await leftOf(page, 'n_a')).toBeLessThan(await leftOf(page, 'n_b'));
 
     // The restore ADDED a version; nothing was overwritten.
-    const listed = await page.request.get(
-      `/api/pipelines/${encodeURIComponent(pipelineId)}/versions`,
-    );
+    const listed = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     const versions = (await listed.json()) as {
       version: number;
       nodes: { id: string; position: { x: number; y: number } }[];
@@ -429,9 +428,7 @@ test.describe('pipeline version history', () => {
     await expect(page.locator('.react-flow__node')).toHaveCount(3);
 
     // And the refusal wrote NOTHING — v2 is still the head.
-    const before = await page.request.get(
-      `/api/pipelines/${encodeURIComponent(pipelineId)}/versions`,
-    );
+    const before = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     expect(((await before.json()) as unknown[]).length).toBe(2);
 
     // The banner's first act: look at what landed, in the surface that exists
@@ -450,9 +447,7 @@ test.describe('pipeline version history', () => {
     await expect(page.locator('.notice')).toHaveText('Saved v3.');
     await expect(banner).toHaveCount(0);
 
-    const after = await page.request.get(
-      `/api/pipelines/${encodeURIComponent(pipelineId)}/versions`,
-    );
+    const after = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     const versions = (await after.json()) as { version: number; nodes: unknown[] }[];
     expect(versions.length).toBe(3);
     // v3 is THIS tab's graph (v1's two nodes plus the added one), which is what
@@ -533,9 +528,7 @@ test.describe('pipeline version history', () => {
     // banner: the operator's original work reaches v3.
     await override.click();
     await expect(page.locator('.notice')).toHaveText('Saved v3.');
-    const after = await page.request.get(
-      `/api/pipelines/${encodeURIComponent(pipelineId)}/versions`,
-    );
+    const after = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     const versions = (await after.json()) as { version: number; nodes: unknown[] }[];
     expect(versions.find((v) => v.version === 3)?.nodes).toHaveLength(3);
 
@@ -580,7 +573,7 @@ test.describe('pipeline version history', () => {
     await expect(page.getByRole('button', { name: 'Save as v4 anyway' })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Save as v3 anyway' })).toHaveCount(0);
 
-    const mid = await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`);
+    const mid = await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`);
     expect(((await mid.json()) as unknown[]).length).toBe(3);
 
     await page.getByRole('button', { name: 'Save as v4 anyway' }).click();
@@ -780,14 +773,10 @@ test.describe('version history column (#1475 OR27)', () => {
     await expect(page).toHaveURL(new RegExp(`${encodeURIComponent(pipelineId)}$`));
     await expect(page.getByTestId('canvas-preview')).toHaveCount(0);
 
-    /* `page.goto` to a new hash is the address bar, not a router navigation, so
-       React Router warns that the draft's leave guard cannot hold such a POP.
-       That is this test driving the URL by hand over an unsaved draft, which is
-       the case under test; the guard is for leaving the path, which none of
-       these do. */
-    await expectQuiet(page, problems, [
-      /^console\.warning: You are trying to use a blocker on a POP navigation to a location that was not created by/,
-    ]);
+    // `page.goto` to a new hash is the address bar, not a router navigation; the
+    // app stamps such an entry with a history index (#1819), so the router no
+    // longer warns that the draft's leave guard cannot hold the POP.
+    await expectQuiet(page, problems);
   });
 
   test('a reload reopens the previewed version', async ({ page }) => {
@@ -884,7 +873,7 @@ test.describe('clone a version as a new pipeline', () => {
     annotations: string[];
   }
   const versionsOf = async (page: Page, id: string): Promise<Version[]> => {
-    const res = await page.request.get(`/api/pipelines/${encodeURIComponent(id)}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${encodeURIComponent(id)}`);
     expect(res.status()).toBe(200);
     return (await res.json()) as Version[];
   };
@@ -923,7 +912,7 @@ test.describe('clone a version as a new pipeline', () => {
     await name.fill(cloneName);
     await page.getByRole('button', { name: 'Clone', exact: true }).click();
 
-    const link = page.getByRole('status').getByRole('link', { name: cloneName });
+    const link = page.locator('[data-status]:visible').getByRole('link', { name: cloneName });
     await expect(link).toBeVisible();
     const cloneId = decodeURIComponent((await link.getAttribute('href'))!.split('/').pop()!);
     expect(cloneId).not.toBe(pipelineId);

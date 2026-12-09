@@ -33,21 +33,39 @@ import { COPY_DEFAULT_BATCH_ROWS } from '@autonomy-studio/shared';
  * the ones still to come (`LOOKUP_ROW_CAP`, `LOOKUP_BYTE_CAP` at M12) are read
  * by more than one consumer, so the set belongs in one place.
  *
- * `COPY_CONCURRENCY` — §9's OTHER budget — deliberately does NOT land here yet,
- * and this note is AMENDED rather than discharged by M5 finishing. It said the
- * constant "belongs with `copy` at M5"; slice 4c (#1139) is M5's last slice and
- * did not add it, because the premise was wrong. Nothing in the executor reads a
- * PER-ACTIVITY concurrency limit: `executor.ts` holds one global `pLimit`, and
- * `driver.ts` a per-run dispatch cap. A copy budget is therefore net-new
- * plumbing, not a constant slotting into an existing consumer. Filed as #1140;
- * the residual is that `copy` is reachable from 4c onward, so §9's "long copies
- * hold every global adapter slot" hazard is live, mitigated by the batch-yield
- * half of §9 which IS built (the reader yields between batches).
+ * `COPY_CONCURRENCY` (below) is §9's OTHER budget: how many copies may hold the
+ * executor's global adapter slots at once.
  *
  * #1600 OR41 C3b — the value is shared `COPY_DEFAULT_BATCH_ROWS`, what an empty
  * Batch size means, so the field's help and the readers state one number.
  */
 export const COPY_BATCH_ROWS = COPY_DEFAULT_BATCH_ROWS;
+
+/**
+ * #1237 — the bytes of raw cell data a sqlite read gathers into ONE batch before
+ * it hands the batch on.
+ *
+ * `COPY_BATCH_ROWS` bounds a batch by rows, which says nothing about cells: the
+ * driver materialises every cell as it steps, so 100 rows of large `BLOB`s were
+ * 100 large buffers resident together. Once a batch holds this many bytes it
+ * ends, so a run of big cells is pulled one batch at a time instead. Postgres
+ * cannot end a FETCH early, so its reader halves the next FETCH's row count after
+ * a batch over this budget and doubles it back once under. A SINGLE
+ * cell is still materialised whole by the driver — there is no bounded-cell read
+ * short of rewriting the operator's query (see `lookup-bounds.ts`) — so this
+ * caps the sum across a batch, not one cell. A row that alone exceeds it is
+ * still yielded, never dropped.
+ */
+export const SQLITE_BATCH_BYTES = 8 * 1024 * 1024;
+
+/**
+ * #1140 — §9's copy budget: at most this many `copy` / `copy_files` activities
+ * hold the executor's global adapter slots at once, so a few long copies cannot
+ * starve every other activity. Further copies wait in their own queue and take
+ * NO global slot while they wait. Must stay below the executor's global cap
+ * (default 4) for the guarantee to mean anything.
+ */
+export const COPY_CONCURRENCY = 2;
 
 /**
  * #1125 M5 slice 2 — how long a SQLite open/lock may wait before it reports
@@ -78,6 +96,38 @@ export const COPY_BATCH_ROWS = COPY_DEFAULT_BATCH_ROWS;
  * it in the file being edited.
  */
 export const SQLITE_BUSY_TIMEOUT_MS = 250;
+
+/**
+ * #1489 — how long the sqlite sink keeps retrying a `COMMIT` that meets a
+ * reader's shared lock, in milliseconds, and how long it sleeps between tries.
+ *
+ * The commit's own busy wait is synchronous (`SQLITE_BUSY_TIMEOUT_MS`), so a
+ * reader in this process, parked at an `await`, could never drain while it ran.
+ * The sink therefore tries once with no busy wait, and retries ASYNC, sleeping
+ * between tries so that reader gets its turns. A long read delays the commit
+ * rather than failing it; past this budget the commit fails `transient`, as a
+ * store held by another process does.
+ */
+export const SQLITE_COMMIT_RETRY_MS = 15_000;
+export const SQLITE_COMMIT_RETRY_PAUSE_MS = 5;
+
+/**
+ * #1410 OR19 — how long the MAIN database (`db/client.ts`) waits on a lock held
+ * by another connection before reporting `SQLITE_BUSY`, in milliseconds.
+ *
+ * Stated rather than inherited: better-sqlite3's own default is 5000ms, and the
+ * wait is the same synchronous busy-wait `SQLITE_BUSY_TIMEOUT_MS` describes, so
+ * for its whole length the event loop, every SSE stream and the HTTP API are
+ * frozen. This process is the main DB's only writer, so a lock it meets belongs
+ * to something outside it — the `sqlite3` shell, a backup, a second server
+ * started on the same file by mistake.
+ *
+ * Longer than the datamove stores' 250ms on purpose. A failed write here is not
+ * a retryable copy: it is a run event or a state change the caller loses, so the
+ * main DB should ride out a backup step or a checkpoint. 2000ms does that and
+ * still caps the freeze at a length an operator notices as a hiccup, not a hang.
+ */
+export const MAIN_DB_BUSY_TIMEOUT_MS = 2000;
 
 /**
  * #996 M7 slice 2 (#1165) — how much of a file a streaming read pulls per
@@ -326,6 +376,31 @@ export const RUNS_EXPORT_MAX_ROWS = 10_000;
  * file larger than this, because `POST /api/import` could never read it back.
  */
 export const REQUEST_BODY_LIMIT_BYTES = 1024 * 1024;
+
+/**
+ * #1410 OR19 — how long a client has to finish SENDING one request (headers and
+ * body), in milliseconds; past it Node answers 408 and drops the socket.
+ *
+ * Fastify's default is 0, no limit, so a client that opens a request and then
+ * trickles bytes holds its socket for ever. This bounds the RECEIVE only: an SSE
+ * stream or a long run read is a request that arrived long ago, and is not cut.
+ * A body is at most `REQUEST_BODY_LIMIT_BYTES` (1 MiB), which no working client
+ * takes a minute to send.
+ */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
+/**
+ * #1410 OR19 — each owner's budget of calls that reach out to a store with its
+ * credential: a connection test (draft or saved), a dataset preview (draft or
+ * saved), a copy preview, a table list and a schema read. One shared budget, as
+ * they all cost the same thing — a connection to someone else's server.
+ *
+ * Every one is a click, so 30 a minute is far above a person at the form and
+ * well below a script or a stuck retry loop hammering a remote database through
+ * this server. Past it the route answers 429 `busy` with `Retry-After`
+ * (`routes/rate-limit.ts`).
+ */
+export const STORE_PROBE_RATE_LIMIT = { max: 30, windowMs: 60_000 } as const;
 
 /**
  * #1600 C1q-c — how many rows a dataset Preview shows. A preview is a look at

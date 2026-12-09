@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { optionTitles, presented, singleLine } from '../schemas/field-presentation.js';
+import {
+  DURATION_UNIT,
+  optionTitles,
+  presented,
+  singleLine,
+} from '../schemas/field-presentation.js';
 import { isValidDateFormat } from '../datamove/coerce.js';
 import { FORMAT_TOKEN_NAMES } from '../engine/functions.js';
 import { formatZodIssues } from '../schemas/zod-issues.js';
@@ -158,9 +163,12 @@ export const queryDatasetConfigSchema = z.object({
   queryTimeoutSeconds: presented(
     z.number().int().positive().max(MAX_QUERY_TIMEOUT_SECONDS).optional(),
     {
-      title: 'Query timeout',
-      unit: 'seconds',
-      description: "The whole read's limit, checked between batches. Blank means no limit.",
+      // Not "Query timeout": with the DURATION_UNIT, that name would hold the
+      // activity Timeout's ("Timeout (duration)"), which Copy's panel also draws (#1396).
+      title: 'Query time limit',
+      unit: DURATION_UNIT,
+      description:
+        "The whole read's limit, checked between batches, as D.HH:MM:SS (1.00:00:00 is a day) or whole seconds. Blank means no limit.",
     },
   ),
 });
@@ -263,7 +271,7 @@ export const delimitedDatasetConfigSchema = z
     path: presented(singleLine(z.string()).min(1), {
       title: 'File path',
       description:
-        'An absolute path inside one of the connection’s allowed folders, or one relative to the first.',
+        'An absolute path inside one of the connection’s allowed folders, or one relative to the first (on S3, relative to the prefix). A file name with * or ? (in/2026/*.csv) reads every matching file in that folder, in name order.',
     }),
     delimiter: presented(delimitedChar('delimiter').default(','), {
       title: 'Delimiter',
@@ -896,16 +904,21 @@ export const SAVED_DATASET_KINDS: readonly DatasetKind[] = DATASET_KINDS.filter(
  */
 export const DATASET_CONNECTION_KINDS: Record<DatasetKind, readonly ConnectionKind[]> = {
   // #1404 OR13 S1 — `s3` holds delimited files, read by the same parser.
-  delimited: ['fs', 's3'],
+  // #1404 OR13 S4a — and `azure_blob`, on the same parser; S5a `gcs` likewise.
+  delimited: ['fs', 's3', 'azure_blob', 'gcs'],
   excel: ['fs'],
-  table: ['sqlite', 'postgres'],
-  query: ['sqlite', 'postgres'],
+  // #1406 OR15 S4b — `mysql` holds both, read by `connectors/mysql.ts`.
+  table: ['sqlite', 'postgres', 'mysql'],
+  query: ['sqlite', 'postgres', 'mysql'],
   json: ['fs'],
   jsonl: ['fs'],
   parquet: ['fs'],
   // #1600 OR41 C2b — Inline rows read no store: a rows Copy binds its source
-  // end to any store it can dispatch on, and reads nothing from it.
-  inline: ['sqlite', 'postgres', 'fs'],
+  // end to any store it can dispatch on, and reads nothing from it. #1404 S3a —
+  // `s3` too, so Inline rows can be copied into an S3 object.
+  // #1404 S4b — `azure_blob` too, for the same reason. #1406 OR15 S4c — and
+  // `mysql`, so Inline rows can be copied into a MySQL table.
+  inline: ['sqlite', 'postgres', 'fs', 's3', 'azure_blob', 'mysql'],
 };
 
 /**

@@ -8,6 +8,10 @@ import {
   PipelineVersionSchema,
   PipelineSummariesResponseSchema,
   PipelineVersionStatesResponseSchema,
+  PipelineVersionSummariesResponseSchema,
+  PipelineVersionHistoryPageSchema,
+  type PipelineVersionHistoryItem,
+  type PipelineVersionSummaryItem,
   PublishPipelineBodySchema,
   PublishPipelineResultSchema,
   paginatedResponseSchema,
@@ -41,7 +45,6 @@ import { ApiError, apiFetch, messageOf } from './client';
 import { fetchAllPages, pageQuery } from './pagination';
 
 const PipelinePageSchema = paginatedResponseSchema(PipelineSchema);
-const PipelineVersionListSchema = z.array(PipelineVersionSchema);
 
 /**
  * Client write bodies, derived from the SAME shared insert schemas the server
@@ -130,9 +133,12 @@ export function getPipelineCost(id: string, signal?: AbortSignal): Promise<Pipel
 
 /**
  * The immutable versions of one pipeline (`GET /api/pipelines/:id/versions`),
- * newest-or-oldest order as the server returns them. The Triggers page uses
- * these to offer a version-binding dropdown; a run/trigger always binds a
- * specific version id, never "latest".
+ * oldest first, as summaries: id, number, params and how many nodes, edges,
+ * containers and outputs each holds. A run/trigger always binds a specific
+ * version id, never "latest".
+ *
+ * #1410 OR19 — the route answers bounded pages and no docs; this walks every
+ * page. A version's doc is `getPipelineVersion`, read when it is opened.
  *
  * `after` (#1507) asks for only the versions numbered above it — the editor's
  * focus re-read, which already holds everything up to that number.
@@ -141,38 +147,54 @@ export function listPipelineVersions(
   pipelineId: string,
   signal?: AbortSignal,
   after?: number,
-): Promise<PipelineVersion[]> {
-  const query = after === undefined ? '' : `?after=${String(after)}`;
-  return apiFetch(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions${query}`, {
-    schema: PipelineVersionListSchema,
-    signal,
-  });
+): Promise<PipelineVersionHistoryItem[]> {
+  const extra = after === undefined ? undefined : { after: String(after) };
+  return fetchAllPages((cursor) =>
+    apiFetch(
+      `/api/pipelines/${encodeURIComponent(pipelineId)}/versions${pageQuery(cursor, extra)}`,
+      { schema: PipelineVersionHistoryPageSchema, signal },
+    ),
+  );
 }
 
 /**
- * One row per (pipeline, version) across the whole workspace, flattened.
+ * #1410 OR19 — one saved version's whole doc (`GET .../versions/:v`), or the
+ * head's with `'latest'`. A 404 is a version (or a head) the pipeline does not
+ * have.
+ */
+export function getPipelineVersion(
+  pipelineId: string,
+  version: number | 'latest',
+  signal?: AbortSignal,
+): Promise<PipelineVersion> {
+  return apiFetch(
+    `/api/pipelines/${encodeURIComponent(pipelineId)}/versions/${encodeURIComponent(String(version))}`,
+    { schema: PipelineVersionSchema, signal },
+  );
+}
+
+/**
+ * One row per (pipeline, version) across the whole workspace, flattened, as
+ * summaries: each version's id, number and params, not its doc.
  *
- * N+1 requests (one per pipeline), which is acceptable at MVP scale. Loading
- * them ALL up front rather than fetching a pipeline's versions when it is
- * chosen is what lets a caller answer "is this stored id a known version?" in
- * one shot, with no second in-flight window in which the answer changes.
+ * #1410 OR19 — one request (`GET /api/pipelines/version-summaries`), where this
+ * used to be N+1: the pipeline list, then one versions read per pipeline. Loading
+ * them ALL up front rather than fetching a pipeline's versions when it is chosen
+ * is what lets a caller answer "is this stored id a known version?" in one shot,
+ * with no second in-flight window in which the answer changes.
  *
  * Lives HERE rather than in either caller because there are two: the Triggers
  * page's binding dropdown and the canvas's call-node target picker (#425) ask
- * the same question of the same two endpoints, and two independent copies of
- * "load every pipeline and every version" would drift.
+ * the same question, and two independent copies of it would drift.
  */
 export async function listAllPipelineVersions(
   signal?: AbortSignal,
-): Promise<{ pipeline: Pipeline; version: PipelineVersion }[]> {
-  const pipelines = await listPipelines(signal);
-  const perPipeline = await Promise.all(
-    pipelines.map(async (pipeline) => {
-      const versions = await listPipelineVersions(pipeline.id, signal);
-      return versions.map((version) => ({ pipeline, version }));
-    }),
-  );
-  return perPipeline.flat();
+): Promise<PipelineVersionSummaryItem[]> {
+  const res = await apiFetch('/api/pipelines/version-summaries', {
+    schema: PipelineVersionSummariesResponseSchema,
+    signal,
+  });
+  return res.items;
 }
 
 /** Create a pipeline (`POST /api/pipelines`). The server assigns the id. */
@@ -275,7 +297,7 @@ export function listArchivedPipelines(signal?: AbortSignal): Promise<Pipeline[]>
  * fire a pipeline the operator had said they were done with).
  *
  * A shared constant because TWO surfaces state it — the canvas banner
- * (`pages/pipeline/PipelineCanvas.tsx`) and this module's archive confirmation
+ * (`pages/pipeline/EditorNotices.tsx`) and this module's archive confirmation
  * — and two hand-written copies of one contract is exactly the drift
  * `describeDeleteFailure` exists to prevent. `e2e/archived-pipeline.spec.ts`
  * asserts on this literal.
@@ -294,7 +316,7 @@ export const GIT_COMMIT_DELETES_FILES_NOTE =
  *
  * Extracted and exported (the `restoreConfirmMessage` shape) because the SAME
  * contract is already stated on the canvas banner — "its triggers stay disabled
- * either way" (`pages/pipeline/PipelineCanvas.tsx`) — and a second hand-written
+ * either way" (`pages/pipeline/EditorNotices.tsx`) — and a second hand-written
  * copy is exactly the drift `describeDeleteFailure` exists to prevent.
  *
  * It names four consequences, and the fourth is the one an operator would not
@@ -396,8 +418,8 @@ export async function movePipelineToFolder(id: string, folder: string | null): P
  * graph. Shared by the canvas (which loads it for editing) and `duplicate`
  * below (which copies it) — one rule, not two that can drift.
  */
-export function latestVersion(versions: readonly PipelineVersion[]): PipelineVersion | null {
-  return versions.reduce<PipelineVersion | null>(
+export function latestVersion<T extends { version: number }>(versions: readonly T[]): T | null {
+  return versions.reduce<T | null>(
     (best, v) => (best === null || v.version > best.version ? v : best),
     null,
   );
@@ -537,8 +559,7 @@ export function copyName(sourceName: string, version?: number): string {
 
 /**
  * Duplicate a pipeline under a new name (U4), from its latest version or —
- * #1569 OR37 "Clone vN as new pipeline" — from the version `from` the caller
- * already holds.
+ * #1569 OR37 "Clone vN as new pipeline" — from the version numbered `from`.
  *
  * COMPOSED from existing endpoints — create, read the source's latest version,
  * write it as the copy's first version — rather than added as a server route,
@@ -547,8 +568,10 @@ export function copyName(sourceName: string, version?: number): string {
  * copy, and the result is simply an empty pipeline. A failed copy rolls back
  * (`createPipelineWithFirstVersion`).
  *
- * `from` is copied as given, with no re-read: the operator picked THAT
- * version, and a save landing in between must not swap another one in. Only a
+ * `from` is read by its number, and versions are immutable: the operator
+ * picked THAT version, and a save landing in between cannot swap another one
+ * in. #1410 OR19 — read here rather than passed in, since the version lists
+ * the callers hold are summaries without the doc. Only a
  * chosen version records `cloneProvenance` — a plain Duplicate of the latest
  * adds no label, as before.
  *
@@ -560,7 +583,7 @@ export function copyName(sourceName: string, version?: number): string {
 export function duplicatePipeline(
   source: Pipeline,
   name: string,
-  from?: PipelineVersion,
+  from?: number,
 ): Promise<Pipeline> {
   return createPipelineWithFirstVersion(
     {
@@ -574,9 +597,15 @@ export function duplicatePipeline(
       folder: source.folder,
     },
     async () => {
-      if (from) return copyBody(from, cloneProvenance(from.annotations, source.name, from.version));
-      const latest = latestVersion(await listPipelineVersions(source.id));
-      return latest ? copyBody(latest, latest.annotations) : null;
+      if (from !== undefined) {
+        const chosen = await getPipelineVersion(source.id, from);
+        return copyBody(chosen, cloneProvenance(chosen.annotations, source.name, chosen.version));
+      }
+      // #1410 OR19 — the list is summaries, so the head's doc is read by number.
+      const head = latestVersion(await listPipelineVersions(source.id));
+      if (head === null) return null;
+      const latest = await getPipelineVersion(source.id, head.version);
+      return copyBody(latest, latest.annotations);
     },
   );
 }

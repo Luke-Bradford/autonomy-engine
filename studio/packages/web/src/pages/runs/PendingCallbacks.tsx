@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PendingExternalWait, PipelineVersion } from '@autonomy-studio/shared';
+import { outputContract } from '@autonomy-studio/shared';
+import type { OutputContract, PendingExternalWait, PipelineVersion } from '@autonomy-studio/shared';
 import { completeExternalWait, listExternalWaits } from '../../api/runs';
 import { messageOf } from '../../api/client';
 import { describeCallbackBody, parkedDocNode, waitKey } from './externalWaits';
 import { JsonEditor } from '../../lib/form/JsonEditor';
 import { notValidJson } from '../../lib/json/jsonText';
 import { When } from '../../lib/When';
+import { Status } from '../../shell/announcer';
+import { useTickingNow } from '../../hooks/useTickingNow';
+import { DURATION_TICK_MS, formatAge } from './format';
+import { LabelledControl } from '../../lib/LabelledControl';
+
+type CallbackOutput = Extract<OutputContract, { kind: 'declared' }>['outputs'][number];
 
 /**
  * #900 — the run monitor's pending inbound callbacks.
@@ -87,6 +94,11 @@ export function PendingCallbacks({
      the epoch remount clears this whole component first. Without it a successful
      send on a dead socket is indistinguishable from a click that did nothing. */
   const [sent, setSent] = useState<Record<string, true>>({});
+  /* The structured composer is deliberately separate from the JSON escape hatch.
+     Field values are strings while being edited (so an unfinished number or JSON
+     fragment is not silently changed); `formPayload` converts them at send time. */
+  const [formValues, setFormValues] = useState<Record<string, Record<string, string>>>({});
+  const [rawEditor, setRawEditor] = useState<Record<string, true>>({});
   /* Focus has to go somewhere when an editor opens and closes. The textarea takes
      it on open via `autoFocus`; on close it comes back here, to the control that
      opened it — otherwise a keyboard or screen-reader user is dropped to <body>. */
@@ -161,7 +173,20 @@ export function PendingCallbacks({
     });
   }
 
-  async function send(wait: PendingExternalWait, key: string) {
+  async function send(
+    wait: PendingExternalWait,
+    key: string,
+    outputs: ReadonlyArray<CallbackOutput> | null,
+  ) {
+    if (outputs !== null && rawEditor[key] !== true) {
+      const form = formPayload(outputs, formValues[key] ?? {});
+      if ('error' in form) {
+        setSendError((e) => ({ ...e, [key]: form.error }));
+        return;
+      }
+      await sendPayload(wait, key, form.payload);
+      return;
+    }
     const shown = drafts[key] ?? '';
     const raw = shown.trim();
     let parsed: unknown;
@@ -178,8 +203,14 @@ export function PendingCallbacks({
       }));
       return;
     }
-    const payload = parsed as Record<string, unknown>;
+    await sendPayload(wait, key, parsed as Record<string, unknown>);
+  }
 
+  async function sendPayload(
+    wait: PendingExternalWait,
+    key: string,
+    payload: Record<string, unknown>,
+  ) {
     setSending((x) => ({ ...x, [key]: true }));
     clearError(key);
     try {
@@ -244,6 +275,7 @@ export function PendingCallbacks({
                removed from the validator's messages. */
             const instance = docNode !== null && docNode.id !== wait.nodeId ? wait.nodeId : null;
             const bodyHint = describeCallbackBody(docNode);
+            const contract = callbackFields(docNode);
             /* `undefined` ⇒ the editor is closed; `''` is an OPEN editor the
                operator has emptied, which means `{}` and is not the same thing. */
             const draft = drafts[key];
@@ -276,6 +308,8 @@ export function PendingCallbacks({
                   )}
                   {' · expires '}
                   <When ms={wait.expiresAt} />
+                  {' · '}
+                  <ExpiryCountdown expiresAt={wait.expiresAt} />
                 </p>
                 {bodyHint !== null && (
                   <p className="page-hint" id={hintId}>
@@ -294,7 +328,7 @@ export function PendingCallbacks({
                      target, so a link would navigate somewhere useless, and it
                      would leak the token to any external navigation through the
                      Referer header. */
-                  <div role="status" className="secret-reveal">
+                  <div className="secret-reveal">
                     <p>
                       <code>POST</code> to this path to resume the run. Anyone holding it can
                       complete this wait, so treat it as a secret — it is not an identifier.
@@ -335,37 +369,79 @@ export function PendingCallbacks({
                   </button>
                 ) : (
                   <div className="external-wait-complete">
-                    <label htmlFor={fieldId}>
-                      Callback body (JSON) for {label} — empty means <code>{'{}'}</code>
-                    </label>
-                    <JsonEditor
-                      id={fieldId}
-                      label={`Callback body (JSON) for ${label}`}
-                      rows={4}
-                      /* Focus follows the click that opened the editor. Without it
+                    {contract !== null && rawEditor[key] !== true ? (
+                      <fieldset>
+                        <legend>Callback fields for {label}</legend>
+                        {contract.map((output) => (
+                          <CallbackField
+                            key={output.name}
+                            output={output}
+                            id={`${fieldId}-${output.name}`}
+                            value={formValues[key]?.[output.name] ?? ''}
+                            onChange={(value) =>
+                              setFormValues((all) => ({
+                                ...all,
+                                [key]: { ...all[key], [output.name]: value },
+                              }))
+                            }
+                          />
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setRawEditor((x) => ({ ...x, [key]: true }))}
+                        >
+                          Use raw JSON instead
+                        </button>
+                      </fieldset>
+                    ) : (
+                      <>
+                        <label htmlFor={fieldId}>
+                          Callback body (JSON) for {label} — empty means <code>{'{}'}</code>
+                        </label>
+                        <JsonEditor
+                          id={fieldId}
+                          label={`Callback body (JSON) for ${label}`}
+                          rows={4}
+                          /* Focus follows the click that opened the editor. Without it
                          the operator has to hunt for the field they just asked for,
                          and a keyboard user is left on a button that no longer
                          exists. Safe from stealing focus on a background remount:
                          this element only MOUNTS when the draft opens. */
-                      // eslint-disable-next-line jsx-a11y/no-autofocus
-                      autoFocus
-                      value={draft}
-                      placeholder={'{\n  "decision": "approve"\n}'}
-                      /* The contract sentence and the refusal both DESCRIBE this
+                          // eslint-disable-next-line jsx-a11y/no-autofocus
+                          autoFocus
+                          value={draft}
+                          placeholder={'{\n  "decision": "approve"\n}'}
+                          /* The contract sentence and the refusal both DESCRIBE this
                          field — unlinked, a screen-reader user tabbing here hears
                          the label and nothing about what the body must contain or
                          why the last attempt was rejected. */
-                      aria-describedby={
-                        [
-                          bodyHint !== null ? hintId : null,
-                          sendError[key] !== undefined ? errorId : null,
-                        ]
-                          .filter((x) => x !== null)
-                          .join(' ') || undefined
-                      }
-                      aria-invalid={sendError[key] !== undefined ? true : undefined}
-                      onValueChange={(next) => onDraftChange(key, next)}
-                    />
+                          aria-describedby={
+                            [
+                              bodyHint !== null ? hintId : null,
+                              sendError[key] !== undefined ? errorId : null,
+                            ]
+                              .filter((x) => x !== null)
+                              .join(' ') || undefined
+                          }
+                          aria-invalid={sendError[key] !== undefined ? true : undefined}
+                          onValueChange={(next) => onDraftChange(key, next)}
+                        />
+                        {contract !== null && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRawEditor((x) => {
+                                const rest = { ...x };
+                                delete rest[key];
+                                return rest;
+                              })
+                            }
+                          >
+                            Use fields instead
+                          </button>
+                        )}
+                      </>
+                    )}
                     {sendError[key] !== undefined && (
                       <p role="alert" className="error" id={errorId}>
                         The wait was not completed: {sendError[key]}
@@ -375,7 +451,7 @@ export function PendingCallbacks({
                       <button
                         type="button"
                         disabled={sending[key] === true}
-                        onClick={() => void send(wait, key)}
+                        onClick={() => void send(wait, key, contract)}
                       >
                         {sending[key] === true ? 'Completing…' : 'Complete this wait'}
                       </button>
@@ -394,7 +470,7 @@ export function PendingCallbacks({
                      remount this component — normally the wait is gone before this
                      could render. Says the send SUCCEEDED, which is otherwise
                      indistinguishable from a click that did nothing. */
-                  <p role="status">Completed — waiting for the run to catch up.</p>
+                  <Status>Completed — waiting for the run to catch up.</Status>
                 )}
               </li>
             );
@@ -402,5 +478,119 @@ export function PendingCallbacks({
         </ul>
       )}
     </>
+  );
+}
+
+/** A form is only honest when the same shared reader found a declared contract. */
+function callbackFields(
+  node: Parameters<typeof outputContract>[0] | null,
+): CallbackOutput[] | null {
+  if (node === null) return null;
+  const contract = outputContract(node);
+  return contract.kind === 'declared' && contract.outputs.length > 0 ? contract.outputs : null;
+}
+
+function CallbackField({
+  id,
+  output,
+  value,
+  onChange,
+}: {
+  id: string;
+  output: CallbackOutput;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const required = output.optional !== true;
+  const hint = `${output.type}${required ? ', required' : ', optional'}`;
+  if (output.type === 'boolean') {
+    return (
+      <LabelledControl label={output.name} hint={hint}>
+        {(controlId, describedBy) => (
+          <select
+            id={controlId}
+            value={value}
+            aria-required={required || undefined}
+            aria-describedby={describedBy}
+            onChange={(e) => onChange(e.target.value)}
+          >
+            <option value="">{required ? 'Choose…' : 'Not supplied'}</option>
+            <option value="true">true</option>
+            <option value="false">false</option>
+          </select>
+        )}
+      </LabelledControl>
+    );
+  }
+  if (output.type === 'json') {
+    return (
+      <LabelledControl label={output.name} hint={hint}>
+        {(controlId, describedBy) => (
+          <JsonEditor
+            id={controlId}
+            label={output.name}
+            rows={3}
+            value={value}
+            aria-required={required || undefined}
+            aria-describedby={describedBy}
+            onValueChange={onChange}
+          />
+        )}
+      </LabelledControl>
+    );
+  }
+  return (
+    <p>
+      <label>
+        {output.name}
+        <input
+          id={id}
+          type="text"
+          value={value}
+          inputMode={output.type === 'number' ? 'decimal' : undefined}
+          aria-required={required || undefined}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </label>{' '}
+      <span className="page-hint">{hint}</span>
+    </p>
+  );
+}
+
+function formPayload(
+  outputs: ReadonlyArray<CallbackOutput>,
+  values: Record<string, string>,
+): { payload: Record<string, unknown> } | { error: string } {
+  const payload: Record<string, unknown> = {};
+  for (const output of outputs) {
+    const value = values[output.name] ?? '';
+    if (value === '') {
+      if (output.optional === true) continue;
+      return { error: `“${output.name}” is required.` };
+    }
+    if (output.type === 'string') {
+      payload[output.name] = value;
+    } else if (output.type === 'boolean') {
+      payload[output.name] = value === 'true';
+    } else if (output.type === 'number') {
+      const number = Number(value);
+      if (!Number.isFinite(number)) return { error: `“${output.name}” must be a number.` };
+      payload[output.name] = number;
+    } else {
+      try {
+        payload[output.name] = JSON.parse(value);
+      } catch {
+        return { error: `“${output.name}” must be valid JSON.` };
+      }
+    }
+  }
+  return { payload };
+}
+
+function ExpiryCountdown({ expiresAt }: { expiresAt: number }) {
+  const now = useTickingNow(DURATION_TICK_MS);
+  const remaining = expiresAt - now;
+  return (
+    <span role="timer">{remaining <= 0 ? 'expired' : `expires in ${formatAge(remaining)}`}</span>
   );
 }

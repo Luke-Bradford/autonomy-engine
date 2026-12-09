@@ -109,6 +109,34 @@ describe('containerEditConsequence', () => {
   });
 
   /**
+   * #877 — the ticket's own case. `b` has no incident edge, so moving it into a
+   * container crosses no boundary and validates clean, yet it stops starting
+   * immediately and waits for the stage.
+   */
+  it('reports an edge-less node joining a container on a doc with authored edges (#877)', () => {
+    const wired: Edge = { id: 'e_a_stage', from: 'n_a', to: 'stage_1', on: 'success' };
+    const before: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_c'] }];
+    const next: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_c', 'n_b'] }];
+    const c = containerEditConsequence(doc({ containers: before, edges: [wired] }), next);
+    expect(c.newIssues).toEqual([]);
+    expect(c.routingChange?.movedIsolated).toEqual(['n_b']);
+  });
+
+  it('reports an edge-less node leaving a container on a doc with authored edges (#877)', () => {
+    const wired: Edge = { id: 'e_a_stage', from: 'n_a', to: 'stage_1', on: 'success' };
+    const before: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_b', 'n_c'] }];
+    const next: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_c'] }];
+    const c = containerEditConsequence(doc({ containers: before, edges: [wired] }), next);
+    expect(c.routingChange?.movedIsolated).toEqual(['n_b']);
+  });
+
+  it('says what a moved edge-less node now waits for (#877)', () => {
+    const msg = routingSentence({ from: null, to: null, movedIsolated: ['n_b'] }, (id) => id);
+    expect(msg).toContain('no edges');
+    expect(msg).toContain('Saving mints');
+  });
+
+  /**
    * #840 case 1 — the edit that used to fire NOTHING. Both sides are
    * `partitioned`, so the old kind-only comparison saw no change; what actually
    * changed is that `n_c` left the stage's body, which under a loop or foreach is
@@ -208,11 +236,14 @@ describe('routingChangeBetween', () => {
  */
 describe('routingSentence', () => {
   it('is null when nothing changed', () => {
-    expect(routingSentence(null)).toBeNull();
+    expect(routingSentence(null, (id) => id)).toBeNull();
   });
 
   it('states routing ceasing to be inferred, if a caller ever produces that', () => {
-    const msg = routingSentence({ from: { kind: 'chain', order: ['n_a', 'n_b'] }, to: null });
+    const msg = routingSentence(
+      { from: { kind: 'chain', order: ['n_a', 'n_b'] }, to: null },
+      (id) => id,
+    );
     expect(msg).toContain('no longer inferred');
     expect(msg).toContain('Saving mints');
   });
@@ -696,11 +727,8 @@ describe('consequenceMessage', () => {
   });
 
   /**
-   * #840 — the two arms that did not exist. Both sentences are QUALITATIVE: they
-   * name no activity. `activityLabels` (#878) now mints a name that could be
-   * enumerated and `RoutingChange` carries the ids, so this is a scope decision
-   * deferred to #881 rather than the hard constraint it was; the assertion stays
-   * to pin the sentence that ships today.
+   * #840 — the two arms that did not exist. #881: both now NAME what starts, by
+   * the label the canvas box carries (`activityLabels`, #878).
    */
   it('states a routing change between two partitioned shapes', () => {
     const before: Container[] = [{ id: 'stage_1', kind: 'stage', children: ['n_b', 'n_c'] }];
@@ -718,7 +746,8 @@ describe('consequenceMessage', () => {
       'undo me',
     );
     expect(msg).toContain('changes that inferred routing');
-    expect(msg).not.toContain('HTTP request');
+    // Stage 1 now holds n_b, n_c: the roots are n_a and the stage itself.
+    expect(msg).toContain('2 things then start in parallel: “HTTP request 1”, “Stage 1”');
   });
 
   it('states the flip back to a single sequence when the last container goes', () => {
@@ -730,7 +759,46 @@ describe('consequenceMessage', () => {
       'undo me',
     );
     expect(msg).toContain('one sequence');
+    expect(msg).toContain('HTTP request 1 → LLM call 1');
     expect(msg).toContain('Saving mints');
+  });
+
+  it('truncates an enumerated sequence at IMPLICIT_CHAIN_PREVIEW and counts the rest', () => {
+    const ids = Array.from({ length: 9 }, (_, i) => `n_${i}`);
+    const msg = routingSentence(
+      { from: null, to: { kind: 'chain', order: ids } },
+      (id) => `Step ${id.slice(2)}`,
+    );
+    expect(msg).toContain('Step 0 → Step 1 → Step 2 → Step 3 → Step 4 → Step 5 +3 more');
+    expect(msg).not.toContain('Step 6');
+  });
+
+  it('truncates enumerated parallel roots too, keeping the true count', () => {
+    const roots = Array.from({ length: 8 }, (_, i) => `n_${i}`);
+    const msg = routingSentence(
+      {
+        from: null,
+        to: { kind: 'partitioned', partition: { roots, containerRoots: [], follows: [] } },
+      },
+      (id) => `Step ${id.slice(2)}`,
+    );
+    expect(msg).toContain('8 things then start in parallel');
+    expect(msg).toContain('“Step 5” +2 more');
+    expect(msg).not.toContain('Step 6');
+  });
+
+  it('says "starts at", not "1 things", for a single root', () => {
+    const msg = routingSentence(
+      {
+        from: null,
+        to: {
+          kind: 'partitioned',
+          partition: { roots: ['n_a'], containerRoots: [], follows: [] },
+        },
+      },
+      () => 'HTTP request 1',
+    );
+    expect(msg).toContain('It then starts at HTTP request 1.');
   });
 
   it('humanises every issue it lists and names the way back out', () => {

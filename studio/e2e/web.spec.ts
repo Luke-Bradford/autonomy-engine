@@ -6,6 +6,7 @@ import { addActivity, canvasNodes, fillSelectedNodeConfig, toolbox } from './sup
 import { fireAndSettle, fireManualTrigger, openSeededCanvas, seedVersion } from './support/seedDoc';
 import { pickConnection, properties } from './support/panels';
 import { seedConnection } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C11a — Web on an http connection (activity catalogue §4.6, ADF's
@@ -152,7 +153,7 @@ test.describe('#1600 C11a — Web', () => {
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as {
       id: string;
       version: number;
@@ -265,7 +266,7 @@ test.describe('#1600 C11b — a stored HTTP request opens as Web', () => {
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as {
       id: string;
       version: number;
@@ -346,7 +347,7 @@ test.describe('#1600 C11c — Web Wait for callback', () => {
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
 
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as { id: string; version: number; nodes: { config: Record<string, unknown> }[] }[];
     const latest = versions.sort((a, b) => b.version - a.version)[0]!;
     expect(latest.nodes[0]!.config).toMatchObject({ waitForCallback: true });
@@ -471,7 +472,7 @@ test.describe('#1600 C11c-2 — a Web with no Request URL only waits', () => {
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
     const versions = (await (
-      await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+      await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
     ).json()) as {
       id: string;
       version: number;

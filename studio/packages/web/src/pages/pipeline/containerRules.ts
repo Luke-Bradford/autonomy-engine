@@ -1,5 +1,6 @@
 import {
   CONTAINER_KIND_LABELS,
+  containerMembership,
   implicitRouting,
   scanTemplateRefs,
   type Container,
@@ -62,6 +63,15 @@ export interface ContainerEditDoc {
 export interface RoutingChange {
   from: ImplicitRouting | null;
   to: ImplicitRouting | null;
+  /**
+   * #877 — on a doc with AUTHORED edges, the ids of nodes with no incident edge
+   * whose container changed. Nothing is inferred there (`from`/`to` are `null`),
+   * but such a node crosses no boundary, so no validator objects while its
+   * readiness flips between "starts immediately" and "waits for the container".
+   * Wired nodes are deliberately not listed: containerising connected work
+   * changes the root set by design, and warning on it would be noise.
+   */
+  movedIsolated?: string[];
 }
 
 export interface ContainerEditConsequence {
@@ -100,12 +110,9 @@ export interface ContainerEditConsequence {
    * had a container, because `implicitRouting` collapsed every such doc to a
    * detail-free `{kind:'partitioned'}` and both sides read the same.
    *
-   * A doc with AUTHORED edges still compares as `null` on both sides and reports
-   * nothing — not because such an edit is harmless, but because nothing is being
-   * inferred for it, so there is no inferred routing to change. A membership move
-   * on an authored doc CAN still change readiness without raising an issue
-   * (moving an edge-less node into a container gates it on the container). That
-   * is a real and separate hole, filed as #877 rather than silently folded in.
+   * A doc with AUTHORED edges compares as `null` on both sides, so nothing is
+   * inferred. #877 covers the one move there that surprises: a node with no
+   * incident edge changing container (see `RoutingChange.movedIsolated`).
    */
   routingChange: RoutingChange | null;
 }
@@ -202,7 +209,19 @@ export function routingChangeBetween(
 ): RoutingChange | null {
   const from = implicitRouting(before);
   const to = implicitRouting(after);
-  return sameRouting(from, to) ? null : { from, to };
+  if (!sameRouting(from, to)) return { from, to };
+  if (from !== null || to !== null || before.edges.length === 0) return null;
+  const wired = new Set<string>();
+  for (const e of [...before.edges, ...after.edges]) {
+    wired.add(e.from);
+    wired.add(e.to);
+  }
+  const was = containerMembership(before.containers).owner;
+  const now = containerMembership(after.containers).owner;
+  const movedIsolated = after.nodes
+    .filter((n) => !wired.has(n.id) && was.get(n.id) !== now.get(n.id))
+    .map((n) => n.id);
+  return movedIsolated.length > 0 ? { from, to, movedIsolated } : null;
 }
 
 /**
@@ -705,25 +724,58 @@ export function issuesBySubject(
 }
 
 /**
+ * How many things an enumerating routing sentence spells out before it
+ * summarises the rest. Shared by the canvas advisory panel (#788) and the
+ * confirmation dialog (#881) so the two cannot truncate differently. A list that
+ * grows without bound stops being an advisory and becomes occlusion — and in a
+ * modal the operator must read to proceed, it is worse. Six makes the ORDER
+ * concrete; the count beside it keeps the total honest.
+ */
+export const IMPLICIT_CHAIN_PREVIEW = 6;
+
+/**
+ * Names an id the way the canvas box carries it: an activity by its
+ * `activityLabels` ordinal, a container by its `containerLabels` one, and an id
+ * that is neither (a stale view) as the raw id rather than an invented name.
+ */
+export function routingNamer(
+  nodes: readonly Node[],
+  containers: readonly Container[],
+): (id: string) => string {
+  const nodeLabels = activityLabels([...nodes]);
+  const containerNames = containerLabels([...containers]);
+  return (id) => nodeLabels.get(id) ?? containerNames.get(id) ?? id;
+}
+
+/**
  * How a routing change is put to the operator, or `null` when there is none.
  *
- * Every arm is QUALITATIVE — it names no activity — and since #878 that is a
- * SCOPE decision rather than the constraint it used to be. The blocker was that
- * `activityLabel` names a TYPE, so "these now start in parallel: HTTP request,
- * HTTP request" was a confident claim the operator could not act on;
- * `activityLabels` now mints an identifying name, and `RoutingChange` already
- * carries the ids (`chain.order`, `partition.roots`/`follows`) — so enumerating
- * is a wording change with its own test surface, not a data change. Deferred to
- * #881, deliberately and not for want of the name. Describing the CHANGE stays
- * honest meanwhile; the canvas advisory panel is where the per-activity detail
- * is today.
+ * The two arms that carry identity (#881) NAME what the edit leaves running —
+ * the sequence, or the parallel roots — through `name`, truncated at
+ * `IMPLICIT_CHAIN_PREVIEW` like the advisory panel. Only the resulting state is
+ * enumerated, not a before/after diff: the confirmation is a modal the operator
+ * must read to proceed, so it has the lower word budget, and "what starts where"
+ * is the part the flat node list cannot show. The `movedIsolated` and
+ * `to === null` arms carry no ordering to name and stay qualitative.
+ *
+ * `name` must resolve against the doc AFTER the edit (its containers can be new).
  *
  * Every arm also ends on what SAVING does, because that is the real cost: the
  * inferred routing is minted into the next version, and a version is immutable.
  */
-export function routingSentence(change: RoutingChange | null): string | null {
+export function routingSentence(
+  change: RoutingChange | null,
+  name: (id: string) => string,
+): string | null {
   if (change === null) return null;
   const { from, to } = change;
+  if (change.movedIsolated && change.movedIsolated.length > 0 && from === null && to === null) {
+    return (
+      'Some moved activities have no edges, so nothing orders them: outside a container they ' +
+      'start immediately, and inside one they wait until that container starts. This edit ' +
+      'changes which, so what runs when changes. Saving mints it into the next version.'
+    );
+  }
   // DEFENSIVE, and reachable from no caller today: `to === null` needs the
   // candidate doc to author edges, which `containerEditConsequence` never adds
   // and `cascadeDeleteContainer` only removes — so every real call with a
@@ -740,23 +792,42 @@ export function routingSentence(change: RoutingChange | null): string | null {
   if (to.kind === 'chain') {
     return (
       'This pipeline has no authored edges, so its routing is inferred: the activities ' +
-      'run as one sequence, in the order they were added. Saving mints that as the next ' +
-      "version's routing."
+      `run as one sequence, in the order they were added: ${previewList(to.order, name, ' → ')}. ` +
+      "Saving mints that as the next version's routing."
     );
   }
+  const starts = startsSentence(to.partition.roots, name);
   if (from?.kind === 'partitioned') {
     return (
       'This pipeline has no authored edges, so its routing is inferred from the order activities ' +
       'were added, and its containers split that into parallel roots. This edit changes that ' +
       'inferred routing — which activities start in parallel, and what runs inside each ' +
-      'container. Saving mints the changed routing into the next version.'
+      `container. ${starts} Saving mints the changed routing into the next version.`
     );
   }
   return (
     'This pipeline has no authored edges, so its routing is inferred from the order ' +
-    'activities were added. A container splits that single sequence into parallel roots — ' +
-    'saving mints the split routing into the next version.'
+    `activities were added. A container splits that single sequence into parallel roots. ${starts} ` +
+    'Saving mints the split routing into the next version.'
   );
+}
+
+/** Up to `IMPLICIT_CHAIN_PREVIEW` names joined by `sep`, then "+N more". */
+function previewList(ids: readonly string[], name: (id: string) => string, sep: string): string {
+  const shown = ids.slice(0, IMPLICIT_CHAIN_PREVIEW).map(name);
+  const text = sep === ', ' ? namedList(shown) : shown.join(sep);
+  const more = ids.length - IMPLICIT_CHAIN_PREVIEW;
+  return more > 0 ? `${text} +${more} more` : text;
+}
+
+/**
+ * What STARTS after the edit — not the whole graph; things after a root still
+ * run. One root is branched on, since "1 things start in parallel" claims
+ * parallelism where there is none.
+ */
+function startsSentence(roots: readonly string[], name: (id: string) => string): string {
+  if (roots.length === 1) return `It then starts at ${name(roots[0]!)}.`;
+  return `${roots.length} things then start in parallel: ${previewList(roots, name, ', ')}.`;
 }
 
 /**
@@ -790,7 +861,7 @@ export function consequenceMessage(
   recovery: string,
 ): string | null {
   const parts: string[] = [];
-  const routing = routingSentence(consequence.routingChange);
+  const routing = routingSentence(consequence.routingChange, routingNamer(nodes, nextContainers));
   if (routing !== null) parts.push(routing);
 
   if (consequence.newIssues.length > 0) {
@@ -886,12 +957,14 @@ export function newContainerQuestion(
   kind: ContainerKind,
   title: string,
 ): string | null {
+  const next = {
+    ...doc,
+    // A probe, never stored: `\u0000` cannot occur in a minted local id.
+    containers: [...doc.containers, { id: '\u0000probe', kind, children: [] }],
+  };
   const routing = routingSentence(
-    routingChangeBetween(doc, {
-      ...doc,
-      // A probe, never stored: `\u0000` cannot occur in a minted local id.
-      containers: [...doc.containers, { id: '\u0000probe', kind, children: [] }],
-    }),
+    routingChangeBetween(doc, next),
+    routingNamer(next.nodes, next.containers),
   );
   return routing === null ? null : `Add ${withArticle(title)} container?\n\n${routing}`;
 }

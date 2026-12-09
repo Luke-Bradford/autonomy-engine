@@ -103,7 +103,7 @@ describe('ContainerPanel says what the container does (#1413)', () => {
 describe('ContainerPanel — which fields it offers', () => {
   it('offers a loop its own fields and none of the foreach-only ones', () => {
     mount(LOOP);
-    for (const name of ['Exit when', /^Max rounds/, /^Timeout \(seconds\)/, 'Join']) {
+    for (const name of ['Exit when', /^Max rounds/, /^Timeout \(duration\)/, 'Join']) {
       expect(screen.getByLabelText(name)).toBeDefined();
     }
     expect(screen.queryByLabelText('Items')).toBeNull();
@@ -119,7 +119,7 @@ describe('ContainerPanel — which fields it offers', () => {
     expect(screen.getByLabelText('Allow unordered variable writes')).toBeDefined();
     expect(screen.queryByLabelText('Exit when')).toBeNull();
     expect(screen.queryByLabelText(/^Max rounds/)).toBeNull();
-    expect(screen.queryByLabelText(/^Timeout \(seconds\)/)).toBeNull();
+    expect(screen.queryByLabelText(/^Timeout \(duration\)/)).toBeNull();
   });
 
   it('offers a stage only join', () => {
@@ -128,7 +128,7 @@ describe('ContainerPanel — which fields it offers', () => {
     for (const name of [
       'Exit when',
       /^Max rounds/,
-      /^Timeout \(seconds\)/,
+      /^Timeout \(duration\)/,
       'Items',
       /^Batch count/,
       'Allow unordered variable writes',
@@ -234,8 +234,8 @@ describe('ContainerPanel — applying', () => {
   it.each([
     ['a fractional round cap', /^Max rounds/, '1.5'],
     ['a zero round cap', /^Max rounds/, '0'],
-    ['a negative timeout', /^Timeout \(seconds\)/, '-1'],
-    ['text where a number goes', /^Timeout \(seconds\)/, 'soon'],
+    ['a negative timeout', /^Timeout \(duration\)/, '-1'],
+    ['text where a number goes', /^Timeout \(duration\)/, 'soon'],
   ])('refuses %s, keeping the typed text and saying why', (_label, field, text) => {
     const onApply = mount(LOOP);
     fireEvent.change(screen.getByLabelText(field), { target: { value: text } });
@@ -782,4 +782,76 @@ describe('ContainerPanel — the General tab (#1600 C0e)', () => {
       ],
     ]);
   });
+});
+
+describe('ContainerPanel — the user-property ƒx flyout (#1814)', () => {
+  it('opens a flyout on a value cell and inserts a reference into that row', async () => {
+    const user = userEvent.setup();
+    const onUserProperties = vi.fn();
+    const container: Container = { ...LOOP, userProperties: [{ name: 'Batch', value: '' }] };
+    render(
+      <ContainerPanel
+        container={container}
+        nodes={NODES}
+        edges={[]}
+        containers={[container]}
+        params={[{ name: 'day', type: 'string', required: true }]}
+        variables={[]}
+        globals={[]}
+        onApply={() => {}}
+        onGeneral={() => {}}
+        onUserProperties={onUserProperties}
+        onCopy={() => {}}
+        onDuplicate={() => {}}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Insert reference into Batch' }));
+    await user.click(await screen.findByRole('button', { name: /day/ }));
+    expect(onUserProperties).toHaveBeenCalledWith(
+      [{ name: 'Batch', value: '${params.day}' }],
+      expect.any(String),
+    );
+  });
+});
+
+describe('ContainerPanel takes a focus request (#1613)', () => {
+  function mountFocused(container: Container, field: string) {
+    const onFocusDone = vi.fn();
+    render(
+      <ContainerPanel
+        container={container}
+        nodes={NODES}
+        edges={[]}
+        containers={[container]}
+        params={[]}
+        variables={[]}
+        globals={[]}
+        onApply={() => {}}
+        onGeneral={() => {}}
+        onUserProperties={() => {}}
+        onCopy={() => {}}
+        onDuplicate={() => {}}
+        focusRequest={field}
+        onFocusDone={onFocusDone}
+      />,
+    );
+    return onFocusDone;
+  }
+
+  it.each([
+    ['foreach', 'items'],
+    ['loop', 'exitWhen'],
+  ] as const)(
+    'a %s box opens on its %s field, focused, and reports it took the request',
+    (kind, field) => {
+      const onFocusDone = mountFocused(
+        { id: 'box_1', kind, children: ['n_a'] } as Container,
+        field,
+      );
+      const cell = document.querySelector<HTMLElement>(`[data-field="${field}"]`)!;
+      expect(cell).not.toBeNull();
+      expect(cell.contains(document.activeElement)).toBe(true);
+      expect(onFocusDone).toHaveBeenCalled();
+    },
+  );
 });

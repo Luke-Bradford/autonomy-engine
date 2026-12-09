@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Toolbar } from '../PageHeader';
+import { Status } from '../../shell/announcer';
 
 /** One column of a `RowTable`: its header and how wide its cells want to be. */
 export interface RowTableColumn {
@@ -176,9 +177,9 @@ export function RowList({
           {addLabel}
         </button>
         {addDisabled && addDisabledNote !== undefined && (
-          <span className="page-hint" role="status">
+          <Status as="span" className="page-hint">
             {addDisabledNote}
-          </span>
+          </Status>
         )}
         {actions}
       </Toolbar>

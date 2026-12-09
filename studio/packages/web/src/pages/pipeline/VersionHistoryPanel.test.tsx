@@ -18,6 +18,8 @@ function entry(overrides: Partial<VersionEntry> = {}): VersionEntry {
     containerCount: 0,
     paramCount: 0,
     outputCount: 0,
+    authorId: null,
+    changeNote: null,
     isHead: false,
     isCurrent: false,
     isActive: false,
@@ -76,6 +78,24 @@ describe('VersionHistoryPanel', () => {
     expect(row.textContent).toContain('3 edges');
     expect(row.textContent).toContain('1 container');
     expect(row.textContent).toContain('2 parameters');
+  });
+
+  it('states the author and change note alongside a version’s structural summary', () => {
+    render(
+      <VersionHistoryPanel
+        entries={[entry({ authorId: 'local', changeNote: 'Use the new route' })]}
+        previewing={null}
+        locked={null}
+        onPreview={vi.fn()}
+        pipelineName="Demo"
+        onClone={vi.fn()}
+        onCompare={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(rowButtons()[0]!.textContent).toContain('Author: local');
+    expect(rowButtons()[0]!.textContent).toContain('Note: Use the new route');
   });
 
   /* The timestamp is how an operator tells two same-shaped versions apart, and

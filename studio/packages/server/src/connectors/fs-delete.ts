@@ -31,14 +31,19 @@
  * folder is checked before anything is planned, and refused before anything is
  * deleted when this Delete could remove it or its file. From then on every
  * terminal keeps the log: the lines go to the run log ahead of the terminal, or
- * the CSV file is written and its path is `logPath`. The lines are held in
- * memory until then, bounded by the connection's entry limit; a server that
- * dies mid-delete loses them (ADF's Reliable mode is not built).
+ * the CSV file is written and its path is `logPath`.
+ *
+ * #1753 — a folder log is appended as it is kept (`SessionLogWriter`), through
+ * the Log mode Copy has: Reliable writes each line before the next item and
+ * stops the delete if it cannot, Best effort writes in 64 KiB batches and keeps
+ * deleting. The file is created before anything is deleted, so a log that
+ * cannot be created fails the node with every file still there, and a server
+ * that dies mid-delete leaves the lines written so far.
  */
 import { realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import type { z } from 'zod';
-import { SessionLog, type DeleteConfig } from '@autonomy-studio/shared';
+import { SessionLog, type DeleteConfig, type SessionLogLine } from '@autonomy-studio/shared';
 import { failed, REMOVED_BY_SOMEONE_ELSE, sessionLogRunEvents } from './activity-events.js';
 import { isMissingErrno, resolveWithinRootsOrMissing } from './confine.js';
 import type { fsConnectionConfigSchema } from './fs-connection.js';
@@ -56,7 +61,9 @@ import { runPool } from './run-pool.js';
 import {
   checkSessionLogFolder,
   sessionLogFileName,
-  writeSessionLogFile,
+  sessionLogIncomplete,
+  SessionLogWriter,
+  sessionLogWriterOptions,
 } from './session-log-file.js';
 import type { ActivityEvent } from './types.js';
 
@@ -121,7 +128,16 @@ export async function* runDelete(
       ? failed('permanent', `nothing to delete: ${why}`)
       : { type: 'succeeded', outputs: outputs() };
 
-  const log = new SessionLog(input.logLevel);
+  // A folder log's lines are appended to its file once it is open; until then
+  // (the skips found while planning) they wait.
+  let logFile: SessionLogWriter | undefined;
+  const waiting: SessionLogLine[] = [];
+  const log = new SessionLog(input.logLevel, undefined, {
+    ...(input.logTo === 'folder'
+      ? { onLine: (line: SessionLogLine) => (logFile ? logFile.append(line) : waiting.push(line)) }
+      : {}),
+  });
+  const bestEffort = input.logMode === 'bestEffort';
   // The log folder, canonical, when the log is written to one. Checked before
   // anything is planned, so a bad one fails the node with every file there.
   let logDir: string | undefined;
@@ -148,6 +164,31 @@ export async function* runDelete(
   // Whether a failure reports the outputs so far: once deleting has begun.
   let reportOutputs = false;
 
+  /** Create the log file, and write what waited for it: its error, if any. */
+  async function openLog(): Promise<string | undefined> {
+    if (logDir === undefined || logFile !== undefined) return undefined;
+    const opened = await SessionLogWriter.open(
+      logDir,
+      sessionLogFileName(tmpSuffix),
+      sessionLogWriterOptions(input.logMode),
+    );
+    if (!opened.ok) return opened.error;
+    logFile = opened.writer;
+    for (const line of waiting.splice(0)) logFile.append(line);
+    return undefined;
+  }
+  /**
+   * After an item: write what the mode asks for, and, under Reliable, stop the
+   * delete when the log has failed. Best effort carries on without it.
+   */
+  async function afterItem(): Promise<void> {
+    if (logFile === undefined) return;
+    await logFile.flushIfFull();
+    if (!bestEffort && logFile.failure !== undefined) {
+      throw new Error(`the session log could not be written: ${logFile.failure}`);
+    }
+  }
+
   /**
    * The attempt's last events: the run log's lines, or the folder log written,
    * and then `terminal`. A failure reports the outputs so far first, as
@@ -160,24 +201,32 @@ export async function* runDelete(
     if (terminal.type === 'failed' && failedItem !== '') {
       log.add('Error', failedOperation, failedItem, failedMessage);
     }
+    let incomplete: ActivityEvent | undefined;
     if (logDir !== undefined) {
-      const written = await writeSessionLogFile(
-        logDir,
-        sessionLogFileName(tmpSuffix),
-        tmpSuffix,
-        log.lines,
-      );
-      if (written.ok) logPath = written.path;
+      // A terminal before the file was opened (a missing path) keeps a log too.
+      const openError = await openLog();
+      const written =
+        logFile === undefined
+          ? { ok: false as const, error: openError ?? 'the log was not opened' }
+          : await logFile.close();
+      if (written.ok) logPath = logFile!.path;
       else if (terminal.type === 'succeeded') {
-        const deleted = `deleted ${counts.filesDeleted} file(s) and ${counts.foldersDeleted} folder(s)`;
-        terminal = failed(
-          'permanent',
-          `${deleted}, but the session log could not be written: ${written.error}`,
-        );
+        if (bestEffort && logFile !== undefined) {
+          // The file holds the lines written before the error.
+          logPath = logFile.path;
+          incomplete = sessionLogIncomplete(logFile.path, written.error);
+        } else {
+          const deleted = `deleted ${counts.filesDeleted} file(s) and ${counts.foldersDeleted} folder(s)`;
+          terminal = failed(
+            'permanent',
+            `${deleted}, but the session log could not be written: ${written.error}`,
+          );
+        }
       }
     } else {
       yield* sessionLogRunEvents(log);
     }
+    if (incomplete !== undefined) yield incomplete;
     if (terminal.type === 'succeeded') {
       yield { type: 'succeeded', outputs: outputs() };
       return;
@@ -309,13 +358,24 @@ export async function* runDelete(
     return within(base, await realpath(dirname(e.abs)));
   };
 
+  // Nothing is deleted until the log file exists.
+  try {
+    const openError = await openLog();
+    if (openError !== undefined) {
+      yield failed('permanent', `the session log could not be created: ${openError}`);
+      return;
+    }
+  } catch (err) {
+    yield signal.aborted ? failed('cancelled', DELETE_ABORTED) : failFromError(err, signal);
+    return;
+  }
   reportOutputs = true;
   try {
     // Max concurrent deletes: that many workers take the next file in turn
     // (`runPool`, #1782). The first error stops every worker taking another;
     // the deletes already under way finish and are counted. An abort stops
     // the taking and is reported below, after the pool.
-    const deleteFile = async (e: Planned): Promise<void> => {
+    const deleteOne = async (e: Planned): Promise<void> => {
       try {
         if (!(await stillPlanned(e, 'file'))) {
           log.add('Warning', 'FileSkip', e.name, 'skipped: no longer the file chosen');
@@ -333,6 +393,10 @@ export async function* runDelete(
         throw err;
       }
     };
+    const deleteFile = async (e: Planned): Promise<void> => {
+      await deleteOne(e);
+      await afterItem();
+    };
     const width = Math.min(input.maxConcurrentConnections, Math.max(files.length, 1));
     const failure = await runPool(files, width, deleteFile, () => signal.aborted);
     if (failure !== undefined) {
@@ -341,6 +405,7 @@ export async function* runDelete(
       throw failure.err;
     }
     for (const f of folders) {
+      await afterItem();
       if (signal.aborted) break;
       try {
         if (!(await stillPlanned(f, 'directory'))) {
@@ -364,6 +429,7 @@ export async function* runDelete(
         throw err;
       }
     }
+    await afterItem();
   } catch (err) {
     yield* finish(
       signal.aborted ? failed('cancelled', DELETE_ABORTED) : failFromError(err, signal),

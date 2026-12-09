@@ -7,6 +7,7 @@ import { collectPageProblems, expectQuiet } from './support/console-guard';
 import { fireAndSettle, nodeById, openSeededCanvas } from './support/seedDoc';
 import { properties } from './support/panels';
 import { seedConnection, seedDataset } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #1600 OR41 C3a — Copy's Write behaviour (catalogue §4.1): Upsert with Key
@@ -79,7 +80,8 @@ test.describe('#1600 C3a — Copy Write behaviour', () => {
         'Truncate then insert',
         'Upsert',
       ]);
-      const keys = pane.getByRole('textbox', { name: 'Key columns' });
+      // #1768 — a choice of the mapped sink columns, none ticked reading as the primary key.
+      const keys = pane.getByRole('group', { name: 'Key columns' });
       // Key columns are read only by Upsert, so the other behaviours hide them.
       await expect(keys).toHaveCount(0);
       await behaviour.selectOption('upsert');
@@ -87,14 +89,16 @@ test.describe('#1600 C3a — Copy Write behaviour', () => {
       // The whole Sink tab fits the dock at 1440x900, Key columns included.
       const box = await keys.boundingBox();
       expect(box!.y + box!.height).toBeLessThanOrEqual(900);
-      await keys.fill('id');
+      await expect(keys.getByRole('checkbox')).toHaveCount(2);
+      await expect(keys).toContainText('primary key');
+      await keys.getByRole('checkbox', { name: 'id', exact: true }).check();
       await pane.getByRole('button', { name: 'Apply config' }).click();
       await expect(nodeById(page, 'copy1')).toContainText('· upsert on id');
 
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const copy = latest.nodes.find((n) => n['id'] === 'copy1')!;
@@ -221,7 +225,7 @@ test.describe('#1600 C3a — Copy Write behaviour', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const copy = latest.nodes.find((n) => n['id'] === 'copy1')!;
@@ -324,7 +328,7 @@ test.describe('#1600 C3a — Copy Write behaviour', () => {
       await page.getByRole('button', { name: 'Save version' }).click();
       await expect(page.locator('.notice')).toHaveText('Saved v2.');
       const versions = (await (
-        await page.request.get(`/api/pipelines/${encodeURIComponent(pipelineId)}/versions`)
+        await versionDocs(page, `/api/pipelines/${encodeURIComponent(pipelineId)}`)
       ).json()) as { id: string; version: number; nodes: Record<string, unknown>[] }[];
       const latest = versions.sort((a, b) => b.version - a.version)[0]!;
       const copy = latest.nodes.find((n) => n['id'] === 'copy1')!;

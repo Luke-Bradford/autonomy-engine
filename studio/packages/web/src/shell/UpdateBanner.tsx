@@ -1,38 +1,62 @@
-import { useEffect, useState } from 'react';
-import type { UpdateStatus } from '@autonomy-studio/shared';
-import { getUpdateStatus } from '../api/version';
+import { useCallback, useEffect, useState } from 'react';
+import type { UpdateProgress, UpdateStatus } from '@autonomy-studio/shared';
+import { getUpdateProgress, getUpdateStatus } from '../api/version';
+import { UpdatePanel } from './UpdatePanel';
+
+/** How often progress is re-read while an update runs. */
+export const UPDATE_POLL_MS = 2000;
 
 /**
- * Announces a newer release. Phase 1 only TELLS — applying it is phase 2, so this
- * links to the release rather than offering a button that does not exist yet.
+ * Announces a newer release and drives applying it.
  *
- * `role="status"` rather than `alert`: an available update is informational, and
- * `alert` interrupts a screen reader mid-task for something that can wait.
+ * Owns the reads (what is out, what the updater is doing) and hands them to
+ * `UpdatePanel`. While an update is pending it polls progress; the server
+ * restarts mid-update, so a failed poll is expected and simply tried again —
+ * giving up on the first refused connection would strand the page on
+ * "updating" for an update that finished.
+ *
+ * `role="status"` rather than `alert` for the available/running states: they are
+ * informational, and `alert` interrupts a screen reader for something that can
+ * wait. Only a failure is an alert, inside the panel.
  */
 export function UpdateBanner(): React.JSX.Element | null {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
+
+  const readStatus = useCallback((signal?: AbortSignal) => {
+    getUpdateStatus(signal)
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, []);
+  const readProgress = useCallback((signal?: AbortSignal) => {
+    // Keeps the last good answer on a failed read: during a restart the old
+    // answer ("pending") is more truthful than none.
+    getUpdateProgress(signal)
+      .then(setProgress)
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    getUpdateStatus(controller.signal)
-      .then(setStatus)
-      .catch(() => setStatus(null));
+    readStatus(controller.signal);
+    readProgress(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [readStatus, readProgress]);
 
-  if (!status?.updateAvailable || status.latest === null) return null;
-  return (
-    <div className="update-banner" role="status">
-      Version <strong>{status.latest.version}</strong> is available (running{' '}
-      {status.current.version}
-      ).{' '}
-      <a
-        href="https://github.com/Luke-Bradford/autonomy-engine/releases/latest"
-        target="_blank"
-        rel="noreferrer"
-      >
-        Release notes
-      </a>
-    </div>
-  );
+  const pending = progress?.phase === 'pending';
+  useEffect(() => {
+    if (!pending) return undefined;
+    const timer = setInterval(() => {
+      readProgress();
+    }, UPDATE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [pending, readProgress]);
+
+  // A finished update changes what is running, so the comparison is re-read.
+  const phase = progress?.phase;
+  useEffect(() => {
+    if (phase === 'succeeded' || phase === 'failed') readStatus();
+  }, [phase, readStatus]);
+
+  return <UpdatePanel status={status} progress={progress} onChanged={() => readProgress()} />;
 }

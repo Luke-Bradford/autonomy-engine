@@ -722,7 +722,85 @@
 // datasets on it. A
 // pre-OR13 build refuses the unknown kind at the connection schema, so such a
 // pipeline is refused at import rather than half-loaded.
-export const CATALOG_VERSION = 80;
+// BUMP 80→81 for #1404 OR13 S3a: `s3` joins `copy.sinkConnectionKinds`, so a
+// Copy can write a delimited object to S3. A pre-S3a build refuses a Copy whose
+// sink is an s3 connection at the catalog's sink-kind check (bump 76's
+// precedent), so it is refused at import rather than half-loaded.
+// BUMP 81→82 for #1404 OR13 S3b: `s3` joins `delete.connectionKinds`, so a
+// Delete can remove objects on S3. A pre-S3b build refuses a Delete bound to
+// an s3 connection at the catalog's connection-kind check, so it is refused at
+// import rather than half-loaded.
+// BUMP 82→83 for #1404 OR13 S3c: `s3` joins `get_metadata.connectionKinds`
+// (and its `optionalOn`), so Get metadata can read an object or folder on S3.
+// A pre-S3c build refuses a Get metadata bound to an s3 connection at the
+// catalog's connection-kind check, so it is refused at import rather than
+// half-loaded.
+// BUMP 83→84 for #1404 OR13 S3d: `s3` joins `copy_files.connectionKinds` and
+// `sinkConnectionKinds`, so Copy · Files as-is runs fs → s3, s3 → fs and
+// s3 → s3. A pre-S3d build refuses a Files as-is copy bound to an s3
+// connection at the catalog's connection-kind check, so it is refused at
+// import rather than half-loaded.
+// BUMP 84→85 for #1404 OR13 S4a: the `azure_blob` connection kind, and `copy`
+// and `lookup` gain it in `connectionKinds` (their source stores), for
+// `delimited` datasets on it. A pre-S4a build refuses the unknown kind at the
+// connection schema, so such a pipeline is refused at import rather than
+// half-loaded.
+// BUMP 85→86 for #1404 OR13 S4b: `azure_blob` joins `copy.sinkConnectionKinds`,
+// so a Copy can write a delimited blob to Azure. A pre-S4b build refuses a Copy
+// whose sink is an azure_blob connection at the catalog's sink-kind check (bump
+// 81's precedent), so it is refused at import rather than half-loaded.
+// BUMP 86→87 for #1404 OR13 S4c: `azure_blob` joins `delete.connectionKinds`,
+// so a Delete can remove blobs on Azure. A pre-S4c build refuses a Delete bound
+// to an azure_blob connection at the catalog's connection-kind check, so it is
+// refused at import rather than half-loaded.
+// BUMP 87→88 for #1404 OR13 S4d: `azure_blob` joins `get_metadata.connectionKinds`
+// (and its `optionalOn`), so Get metadata can read a blob or folder on Azure.
+// A pre-S4d build refuses a Get metadata bound to an azure_blob connection at
+// the catalog's connection-kind check, so it is refused at import rather than
+// half-loaded.
+// BUMP 88→89 for #1404 OR13 S4e: `azure_blob` joins `copy_files.connectionKinds`
+// and `sinkConnectionKinds`, so Copy · Files as-is runs to and from Azure Blob.
+// A pre-S4e build refuses a Files as-is copy bound to an azure_blob connection
+// at the catalog's connection-kind check, so it is refused at import rather
+// than half-loaded.
+// BUMP 89→90 for #1404 OR13 S4f: an `azure_blob` connection's `auth` gains
+// `service_principal`, with the `tenantId`, `clientId` and `authorityHost`
+// keys. A pre-S4f build refuses that auth value at the connection schema, so
+// such a connection is refused at import rather than half-loaded.
+// BUMP 90→91 for #1404 OR13 S5a: the `gcs` connection kind, and `copy` and
+// `lookup` gain it in `connectionKinds` (their source stores), for `delimited`
+// datasets on it. A pre-S5a build refuses the unknown kind at the connection
+// schema, so such a pipeline is refused at import rather than half-loaded.
+// BUMP 91→92 for #1406 OR15 S4a: the `mysql` connection kind, as bump 25 did
+// for `postgres`. No activity lists it yet; a pre-S4a build refuses the unknown
+// kind at the connection schema, so such a connection is refused at import
+// rather than half-loaded.
+// BUMP 92→93 for #1406 OR15 S4b: `mysql` joins `copy.connectionKinds`,
+// `lookup.connectionKinds` and `get_metadata.connectionKinds`, and `table` and
+// `query` datasets may live on it. A pre-S4b build refuses a Copy, Lookup or Get
+// metadata bound to a mysql connection at the catalog's connection-kind check,
+// so such a pipeline is refused at import rather than half-loaded.
+// BUMP 93→94 for #1406 OR15 S4c: `mysql` joins `copy.sinkConnectionKinds`,
+// so a Copy writes into a table on it. A pre-S4c build refuses a Copy whose sink
+// is a mysql connection at the catalog's sink-kind check, so such a pipeline is
+// refused at import rather than half-loaded.
+// BUMP 94→95 for #1788 OR41 C6f-3b: a rows Copy's `partitionOption` gains
+// Physical partitions of table, with `partitionNames`; a Dynamic range's column
+// may be left empty (the primary key) and its bounds may be dates. A pre-C6f-3b
+// build refuses the new option at the config schema, so such a pipeline is
+// refused at import rather than read with one reader.
+// BUMP 95→96 for #830: an `agent_cli` connection may declare `outputFormat:
+// {format:'json-lines', answer:{type,path}}`, so an Agent task's `output` is the
+// answer text and structured mode reads its fence from it. A pre-830 build strips
+// the key and would run the connection with raw JSONL output, so such a connection
+// is refused at import rather than run with the wrong output.
+// BUMP 96→97 for #1753: Delete's session *Log mode* (`logMode`). Delete's schema
+// is not strict, so a pre-1753 build strips it and writes the folder log once, at
+// the end, where this build appends each line as it is deleted. Best effort
+// finishes a Delete whose log could not be written with a warning, where a
+// pre-1753 build fails it: an outcome, not only a log line. Reliable is the
+// default and keeps the old outcome.
+export const CATALOG_VERSION = 97;
 // SCHEMA_VERSION 2 (#5 S8): `TriggerSchema` gained two required-nullable stored
 // fields since 1 — `recurrence` (#5 S5b, which should have bumped this and did
 // not: a latent import break for every pre-S5b trigger export, healed by the

@@ -92,7 +92,9 @@ const HELP_LIMITS: Record<string, number> = {
   // connection is bound (a postgres one keeps them, a sqlite one hides them).
   Script: 11,
   'Agent task': 8,
-  'LLM call': 15,
+  // +3 for #1573 S3's literal-only reasons (PR 1831): Output mode, Tool
+  // definitions and Tool choice say why they take no ${}, behind a `?`.
+  'LLM call': 18,
   'Execute pipeline': 6,
   Fail: 5,
   Filter: 7,
@@ -149,7 +151,7 @@ function readTab(page: Page): Promise<TabRead> {
       .map((head) => (head.querySelector('.section__title')?.textContent ?? '').trim());
 
     const quiet =
-      '[role="status"], [role="alert"], [role="note"], .contract-advisory, .error, .form-error, .field-error-slot';
+      '[data-status], [role="status"], [role="alert"], [role="note"], .contract-advisory, .error, .form-error, .field-error-slot';
     const prose = [...panel.querySelectorAll('p, .page-hint, .field-hint')].filter(
       (el) =>
         visible(el) &&
@@ -362,7 +364,9 @@ const SEEDED_HELP_LIMITS: Record<string, number> = {
   // +1 each for C6c-1b's Write to (rows), drawn while the session log is on.
   // +1 each for C6f-3's Partition option (rows), on the Source tab.
   // +1 each for C5a's Load (rows), on the Source tab.
-  'Copy data': 18,
+  // +1 for #1478 S1's Use (PR 1826): an fs source now offers File (delimited
+  // text), so the Source tab draws Use and its `?` for this seed's fs source.
+  'Copy data': 19,
   // #1600 OR41 C6d-2's Skip missing files and Skip forbidden files add two `?`s
   // to each walk, measured: the list walk reads 20 (its limit had been one above
   // its count), the folder walk 19.
@@ -386,7 +390,8 @@ const SEEDED_HELP_LIMITS: Record<string, number> = {
   // #1600 OR41 C9a — Delete with every setting showing: the 14 above and
   // Delete empty folders', which says it never removes the folder at the path.
   // +3 for C9c's Session log, Write to and Log folder.
-  Delete: 18,
+  // +1 for #1753's Log mode, drawn for Folder.
+  Delete: 19,
   // #1600 OR41 C8a — the 8 above and Child items' four settings: Filter's
   // wildcard syntax, Child entries' All, and the window's UTC and folders.
   // +1 for C8e's Include subfolders: each item is then named by its path.
@@ -413,8 +418,10 @@ const SEEDED_HELP_LIMITS: Record<string, number> = {
   // drawn for it.
   'Copy data (inline content)': 14,
   'Agent task': 8,
-  'LLM call': 15,
-  'LLM call (structured)': 15,
+  // +3 each for #1573 S3's literal-only reasons (HELP_LIMITS); the structured
+  // walk draws Output schema's in place of one it hides.
+  'LLM call': 18,
+  'LLM call (structured)': 18,
   'Execute pipeline': 6,
   Fail: 5,
   Filter: 7,

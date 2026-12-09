@@ -4,6 +4,7 @@ import { addActivity, canvasNodes } from './support/canvasGraph';
 import { openSeededCanvas } from './support/seedDoc';
 import { properties, pickConnection } from './support/panels';
 import { seedConnection, seedDataset } from './support/seedResources';
+import { versionDocs } from './support/versions';
 
 /**
  * #996 M12 slice 2 (#1221) — authoring a `lookup` node on the canvas.
@@ -119,7 +120,7 @@ test.describe('#1221 — lookup-node authoring', () => {
 
     // No half-bound advisory: a source-only binding is COMPLETE for this
     // activity, so nothing is pending and the panel must not claim otherwise.
-    await expect(properties(page).getByRole('status')).toHaveCount(0);
+    await expect(properties(page).locator('[data-status]:visible')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
@@ -138,7 +139,7 @@ test.describe('#1221 — lookup-node authoring', () => {
 
     // Read from the PERSISTED version: a picker showing the right value proves
     // the store round-tripped it, not that the server stored it.
-    const res = await page.request.get(`/api/pipelines/${pipelineId}/versions`);
+    const res = await versionDocs(page, `/api/pipelines/${pipelineId}`);
     const versions = (await res.json()) as {
       version: number;
       catalogVersion: number;
@@ -155,7 +156,7 @@ test.describe('#1221 — lookup-node authoring', () => {
     // The bump this entry owes, stamped on the row the server minted. A LITERAL
     // on purpose: it is the tripwire that makes a catalog widening show up here
     // and not only in the shared package's own tests.
-    expect(latest.catalogVersion).toBe(80); // #1404 OR13 S1 — the s3 store
+    expect(latest.catalogVersion).toBe(97); // #1753 — Delete Log mode
 
     await expectQuiet(page, problems);
   });
@@ -197,9 +198,10 @@ test.describe('#1221 — lookup-node authoring', () => {
 
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect(page.locator('.notice')).toHaveText('Saved v2.');
-    const versions = (await (
-      await page.request.get(`/api/pipelines/${pipelineId}/versions`)
-    ).json()) as { version: number; nodes: { type: string; config: Record<string, unknown> }[] }[];
+    const versions = (await (await versionDocs(page, `/api/pipelines/${pipelineId}`)).json()) as {
+      version: number;
+      nodes: { type: string; config: Record<string, unknown> }[];
+    }[];
     const latest = versions.reduce((a, b) => (b.version > a.version ? b : a));
     const config = latest.nodes.find((n) => n.type === 'lookup')!.config;
     // Unticked is the schema's default, which the form writes as an absent key.

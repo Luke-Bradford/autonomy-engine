@@ -1,13 +1,21 @@
 import {
+  AUTHORABLE_TRIGGER_MODES,
   ConcurrencyPolicySchema,
-  TriggerModeSchema,
   type ConcurrencyPolicy,
   type TriggerMode,
-  type PipelineVersion,
+  type PipelineVersionSummary,
   type TriggerPublic,
 } from '@autonomy-studio/shared';
 import type { DisplayTimeZone } from '../../lib/displayTime';
 import { blankEventForm, eventToForm, formToEvent, type EventFormState } from './eventForm';
+import {
+  blankStorageEventForm,
+  formToStorageEvent,
+  STORAGE_EVENT_FIELD_LABELS,
+  STORAGE_EVENT_FIELDS,
+  storageEventToForm,
+  type StorageEventFormState,
+} from './storageEventForm';
 import {
   blankWindowForm,
   formToWindow,
@@ -40,7 +48,16 @@ import { notValidJson } from '../../lib/json/jsonText';
 import { nameCheck, type FieldErrors } from '../../lib/form/fieldValidation';
 import { payloadSignature } from '../pipeline/configForm';
 
-export const MODES = TriggerModeSchema.options;
+/**
+ * #1408 OR17 — the modes the Mode select offers: every mode a trigger may be
+ * created in or switched to, plus the one it already has, so a stored
+ * `continuous` trigger still shows its mode while no new one can pick it.
+ */
+export function modeOptions(current: TriggerMode): readonly TriggerMode[] {
+  return AUTHORABLE_TRIGGER_MODES.includes(current)
+    ? AUTHORABLE_TRIGGER_MODES
+    : [...AUTHORABLE_TRIGGER_MODES, current];
+}
 export const POLICIES = ConcurrencyPolicySchema.options;
 
 /** A `pipelineVersionId` → human label, so a trigger's binding reads as
@@ -64,7 +81,7 @@ export interface PipelineOption {
   pipelineId: string;
   name: string;
   /** Every version of this pipeline this page knows about, for naming the active one. */
-  versions: PipelineVersion[];
+  versions: PipelineVersionSummary[];
 }
 
 /**
@@ -132,6 +149,8 @@ export type FormState = {
    * the mode, so every save sends the modes it is NOT in as an explicit null. */
   event: EventFormState;
   window: WindowFormState;
+  /** #1408 OR17 — the storage-event watch, held the same way. */
+  storageEvent: StorageEventFormState;
   concurrencyPolicy: ConcurrencyPolicy;
   concurrencyMax: string; // only meaningful for `parallel`; '' = unset
   enabled: boolean;
@@ -170,7 +189,9 @@ export function savePayloadSignature(form: FormState): string {
         ? { event: form.event }
         : form.mode === 'tumbling'
           ? { window: form.window }
-          : null;
+          : form.mode === 'storage_event'
+            ? { storageEvent: form.storageEvent }
+            : null;
   return payloadSignature([
     form.name,
     form.binding,
@@ -201,6 +222,7 @@ export function blankForm(
     recurrence: blankRecurrenceForm(zone),
     event: blankEventForm(),
     window: blankWindowForm(zone),
+    storageEvent: blankStorageEventForm(),
     concurrencyPolicy: 'skip_if_running',
     concurrencyMax: '',
     enabled: false,
@@ -246,6 +268,8 @@ export function formForEdit(t: TriggerPublic, zone: DisplayTimeZone): FormState 
         t.recurrence !== null ? recurrenceToForm(t.recurrence, zone) : blankRecurrenceForm(zone),
       event: t.event !== null ? eventToForm(t.event) : blankEventForm(),
       window: t.window !== null ? windowToForm(t.window, zone) : blankWindowForm(zone),
+      storageEvent:
+        t.storageEvent !== null ? storageEventToForm(t.storageEvent) : blankStorageEventForm(),
       concurrencyPolicy: t.concurrency.policy,
       concurrencyMax: t.concurrency.max !== undefined ? String(t.concurrency.max) : '',
       enabled: t.enabled,
@@ -299,6 +323,10 @@ export function modeFields(form: FormState): Readonly<Record<string, string>> {
     out['event.name'] = 'Event';
   } else if (form.mode === 'tumbling') {
     for (const field of WINDOW_FIELDS) out[`window.${field}`] = WINDOW_FIELD_LABELS[field];
+  } else if (form.mode === 'storage_event') {
+    for (const field of STORAGE_EVENT_FIELDS) {
+      out[`storageEvent.${field}`] = STORAGE_EVENT_FIELD_LABELS[field];
+    }
   }
   // Run windows are not owned by a mode: shown, and converted, in every one.
   // The list is a field (an issue no row owns), and so is each row's control.
@@ -342,6 +370,13 @@ export function modeChecks(form: FormState): FieldErrors {
     else if (form.enabled && converted.window === null) {
       out['window.startTime'] =
         'An enabled tumbling trigger must carry a window — give it a start time (or disable it).';
+    }
+  } else if (form.mode === 'storage_event') {
+    const converted = formToStorageEvent(form.storageEvent);
+    if (!converted.ok) put('storageEvent', converted.fields);
+    else if (form.enabled && converted.storageEvent === null) {
+      out['storageEvent.connectionId'] =
+        'An enabled storage event trigger must watch a folder — choose a connection and a folder (or disable it).';
     }
   }
   const windows = formToRunWindows(form.runWindows);

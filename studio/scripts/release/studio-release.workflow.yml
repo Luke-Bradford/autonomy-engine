@@ -1,0 +1,173 @@
+name: studio-release
+
+# On a `studio-v<version>` tag, build a per-architecture bundle (bundled Node +
+# server dist + web dist), checksum it, write a manifest carrying the notes, and
+# publish all of it to a GitHub Release. See studio/docs/2026-07-30-packaging-and-updates.md.
+#
+# SOURCE OF TRUTH: studio/scripts/release/studio-release.workflow.yml. GitHub only
+# runs workflows from .github/workflows/, so this file is copied there verbatim;
+# studio/packages/server/src/__tests__/release-workflow.test.ts fails if the two differ.
+#
+# One bundle per architecture because `better-sqlite3` is a native addon: the
+# updater selects on the manifest's `arch` and refuses a mismatch, so an artifact
+# must be built ON a runner of the architecture it claims.
+
+on:
+  push:
+    tags: ['studio-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-14
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Release notes are the commit subjects since the previous tag.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with: { version: 11.0.6 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # NOTE: we do NOT use setup-node's `cache: pnpm`; see studio-ci.yml for why
+      # (it resolves the store from the repo root, where studio's `storeDir`
+      # setting is invisible). We cache the real store dir explicitly instead.
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: studio/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('studio/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-${{ matrix.arch }}-
+
+      - name: Install
+        working-directory: studio
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        working-directory: studio
+        run: pnpm build
+
+      # VERSION comes from the tag and COMMIT from the checkout, so the manifest
+      # baked into the bundle and the one published beside it are produced from
+      # the same two facts rather than derived independently. `process.arch` is
+      # the RUNNER's: this job runs on a runner of the architecture it ships.
+      - name: Write the identity manifest
+        working-directory: studio
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#studio-v}"
+          node scripts/write-manifest.mjs packages/server "$VERSION" \
+            "$(git rev-parse --short HEAD)" "$(node -p process.arch)"
+          cat packages/server/manifest.json
+
+      - name: Production dependencies
+        working-directory: studio
+        run: pnpm --filter @autonomy-studio/server --prod --legacy deploy "$RUNNER_TEMP/server-deploy"
+
+      - name: Release notes
+        working-directory: studio
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          PREVIOUS="$(git tag --list 'studio-v*' --sort=-v:refname | grep -vx "$TAG" | head -n 1 || true)"
+          node scripts/release/release.mjs notes "${PREVIOUS:--}" "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Bundle
+        working-directory: studio
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#studio-v}"
+          mkdir -p "$RUNNER_TEMP/out"
+          node scripts/release/release.mjs bundle \
+            --stage "$RUNNER_TEMP/stage" \
+            --out "$RUNNER_TEMP/out/studio-${VERSION}-${{ matrix.arch }}.tar.gz" \
+            --node "$(command -v node)" \
+            --package-json packages/server/package.json \
+            --manifest packages/server/manifest.json \
+            --deploy "$RUNNER_TEMP/server-deploy/node_modules" \
+            --dist packages/server/dist \
+            --drizzle packages/server/drizzle \
+            --web packages/web/dist \
+            --updater scripts/updater
+
+      - name: Per-architecture release manifest
+        working-directory: studio
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#studio-v}"
+          node scripts/release/release.mjs manifest \
+            --archive "$RUNNER_TEMP/out/studio-${VERSION}-${{ matrix.arch }}.tar.gz" \
+            --version "$VERSION" \
+            --commit "$(git rev-parse --short HEAD)" \
+            --arch "${{ matrix.arch }}" \
+            --repo "${{ github.repository }}" \
+            --tag "$TAG" \
+            --notes "$RUNNER_TEMP/notes.md" \
+            --out "$RUNNER_TEMP/out/manifest-${{ matrix.arch }}.json"
+          cat "$RUNNER_TEMP/out/manifest-${{ matrix.arch }}.json"
+
+      # First install only (the updater handles everything after). User-domain,
+      # so it needs no admin password.
+      - name: First-install package
+        working-directory: studio
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#studio-v}"
+          mkdir -p "$RUNNER_TEMP/pkgscripts"
+          cp scripts/pkg/preinstall scripts/pkg/postinstall "$RUNNER_TEMP/pkgscripts/"
+          node scripts/pkg/build-pkg.mjs \
+            --root "$RUNNER_TEMP/stage" \
+            --scripts "$RUNNER_TEMP/pkgscripts" \
+            --version "$VERSION" \
+            --component "$RUNNER_TEMP/pkgwork/component.pkg" \
+            --distribution "$RUNNER_TEMP/pkgwork/distribution.xml" \
+            --output "$RUNNER_TEMP/out/studio-${VERSION}-${{ matrix.arch }}.pkg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+
+  publish:
+    needs: bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      # `manifest.json` is the phase-1 asset name. Builds installed before the
+      # per-architecture manifests read it, so keep publishing it (the arm64 one;
+      # those builds only compare the version string).
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp artifacts/manifest-arm64.json artifacts/manifest.json
+          gh release create "$TAG" --repo "${{ github.repository }}" --generate-notes \
+            artifacts/manifest.json \
+            artifacts/manifest-arm64.json \
+            artifacts/manifest-x64.json \
+            artifacts/studio-*.tar.gz \
+            artifacts/studio-*.pkg

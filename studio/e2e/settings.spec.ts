@@ -169,7 +169,7 @@ for (const density of DENSITIES) {
     }));
     expect(shape).toEqual({
       prose: 0,
-      sections: ['Appearance', 'Run defaults', 'Secret encryption'],
+      sections: ['Appearance', 'Run defaults', 'Integrations', 'Secret encryption'],
     });
 
     /* Measured: the facts list sits 8px under its heading row, as `Section`

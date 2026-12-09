@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { InlineDataset } from '@autonomy-studio/shared';
 import { sniffDatasetFile } from '../../api/datasets';
 import { withSniffedFormat } from './inlineSource';
+import { Status } from '../../shell/announcer';
 
 /**
  * #1478 OR30 — an inline file's **Read format from file**: the delimiter,
@@ -72,11 +73,7 @@ export function ReadFormat({
           {state.busy ? 'Reading…' : 'Read format from file'}
         </button>
       </div>
-      {state.error !== null && (
-        <p role="status" className="probe-failed">
-          {state.error}
-        </p>
-      )}
+      {state.error !== null && <Status className="probe-failed">{state.error}</Status>}
     </>
   );
 }

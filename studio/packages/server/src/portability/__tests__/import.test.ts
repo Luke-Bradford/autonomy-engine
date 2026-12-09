@@ -830,9 +830,9 @@ describe('importEnvelope: pipeline', () => {
     // `resourceId` (#3 G1) is deliberately NOT preserved by PORTABLE import —
     // portable semantics mint a fresh identity (that IS the copy contract; the
     // workspace-git import #3 G4/G5 is the mode that preserves it). The #3 G6b
-    // git-provenance fields are LOCAL derived state, stripped on export
-    // (`PipelineVersionExportSchema`) and never round-tripped — so they are not
-    // preserved by any import path.
+    // git-provenance and F10 audit fields are LOCAL derived state, stripped on
+    // export (`PipelineVersionExportSchema`) and never round-tripped — so they
+    // are not preserved by any import path.
     const NOT_PRESERVED = [
       'id',
       'resourceId',
@@ -843,6 +843,8 @@ describe('importEnvelope: pipeline', () => {
       'sourceBranch',
       'sourceFilePath',
       'sourceBlobSha',
+      'authorId',
+      'changeNote',
     ];
     const preserved = Object.keys(PipelineVersionSchema.shape).filter(
       (key) => !NOT_PRESERVED.includes(key),
@@ -1304,6 +1306,80 @@ describe('importEnvelope: trigger', () => {
     expect(result.trigger.params).toEqual({
       ws: '${trigger.windowStart}',
       we: '${trigger.windowEnd}',
+    });
+  });
+
+  // #1408 OR17 — a storage watch travels by its connection's resourceId.
+  describe('a storage event trigger', () => {
+    function watcher(db: ReturnType<typeof freshDb>['db'], connectionId: string) {
+      return createTrigger(db, {
+        ownerId: 'owner-a',
+        name: 'On arrival',
+        pipelineVersionId: setupPipelineVersion(db, 'owner-a').id,
+        params: {},
+        mode: 'storage_event',
+        schedule: null,
+        webhook: null,
+        storageEvent: { connectionId, folderPath: 'inbox', fileName: '*.csv' },
+        concurrency: { policy: 'queue' },
+        runWindows: null,
+        enabled: true,
+      });
+    }
+    const fsConnection = (db: ReturnType<typeof freshDb>['db'], ownerId: string) =>
+      createConnection(db, {
+        ownerId,
+        name: 'Drop folder',
+        kind: 'fs',
+        config: { roots: ['/tmp'] },
+        secretRef: null,
+      });
+
+    it("exports the watch with the connection's resourceId, and re-imports it onto that connection", () => {
+      const { db } = freshDb();
+      const connection = fsConnection(db, 'owner-a');
+      const envelope = exportTrigger(db, watcher(db, connection.id).id, 'owner-a');
+      if (envelope.kind !== 'trigger') throw new Error('unreachable');
+      expect(envelope.data.storageEvent).toMatchObject({
+        connectionId: connection.resourceId,
+        folderPath: 'inbox',
+        fileName: '*.csv',
+      });
+
+      const result = importEnvelope(db, 'owner-a', envelope);
+      if (result.kind !== 'trigger') throw new Error('unreachable');
+      expect(result.trigger.storageEvent).toMatchObject({
+        connectionId: connection.id,
+        folderPath: 'inbox',
+      });
+      expect(result.trigger.enabled).toBe(false);
+    });
+
+    it('drops the watch where the importer has no such connection', () => {
+      const { db } = freshDb();
+      const envelope = exportTrigger(db, watcher(db, fsConnection(db, 'owner-a').id).id, 'owner-a');
+      const result = importEnvelope(db, 'owner-b', envelope);
+      if (result.kind !== 'trigger') throw new Error('unreachable');
+      expect(result.trigger.mode).toBe('storage_event');
+      expect(result.trigger.storageEvent).toBeNull();
+    });
+
+    it('a trigger with no watch exports no storageEvent key', () => {
+      const { db } = freshDb();
+      const trigger = createTrigger(db, {
+        ownerId: 'owner-a',
+        name: 'Manual',
+        pipelineVersionId: setupPipelineVersion(db, 'owner-a').id,
+        params: {},
+        mode: 'manual',
+        schedule: null,
+        webhook: null,
+        concurrency: { policy: 'queue' },
+        runWindows: null,
+        enabled: true,
+      });
+      const envelope = exportTrigger(db, trigger.id, 'owner-a');
+      expect('storageEvent' in envelope.data).toBe(false);
     });
   });
 });

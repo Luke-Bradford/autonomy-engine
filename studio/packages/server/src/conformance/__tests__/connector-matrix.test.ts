@@ -9,7 +9,14 @@ import {
 } from '@autonomy-studio/shared';
 import { createConnectorRegistry } from '../../connectors/registry.js';
 import { createSupervisor } from '../../workers/process-supervisor.js';
-import { CANONICAL_ROWS, needsPostgres, postgresAvailable } from '../backends.js';
+import {
+  CANONICAL_ROWS,
+  benchAzureBlob,
+  benchGcs,
+  benchS3,
+  needsPostgres,
+  postgresAvailable,
+} from '../backends.js';
 import {
   BASE_NODES,
   benchPath,
@@ -19,6 +26,8 @@ import {
   type Bench,
 } from '../bench.js';
 import { requiredConnectorCells, type Capability } from '../connector-cells.js';
+import { FAKE_AZURE_BLOB_KEY } from '../fake-azure-blob.js';
+import { FAKE_MYSQL_PASSWORD } from '../fake-mysql.js';
 import { FAKE_S3_CREDENTIALS } from '../fake-s3.js';
 import { FIXTURE_COMPLETION } from '../fixture-server.js';
 import { onlyOutputs, type RunResult } from '../harness.js';
@@ -138,6 +147,81 @@ export const CONNECTOR_MATRIX: Record<ConnectionKind, Partial<Record<Capability,
   // #1404 — against the in-process fake S3 (`fake-s3.ts`), so CI covers it
   // without a MinIO service; `s3.test.ts` has the live block.
   s3: {
+    'probe:draft': { probe: 'draft', probed: 'liveness' },
+    'probe:saved': { probe: 'saved', probed: 'liveness' },
+    'activity:copy': {
+      run: 'copy',
+      check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
+    },
+    // #1404 S3a — a rows Copy writes a delimited object.
+    'sink:copy': { sink: 'copy' },
+    // #1404 S3b — Delete removes an object.
+    'activity:delete': { run: 'delete', check: (o) => expect(o['filesDeleted']).toBe(1) },
+    // #1404 S3c — Get metadata reads a delimited dataset's object.
+    'activity:get_metadata': { run: 'get_metadata', check: (o) => expect(o['exists']).toBe(true) },
+    // #1404 S3d — Copy · Files as-is from an object to a folder, and into s3.
+    'activity:copy_files': {
+      run: 'copy_files',
+      check: (o) => expect(o).toMatchObject({ filesRead: 1, filesWritten: 1 }),
+    },
+    'sink:copy_files': { sink: 'copy_files' },
+    'activity:lookup': {
+      run: 'lookup',
+      check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),
+    },
+    'dataset:preview': { dataset: 'preview' },
+    'dataset:schema': { dataset: 'schema' },
+  },
+  // #1404 S4a — against the in-process fake Blob service
+  // (`fake-azure-blob.ts`); `azure-blob.test.ts` has the live Azurite block.
+  azure_blob: {
+    'probe:draft': { probe: 'draft', probed: 'liveness' },
+    'probe:saved': { probe: 'saved', probed: 'liveness' },
+    'activity:copy': {
+      run: 'copy',
+      check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
+    },
+    // #1404 S4b — a rows Copy writes a delimited blob.
+    'sink:copy': { sink: 'copy' },
+    // #1404 S4c — Delete removes a blob.
+    'activity:delete': { run: 'delete', check: (o) => expect(o['filesDeleted']).toBe(1) },
+    // #1404 S4d — Get metadata reads a delimited dataset's blob.
+    'activity:get_metadata': { run: 'get_metadata', check: (o) => expect(o['exists']).toBe(true) },
+    // #1404 S4e — Copy · Files as-is from a blob to a folder, and into azure_blob.
+    'activity:copy_files': {
+      run: 'copy_files',
+      check: (o) => expect(o).toMatchObject({ filesRead: 1, filesWritten: 1 }),
+    },
+    'sink:copy_files': { sink: 'copy_files' },
+    'activity:lookup': {
+      run: 'lookup',
+      check: (o) => expect(o['firstRow']).toMatchObject({ id: '1', name: 'Zoë' }),
+    },
+    'dataset:preview': { dataset: 'preview' },
+    'dataset:schema': { dataset: 'schema' },
+  },
+  // #1404 S5a — against the in-process fake GCS (`fake-gcs.ts`), which checks
+  // the signed sign-in; `gcs.test.ts` has the live emulator block.
+  // #1406 OR15 S4a — against the in-process fake MySQL (`fake-mysql.ts`).
+  // S4b — a table and query source: Copy, Lookup, Get metadata, Preview and
+  // Import schema. S4c — a Copy sink. No Script until its slice.
+  mysql: {
+    'probe:draft': { probe: 'draft', probed: 'liveness' },
+    'probe:saved': { probe: 'saved', probed: 'liveness' },
+    'activity:get_metadata': { run: 'get_metadata', check: (o) => expect(o['exists']).toBe(true) },
+    'activity:copy': {
+      run: 'copy',
+      check: (o) => expect(o).toMatchObject({ rowsRead: 3, rowsWritten: 3, rowsFailed: 0 }),
+    },
+    'sink:copy': { sink: 'copy' },
+    'activity:lookup': {
+      run: 'lookup',
+      check: (o) => expect(o['firstRow']).toMatchObject({ id: 1, name: 'Zoë' }),
+    },
+    'dataset:preview': { dataset: 'preview' },
+    'dataset:schema': { dataset: 'schema' },
+  },
+  gcs: {
     'probe:draft': { probe: 'draft', probed: 'liveness' },
     'probe:saved': { probe: 'saved', probed: 'liveness' },
     'activity:copy': {
@@ -267,7 +351,13 @@ async function savedConfig(
         ? 'fixture-key'
         : body.kind === 's3'
           ? FAKE_S3_CREDENTIALS.secretAccessKey
-          : undefined;
+          : body.kind === 'azure_blob'
+            ? FAKE_AZURE_BLOB_KEY
+            : body.kind === 'gcs'
+              ? (await benchGcs()).keyFile()
+              : body.kind === 'mysql'
+                ? FAKE_MYSQL_PASSWORD
+                : undefined;
   return { config: body.config, ...(secret === undefined ? {} : { secret }) };
 }
 
@@ -275,6 +365,9 @@ async function runSinkCell(kind: ConnectionKind, activity: 'copy' | 'copy_files'
   const { h } = bench;
   if (activity === 'copy_files') {
     const node = await BASE_NODES['copy_files']!(bench, 'fs');
+    const config = node['config'] as Record<string, unknown>;
+    // #1404 S3d, S4e — a store's sink folder is a key under the connection's prefix.
+    const storeFolder = kind === 's3' || kind === 'azure_blob' ? `out-${Date.now()}` : undefined;
     const result = await h.runDoc({
       nodes: [
         {
@@ -283,20 +376,34 @@ async function runSinkCell(kind: ConnectionKind, activity: 'copy' | 'copy_files'
             source: connectionOf(bench, 'fs'),
             sink: connectionOf(bench, kind),
           },
+          config: storeFolder === undefined ? config : { ...config, sinkFolder: storeFolder },
         },
       ],
     });
     expect(result.status).toBe('success');
-    const folder = String((node['config'] as Record<string, unknown>)['sinkFolder']);
-    expect(readdirSync(folder)).toHaveLength(1);
+    if (storeFolder !== undefined) {
+      const { config: sinkConfig } = await savedConfig(connectionOf(bench, kind));
+      const folder = `${String(sinkConfig['prefix'])}/${storeFolder}/`;
+      const written =
+        kind === 's3' ? (await benchS3()).keys(folder) : (await benchAzureBlob()).names(folder);
+      expect(written).toHaveLength(1);
+      return;
+    }
+    expect(readdirSync(String(config['sinkFolder']))).toHaveLength(1);
     return;
   }
   const sink =
     kind === 'fs'
       ? bench.stores.fsDelimited
-      : kind === 'sqlite'
-        ? bench.stores.sqlite
-        : bench.stores.postgres!;
+      : kind === 's3'
+        ? bench.stores.s3
+        : kind === 'azure_blob'
+          ? bench.stores.azureBlob
+          : kind === 'sqlite'
+            ? bench.stores.sqlite
+            : kind === 'mysql'
+              ? bench.stores.mysql
+              : bench.stores.postgres!;
   const address = await sink.sinkAddress!();
   const sinkDatasetId = await h.createDataset({
     connectionId: sink.connectionId,

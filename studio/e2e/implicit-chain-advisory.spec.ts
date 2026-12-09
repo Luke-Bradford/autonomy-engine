@@ -87,12 +87,14 @@ test.describe('implicit-chain advisory (#788)', () => {
     await openSeededCanvas(page, 'implicit chain — seeded', {
       nodes: [
         { id: 'first', position: { x: 0, y: 0 } },
-        { id: 'second', type: 'file_write', position: { x: 220, y: 0 } },
+        // A palette type: a retired one opens as its replacement (#1600 C2a), so
+        // its seeded kind is not the one the sentence names.
+        { id: 'second', type: 'wait', config: { seconds: '${5}' }, position: { x: 220, y: 0 } },
         { id: 'third', position: { x: 440, y: 0 } },
       ],
     });
 
-    await expect(page.locator(ADVISORY)).toContainText('Web 1 → Write file 1 → Web 2');
+    await expect(page.locator(ADVISORY)).toContainText('Web 1 → Wait 1 → Web 2');
     await expect(page.locator(ADVISORY)).not.toContainText('first → second → third');
     await expectQuiet(page, problems);
   });

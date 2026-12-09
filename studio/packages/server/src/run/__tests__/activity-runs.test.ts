@@ -16,6 +16,8 @@ import { createRun } from '../../repo/runs.js';
 import type { Db } from '../../repo/types.js';
 import { STUB_SAVE_CATALOG } from '../../__tests__/stub-catalog.js';
 import {
+  ACTIVITY_RUNS_ROW_LIMIT,
+  boundActivityRuns,
   INACTIVE_FAILED_MESSAGE,
   projectActivityRuns,
   projectActivityRunsFromLog,
@@ -779,8 +781,19 @@ describe('#1484 activity runs — one row per attempt', () => {
         status: 'wait_pending',
         startedAt: 2,
         finishedAt: null,
+        // #1746 — the row says why it waits, when it next checks and when it gives up.
+        waiting: {
+          reason: "'/in/a.csv' does not exist yet",
+          nextCheckAt: 13,
+          giveUpAt: 63,
+        },
       }),
     ]);
+    expect(projectActivityRunsFromLog(log).rows[0]!.waiting).toEqual({
+      reason: "'/in/a.csv' does not exist yet",
+      nextCheckAt: 13,
+      giveUpAt: 63,
+    });
     log.push(
       at(13, {
         type: 'node.recheckDue',
@@ -811,6 +824,7 @@ describe('#1484 activity runs — one row per attempt', () => {
         status: 'success',
         startedAt: 2,
         finishedAt: 15,
+        waiting: null,
       }),
     ]);
     expect(rows).toHaveLength(1);
@@ -1910,5 +1924,69 @@ describe('#1673 — copiedUserPropertiesOf, the user properties a rerun copies',
       row('c', 'not copied'),
     ] as never as Parameters<typeof copiedUserPropertiesOf>[0];
     expect(copiedUserPropertiesOf(rows, ['a', 'b'])).toEqual({ a: [{ name: 'p', value: 'kept' }] });
+  });
+});
+
+describe('#1540 boundActivityRuns', () => {
+  type Row = Parameters<typeof boundActivityRuns>[0][number];
+  const row = (index: number, node: string, status: Row['status'] = 'success'): Row => ({
+    status,
+    iteration: { containerId: 'fe', index, count: 5000, item: null },
+  });
+  const group = (position: number) =>
+    ({ containerId: `g${position}`, position, iterations: [] }) as never;
+  /** 5,000 ForEach items, two body nodes each. */
+  const big = (): Row[] => {
+    const rows: Row[] = [];
+    for (let i = 0; i < 5000; i++) rows.push(row(i, 'a'), row(i, 'b'));
+    return rows;
+  };
+
+  it('leaves a run within the limit alone', () => {
+    const rows = [row(0, 'a'), row(0, 'b')];
+    const out = boundActivityRuns(rows, [group(1)]);
+    expect(out.rows).toEqual(rows);
+    expect(out.truncated).toBeNull();
+    expect(out.groups[0]!.position).toBe(1);
+  });
+
+  it('bounds 5,000 items to the limit, in whole iterations, and says what it left out', () => {
+    const out = boundActivityRuns(big(), []);
+    expect(out.rows.length).toBeLessThanOrEqual(ACTIVITY_RUNS_ROW_LIMIT);
+    expect(out.rows.length % 2).toBe(0);
+    expect(out.truncated).toMatchObject({ total: 10_000, shown: out.rows.length });
+    const omitted = out.truncated!.omitted[0]!;
+    expect(omitted.containerId).toBe('fe');
+    expect(omitted.indexes).toHaveLength(5000 - out.rows.length / 2);
+    expect(omitted.indexes).not.toContain(0);
+    expect(omitted.indexes).toContain(4999);
+  });
+
+  it('keeps a failed or unsettled iteration over an earlier healthy one', () => {
+    const rows = big();
+    rows[9_999] = row(4999, 'b', 'failure');
+    rows[9_997] = row(4998, 'b', 'dispatched');
+    const out = boundActivityRuns(rows, []);
+    const shown = new Set(out.rows.map((r) => r.iteration!.index));
+    expect(shown.has(4999)).toBe(true);
+    expect(shown.has(4998)).toBe(true);
+  });
+
+  it('keeps an iteration the operator asked for, past the limit', () => {
+    const out = boundActivityRuns(big(), [], [{ containerId: 'fe', index: 4000 }], 10);
+    expect(out.rows.filter((r) => r.iteration!.index === 4000)).toHaveLength(2);
+    expect(out.truncated!.omitted[0]!.indexes).not.toContain(4000);
+  });
+
+  it('moves each group to its place among the rows kept', () => {
+    const rows = [
+      { status: 'success', iteration: null } as Row,
+      ...big().slice(0, 8),
+      { status: 'success', iteration: null } as Row,
+    ];
+    // Limit 5: both plain rows and the one iteration that fits whole.
+    const out = boundActivityRuns(rows, [group(0), group(5), group(10)], [], 5);
+    expect(out.rows).toHaveLength(4);
+    expect(out.groups.map((g) => g.position)).toEqual([0, 3, 4]);
   });
 });

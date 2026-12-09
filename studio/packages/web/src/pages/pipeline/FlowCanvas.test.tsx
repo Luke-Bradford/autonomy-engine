@@ -189,6 +189,7 @@ describe('FlowCanvas empty-canvas guide (#1413 OR22)', () => {
       'Load every CSV in a folder into a table',
       'Summarise every document in a folder',
       'Call an API and stop on an error response',
+      'Fetch JSON from an API into a table',
     ]);
     // The description is the button's accessible description, not just text.
     const describedBy = buttons[0]!.getAttribute('aria-describedby');
@@ -1507,6 +1508,7 @@ describe('FlowCanvas context menu (#1477 OR29)', () => {
         'Duplicate⌘D',
         'Paste⌘V',
         'Move into',
+        'Wrap in',
         'Deactivate',
         'Delete⌫',
       ]),
@@ -1557,7 +1559,7 @@ describe('FlowCanvas context menu (#1477 OR29)', () => {
       reason: 'Saving — wait for it to finish.',
     });
     fireEvent.contextMenu(node('a'), { clientX: 20, clientY: 20 });
-    await waitFor(() => expect(within(document.body).getAllByRole('menuitem')).toHaveLength(7));
+    await waitFor(() => expect(within(document.body).getAllByRole('menuitem')).toHaveLength(8));
     for (const item of within(document.body).getAllByRole('menuitem')) {
       expect(item.getAttribute('aria-disabled'), item.textContent ?? '').toBe('true');
       expect(item.textContent).toContain('Saving — wait for it to finish.');
@@ -1572,7 +1574,7 @@ describe('FlowCanvas context menu (#1477 OR29)', () => {
     const { node } = withGraph({ onCommand: () => {} });
     node('a').focus();
     fireEvent.contextMenu(node('a'), { clientX: 20, clientY: 20 });
-    await waitFor(() => expect(within(document.body).getAllByRole('menuitem')).toHaveLength(7));
+    await waitFor(() => expect(within(document.body).getAllByRole('menuitem')).toHaveLength(8));
     fireEvent.keyDown(within(document.body).getAllByRole('menuitem')[0]!, { key: 'Escape' });
     await waitFor(() => expect(within(document.body).queryAllByRole('menuitem')).toEqual([]));
     await waitFor(() => expect(document.activeElement).toBe(node('a')));
@@ -1623,6 +1625,62 @@ describe('FlowCanvas context menu (#1477 OR29)', () => {
     // ONE Undo takes the whole selection back out.
     store.getState().undo();
     expect(childrenOf(store)).toEqual([['c_1', ['in_box']]]);
+  });
+
+  /** Open the activity menu on `id`, then its Wrap in submenu. */
+  async function openWrapIn(node: (id: string) => HTMLElement, id: string) {
+    fireEvent.contextMenu(node(id), { clientX: 20, clientY: 20 });
+    const trigger = await waitFor(() =>
+      within(document.body).getByRole('menuitem', { name: /^Wrap in/ }),
+    );
+    fireEvent.click(trigger);
+    return waitFor(() => within(document.body).getByRole('menu', { name: 'Wrap in' }));
+  }
+
+  it('wraps the selection in a new ForEach as one undoable edit, and asks its panel for Items (#1613)', async () => {
+    const { store, node } = withGraph({ onCommand: () => {} });
+    store.getState().setSelection([
+      { kind: 'node', id: 'a' },
+      { kind: 'node', id: 'b' },
+    ]);
+    const submenu = await openWrapIn(node, 'a');
+    expect(
+      within(submenu)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['ForEach', 'Until', 'Stage']);
+    fireEvent.click(within(submenu).getByRole('menuitem', { name: 'ForEach' }));
+    // A loop body changes inferred routing, so it is asked first (#840).
+    await answer('Wrap');
+    await waitFor(() => expect(store.getState().containers).toHaveLength(2));
+    const box = store.getState().containers[1]!;
+    expect(box.kind).toBe('foreach');
+    expect(box.children).toEqual(['a', 'b']);
+    expect(store.getState().selected).toEqual([{ kind: 'container', id: box.id }]);
+    expect(store.getState().panelFocus).toEqual({ id: box.id, field: 'items' });
+    // ONE Undo removes the box and leaves the nodes where they were.
+    const before = store.getState().nodes.map((n) => [n.id, n.position]);
+    store.getState().undo();
+    expect(childrenOf(store)).toEqual([['c_1', ['in_box']]]);
+    expect(store.getState().nodes.map((n) => [n.id, n.position])).toEqual(before);
+  });
+
+  it('asks an Until panel for Exit when, and a Stage for nothing (#1613)', async () => {
+    const { store, node } = withGraph({ onCommand: () => {} });
+    store.getState().setSelection([{ kind: 'node', id: 'a' }]);
+    let submenu = await openWrapIn(node, 'a');
+    fireEvent.click(within(submenu).getByRole('menuitem', { name: 'Until' }));
+    await answer('Wrap');
+    await waitFor(() => expect(store.getState().panelFocus?.field).toBe('exitWhen'));
+    store.getState().clearPanelFocus();
+    store.getState().undo();
+    store.getState().setSelection([{ kind: 'node', id: 'b' }]);
+    submenu = await openWrapIn(node, 'b');
+    fireEvent.click(within(submenu).getByRole('menuitem', { name: 'Stage' }));
+    // `b` sits among edges, so the box is a routing change and is asked first.
+    await answer('Wrap');
+    await waitFor(() => expect(store.getState().containers).toHaveLength(2));
+    expect(store.getState().panelFocus).toBeNull();
   });
 
   it('names the container an activity can leave, and offers no box it is already in (#1597)', async () => {

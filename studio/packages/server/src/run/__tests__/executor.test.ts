@@ -52,6 +52,7 @@ import { DatasetIoError } from '../../connectors/dataset-io-error.js';
 import {
   createExecutor,
   INLINE_ROWS_ADDRESS_STORE,
+  MAX_ADAPTER_RESPONSE_BYTES,
   PREFLIGHT_STORE_CONCURRENCY,
 } from '../executor.js';
 import { loopbackCallbackWarning } from '../../webhooks/external-wait-token.js';
@@ -178,6 +179,7 @@ function deps(
   over: {
     adapters?: ConnectorRegistry;
     concurrency?: number;
+    copyConcurrency?: number;
     masterKey?: Uint8Array;
     catalog?: ActivityCatalog;
     now?: () => number;
@@ -196,6 +198,7 @@ function deps(
       resolveDoc,
       adapters: over.adapters ?? testRegistry(),
       concurrency: over.concurrency,
+      copyConcurrency: over.copyConcurrency,
       catalog: over.catalog,
       now: over.now,
       armDeadline: over.armDeadline,
@@ -1613,11 +1616,11 @@ describe('createExecutor — #2 L13b connection parameters (dispatch-time merge)
       ownerId: 'local',
       name: 'C',
       kind: 'http',
-      config: { tag: 'static', baseUrl: 'https://static.example' },
-      parameters: ['baseUrl'],
+      config: { tag: 'static', timeoutMs: 1_000 },
+      parameters: ['timeoutMs'],
       secretRef: null,
     }).id;
-    const pvId = paramsVersion(db, connId, { baseUrl: 'https://override.example' });
+    const pvId = paramsVersion(db, connId, { timeoutMs: 2_000 });
 
     const sink: { config?: Record<string, unknown> } = {};
     const state = await startRun(
@@ -1625,10 +1628,10 @@ describe('createExecutor — #2 L13b connection parameters (dispatch-time merge)
       paramsRun(db, pvId),
     );
     expect(state.status).toBe('success');
-    // `baseUrl` overridden, `tag` untouched — the static value is the default,
+    // `timeoutMs` overridden, `tag` untouched — the static value is the default,
     // and the RAW merge flows on (a stored key outside the kind's schema, such
     // as `priceTable`, is not stripped by the re-validation).
-    expect(sink.config).toEqual({ tag: 'static', baseUrl: 'https://override.example' });
+    expect(sink.config).toEqual({ tag: 'static', timeoutMs: 2_000 });
   });
 
   it('#1306 — REFUSES an allowlisted key the kind does not have, rather than let the connector strip it', async () => {
@@ -1657,6 +1660,28 @@ describe('createExecutor — #2 L13b connection parameters (dispatch-time merge)
       error: "connection parameter 'model' is not a 'http' connection setting",
       kind: 'permanent',
       code: 'connection_param_invalid',
+    });
+  });
+
+  it('REFUSES an allowlisted credential destination', async () => {
+    const db = freshDb().db;
+    const connId = createConnection(db, {
+      ownerId: 'local',
+      name: 'C',
+      kind: 'http',
+      config: { baseUrl: 'https://owner.example' },
+      parameters: ['baseUrl'],
+      secretRef: null,
+    }).id;
+    const run = paramsRun(db, paramsVersion(db, connId, { baseUrl: 'https://other.example' }));
+
+    const state = await startRun(deps(db), run);
+
+    expect(state.status).toBe('failure');
+    expect(loadEngineEvents(db, run.id).find((e) => e.type === 'node.failed')).toMatchObject({
+      error: expect.stringContaining('may never be overridden per dispatch'),
+      kind: 'permanent',
+      code: 'connection_param_non_overridable',
     });
   });
 
@@ -4121,6 +4146,49 @@ describe('createExecutor — config-sink secrets: dispatch resolution + redactio
     expect(JSON.stringify(events)).not.toContain(PLAINTEXT);
   });
 
+  it('refuses an over-cap adapter response before it reaches the redaction walker', async () => {
+    const db = freshDb().db;
+    const PLAINTEXT = 'sk-over-cap-value';
+    await seedNamedSecret(db, 'over-cap', PLAINTEXT);
+    const connId = await seedConnection(db, 'http', {}, null);
+    const { doc, run, runId } = seedMarkerRun(db, markerNode('over-cap', connId));
+    const adapters = fakeHttpAdapter(async function* (): AsyncIterable<ActivityEvent> {
+      yield {
+        type: 'succeeded',
+        outputs: { body: `${PLAINTEXT}${'x'.repeat(MAX_ADAPTER_RESPONSE_BYTES)}` },
+      };
+    });
+
+    const state = await startRun(depsForDoc(db, doc, { adapters }), run);
+
+    expect(state.status).toBe('failure');
+    const events = loadEngineEvents(db, runId);
+    expect(events.find((e) => e.type === 'node.succeeded')).toBeUndefined();
+    expect(events.find((e) => e.type === 'node.failed')).toMatchObject({
+      kind: 'permanent',
+      error: `adapter response exceeds the ${String(MAX_ADAPTER_RESPONSE_BYTES)}-byte limit`,
+    });
+    expect(JSON.stringify(events)).not.toContain(PLAINTEXT);
+  });
+
+  it('keeps an under-cap adapter response unchanged before redaction', async () => {
+    const db = freshDb().db;
+    const PLAINTEXT = 'sk-under-cap-value';
+    await seedNamedSecret(db, 'under-cap', PLAINTEXT);
+    const connId = await seedConnection(db, 'http', {}, null);
+    const { doc, run, runId } = seedMarkerRun(db, markerNode('under-cap', connId));
+    const adapters = fakeHttpAdapter(async function* (): AsyncIterable<ActivityEvent> {
+      yield { type: 'succeeded', outputs: { body: `safe ${PLAINTEXT}` } };
+    });
+
+    const state = await startRun(depsForDoc(db, doc, { adapters }), run);
+
+    expect(state.status).toBe('success');
+    expect(loadEngineEvents(db, runId).find((e) => e.type === 'node.succeeded')).toMatchObject({
+      outputs: { body: 'safe ***' },
+    });
+  });
+
   it('redacts a resolved plaintext an adapter echoes into a node.failed error message', async () => {
     const db = freshDb().db;
     const PLAINTEXT = 'sk-in-the-error';
@@ -4230,6 +4298,69 @@ describe('createExecutor — worker-pool cap across concurrently-driven runs', (
     expect(states.every((s) => s.status === 'success')).toBe(true);
     expect(peak).toBeLessThanOrEqual(2);
     expect(peak).toBeGreaterThanOrEqual(2); // proves real overlap occurred (cap bit)
+  });
+});
+
+describe('createExecutor — #1140 copy budget inside the global pool', () => {
+  const entry = (type: string): ActivityCatalogEntry => ({
+    type,
+    title: type,
+    description: 'A test activity.',
+    kind: 'execution',
+    category: 'general',
+    idempotent: false,
+    connectionKinds: ['http'],
+    outputs: [],
+    configSchema: z.object({}),
+  });
+  const catalog: ActivityCatalog = new Map([
+    ['copy', entry('copy')],
+    ['test_other', entry('test_other')],
+  ]);
+  const node = (id: string, type: string, connectionId: string): Node => {
+    seq += 1;
+    return { id, type, config: {}, connectionId, position: { x: seq, y: 0 } };
+  };
+
+  it('holds at most the copy budget of slots, and a non-copy activity still runs meanwhile', async () => {
+    const db = freshDb().db;
+    const connId = await seedConnection(db, 'http', {}, null);
+    const pvCopy = seedLegacyVersion(db, [node('c1', 'copy', connId)]);
+    const pvOther = seedLegacyVersion(db, [node('o1', 'test_other', connId)]);
+
+    const release = gate();
+    let liveCopies = 0;
+    let peakCopies = 0;
+    let otherDone = false;
+    const adapters = fakeHttpAdapter(async function* (ctx): AsyncIterable<ActivityEvent> {
+      if (ctx.activityType === 'copy') {
+        liveCopies += 1;
+        peakCopies = Math.max(peakCopies, liveCopies);
+        await release.held;
+        liveCopies -= 1;
+      } else {
+        otherDone = true;
+      }
+      yield { type: 'succeeded', outputs: {} };
+    });
+
+    // Global cap 4 and copy budget 2: four long copies would take every global
+    // slot without the budget, leaving the other run to wait for them.
+    const d = deps(db, { adapters, catalog, concurrency: 4, copyConcurrency: 2 });
+    const copyRuns = Promise.all([1, 2, 3, 4].map(() => startRun(d, seedRun(db, pvCopy))));
+    await vi.waitFor(() => expect(liveCopies).toBe(2));
+    const otherState = await startRun(d, seedRun(db, pvOther));
+    expect(otherState.status).toBe('success');
+    expect(otherDone).toBe(true);
+    // Still only two copies hold slots after the other activity ran.
+    expect(liveCopies).toBe(2);
+
+    release.open();
+    // Every queued copy ran to the end. The fixture's empty outputs do not meet
+    // the real copy contract, so the runs finish `failure`; that is not under test.
+    const finished = await copyRuns;
+    expect(finished.every((r) => r.nodes['c1']?.attempts === 1)).toBe(true);
+    expect(peakCopies).toBe(2);
   });
 });
 
@@ -5473,8 +5604,8 @@ describe('createExecutor — node.dispatched.input, the input a node ran with (#
       ownerId: 'local',
       name: 'C',
       kind: 'http',
-      config: { baseUrl: 'https://static.example' },
-      parameters: ['baseUrl'],
+      config: { headers: { 'X-Endpoint': 'static.example' } },
+      parameters: ['headers'],
       secretRef: null,
     }).id;
     const pvId = seedVersion(
@@ -5482,7 +5613,7 @@ describe('createExecutor — node.dispatched.input, the input a node ran with (#
       [
         {
           ...httpNode('n1', connId, { url: 'https://x/y', outputs: [] }),
-          connectionParams: { baseUrl: 'https://${params.host}' },
+          connectionParams: { headers: { 'X-Endpoint': '${params.host}' } },
         },
       ],
       [{ name: 'host', type: 'string', required: true }],
@@ -5497,7 +5628,7 @@ describe('createExecutor — node.dispatched.input, the input a node ran with (#
     await startRun(deps(db, { adapters: succeeds() }), run);
     const params = dispatchedParams(db, run.id)!;
     expect(JSON.parse(params.text)).toEqual({
-      connectionParams: { baseUrl: 'https://eu.example' },
+      connectionParams: { headers: { 'X-Endpoint': 'eu.example' } },
     });
     expect(params.chars).toBe(params.text.length);
     // The config record stays the config: parameters are not folded into it.
@@ -5539,12 +5670,12 @@ describe('createExecutor — node.dispatched.input, the input a node ran with (#
       name: 'C',
       kind: 'http',
       config: {},
-      parameters: ['baseUrl'],
+      parameters: ['headers'],
       secretRef: null,
     }).id;
     const n = {
       ...httpNode('n1', connId, { url: 'https://x/y', outputs: [] }),
-      connectionParams: { baseUrl: 'https://private-host.example' },
+      connectionParams: { headers: { 'X-Endpoint': 'private-host.example' } },
     };
     const pvId = seedVersion(db, [{ ...n, policy: { secureOutput: true } }]);
     const run = seedRun(db, pvId);

@@ -4,6 +4,7 @@ import pLimit from 'p-limit';
 import type { z } from 'zod';
 import {
   AGENT_CLI_CONNECTION_KIND,
+  DEFAULT_MAX_OUTPUT_BYTES,
   DEFAULT_WORKSPACE_SETTINGS,
   catalog as sharedCatalog,
   boundedJson,
@@ -52,6 +53,7 @@ import {
   WEB_MAX_REQUEST_TIMEOUT_SECONDS,
   webCallbackTimeoutSeconds,
 } from '@autonomy-studio/shared';
+import { COPY_CONCURRENCY } from '../limits.js';
 import { RUN_CANCELLED_REASON, runCancelledFailure } from './cancel.js';
 import { ACTIVITY_TIMEOUT_REASON, activityTimeoutFailure, armDeadline } from './timeout.js';
 import { getRun } from '../repo/runs.js';
@@ -91,6 +93,33 @@ import type {
 } from '../connectors/types.js';
 import type { DocResolver, Executor, ExecutorCommand } from './driver.js';
 import type { ChildRuns } from './child.js';
+
+/**
+ * The largest JSON response an adapter may hand to the executor. This boundary
+ * runs before emit-time redaction: once a value reaches that walker, a hostile
+ * proxy can make own-key enumeration expensive before its breadth ceiling sees
+ * the count. Ten MiB matches the existing supervised-process output budget and
+ * is well above ordinary structured activity results.
+ */
+export const MAX_ADAPTER_RESPONSE_BYTES = DEFAULT_MAX_OUTPUT_BYTES;
+
+/** Refuse an adapter value that cannot safely enter the redaction/persistence path. */
+function assertAdapterResponseWithinLimit(value: unknown): void {
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    throw new Error('adapter response could not be measured against the byte limit');
+  }
+  if (serialized === undefined) {
+    throw new Error('adapter response could not be measured against the byte limit');
+  }
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_ADAPTER_RESPONSE_BYTES) {
+    throw new Error(
+      `adapter response exceeds the ${String(MAX_ADAPTER_RESPONSE_BYTES)}-byte limit`,
+    );
+  }
+}
 
 /** #1600 OR41 C11c — a Web node set to *Wait for callback*. */
 function isCallbackWait(ctx: ActivityContext): boolean {
@@ -184,6 +213,8 @@ export interface ExecutorDeps {
   catalog?: ActivityCatalog;
   /** Global worker-pool cap on concurrent ADAPTER runs. Default 4. */
   concurrency?: number;
+  /** #1140 — cap on concurrent copy activities among those slots. Default `COPY_CONCURRENCY`. */
+  copyConcurrency?: number;
   /** #2 L14c — clock seam (epoch ms) for the quota admission gate's "is this
    * connection's reset window still in the future" check; defaults to the wall
    * clock, mirroring `DriverDeps.now`/`AlarmClockDeps.now`. Injected in tests for
@@ -485,7 +516,15 @@ function mergeParamOverrides(
 }
 
 export function createExecutor(deps: ExecutorDeps): Executor {
-  const limit = pLimit(deps.concurrency ?? 4);
+  const globalLimit = pLimit(deps.concurrency ?? 4);
+  // #1140 — a copy queues HERE first and only then asks for a global slot, so
+  // copies beyond the budget wait without holding one. The order is always
+  // copy → global, so the two limiters cannot deadlock.
+  const copyLimit = pLimit(deps.copyConcurrency ?? COPY_CONCURRENCY);
+  const limit = <T>(activityType: string, run: () => Promise<T>): Promise<T> =>
+    activityType === COPY_ACTIVITY_TYPE || activityType === COPY_FILES_ACTIVITY_TYPE
+      ? copyLimit(() => globalLimit(run))
+      : globalLimit(run);
   const catalog = deps.catalog ?? sharedCatalog;
 
   /**
@@ -1415,6 +1454,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       let tokens: LlmTokenProgress = { responses: 0, inputTokens: 0, outputTokens: 0 };
       for await (const ev of adapter.runActivity(ctx, secret, secretFields, sinkSecret)) {
         if (ev.type === 'output') {
+          assertAdapterResponseWithinLimit(ev.value);
           emit({ type: 'node.output', runId, nodeId, name: ev.name, value: ev.value });
         } else if (ev.type === 'metered') {
           emit(meteredEvent(ev.usage));
@@ -1520,6 +1560,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             reason: ev.reason,
           });
         } else if (ev.type === 'succeeded') {
+          assertAdapterResponseWithinLimit(ev.outputs);
           // #750 — a non-fatal ADVISORY, ordered BEFORE the terminal exactly like
           // `activity.toolCalled`, and folded inert by the reducer. Read from the
           // adapter's RAW outputs (`withTranscript` only ever ADDS a `messages`
@@ -1547,6 +1588,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
           });
           return;
         } else if (ev.type === 'awaitCallback') {
+          assertAdapterResponseWithinLimit(ev.outputs);
           // #1600 OR41 C11c — the request succeeded; the engine parks the node
           // until its callback (`node.awaitingCallback`). Like `succeeded`, an
           // outcome the adapter reached stands even after the deadline fired.
@@ -2374,7 +2416,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     // Aborted while suspended at `yield node.dispatched` above: the event fired
     // before anyone listened, so apply it now.
     if (controller.signal.aborted) onQueuedAbort();
-    const adapterDone = limit(() => {
+    const adapterDone = limit(ctx.activityType, () => {
       if (skipped) return Promise.resolve();
       started = true;
       return runAdapter(

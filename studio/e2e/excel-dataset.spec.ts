@@ -299,7 +299,7 @@ test('#1218 — the excel sheet chooser offers what the workbook actually holds'
     // 200 + `{ ok: false }`, rendered as `role="status"`. If this route ever
     // 500s on ENOENT — the shape it had before `openConfinedFd` was wrapped —
     // this arm is what says so.
-    await expect(form(page).getByRole('status')).toContainText(/could not be opened/);
+    await expect(form(page).locator('[data-status]:visible')).toContainText(/could not be opened/);
     await expect(
       form(page).getByRole('combobox', { name: 'Sheet in this workbook', exact: true }),
     ).toBeHidden();
