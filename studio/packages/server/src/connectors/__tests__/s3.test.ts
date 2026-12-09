@@ -592,6 +592,11 @@ describe('#1404 OR13 S3a — s3Upload', () => {
 // which answers path-style requests only) and sets these variables.
 
 const LIVE_ENDPOINT = process.env['STUDIO_TEST_S3_ENDPOINT'];
+// S3Mock accepts any credentials, so a wrong secret can never be refused there.
+// The workflow sets this flag for it; a server that checks signatures leaves it
+// unset and runs the wrong-secret case. (The fake-S3 block above covers that
+// case everywhere, too.)
+const LIVE_ACCEPTS_ANY_CREDENTIALS = process.env['STUDIO_TEST_S3_ACCEPTS_ANY_CREDENTIALS'] === '1';
 
 describe.skipIf(LIVE_ENDPOINT === undefined)('s3 against a live S3-compatible server', () => {
   const secret = process.env['STUDIO_TEST_S3_SECRET_KEY'] ?? '';
@@ -632,13 +637,16 @@ describe.skipIf(LIVE_ENDPOINT === undefined)('s3 against a live S3-compatible se
     });
   });
 
-  it('fails its probe with a wrong secret as a refusal that does not echo it', async () => {
-    const wrong = `${secret}-wrong`;
-    const result = await s3Adapter.testConnection(config, wrong);
-    expect(result.ok).toBe(false);
-    expect((result as { error: string }).error).toMatch(/403/);
-    expect((result as { error: string }).error).not.toContain(wrong);
-  });
+  it.skipIf(LIVE_ACCEPTS_ANY_CREDENTIALS)(
+    'fails its probe with a wrong secret as a refusal that does not echo it',
+    async () => {
+      const wrong = `${secret}-wrong`;
+      const result = await s3Adapter.testConnection(config, wrong);
+      expect(result.ok).toBe(false);
+      expect((result as { error: string }).error).toMatch(/403/);
+      expect((result as { error: string }).error).not.toContain(wrong);
+    },
+  );
 
   it('copies a CSV and a gzipped CSV into SQLite', async () => {
     const connectionId = await h.createConnection({ kind: 's3', config, secret });
