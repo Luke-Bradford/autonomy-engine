@@ -120,6 +120,8 @@ jobs:
           STUDIO_TEST_S3_ACCESS_KEY: studio-ci
           STUDIO_TEST_S3_SECRET_KEY: studio-ci-secret
           STUDIO_TEST_S3_BUCKET: studio-test
+          # S3Mock accepts any credentials, so the wrong-secret live test is skipped (#1958).
+          STUDIO_TEST_S3_ACCEPTS_ANY_CREDENTIALS: "1"
 
       - name: Lint
         run: pnpm lint
